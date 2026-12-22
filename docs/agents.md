@@ -1,0 +1,41 @@
+# Agents in production
+
+`agent` runs a bandit policy inside a service. It serves decisions identified by an event ID, learns from the reward that arrives later under that ID, detects when the rewards change, and replaces the serving policy only when a retrained candidate is better on held-out data.
+
+## Example
+
+```go
+a, err := agent.New(agent.Config{Actions: 2, Dim: 3, Epsilon: 0.1, Seed: 1})
+if err != nil {
+	log.Fatal(err)
+}
+go a.Run(ctx, time.Hour, func(s agent.Swap, err error) {
+	if err == nil && s.Swapped {
+		log.Printf("version %d live: %.3f (candidate low bound)", s.Version, s.Candidate.Low)
+	}
+})
+
+// In the request handler:
+d, _ := a.Act(features)
+serve(d.Action)
+
+// Later, when the reward is known:
+_ = a.Reward(d.ID, 1)
+```
+
+## What it does
+
+- **Decisions by event ID.** `Act` returns the action, its probability and an ID. The reward is attached with `Reward(id, reward)` even when it arrives much later. Each ID can be rewarded once; an unknown or repeated ID returns `ErrUnknownEvent`.
+- **Online learning.** The live policy learns from each reward as it arrives. Every event is also logged for retraining (the newest `LogSize`).
+- **Drift detection.** ADWIN from gopher-learn watches the rewards (`DriftDelta`, default 0.002). After a detected change, `Drifted()` reports it and the next retraining uses only the events since the change, so the policy is not fitted on rewards from the old regime.
+- **Background retraining.** `Retrain` fits a candidate on a snapshot of the log without holding the lock; decisions keep being served. Only the evaluation and the swap run under the lock. `Run` calls `Retrain` periodically.
+- **Guardrail.** The last `Holdout` share of the events (default 30 %) is held out. Both the live policy and the candidate are judged there with SNIPS. The candidate goes live only if its lower 95 % bound is above the live policy's point estimate. The result is returned as a `Swap`, so the application can log or alert on it.
+- **Versions and rollback.** Each swap creates a version; the last `Versions` are kept (default 5). `Rollback(n)` makes version `n` live again. Its learner is fitted again from the events it was fitted on, because the bandit learners cannot be copied, so online updates made after the swap are not carried over.
+
+## Limits
+
+- **Not yet:** `Outcome` with a reward function, reward expiry after a timeout, limits on exploration in production, and save and load of the agent's state. Without save and load, a restart loses the events and the versions. The roadmap keeps v0.5 in progress until these are done.
+- The guardrail judges the candidate on a fixed share of the newest events. With few events, the lower bound is wide and the candidate rarely passes; that is the intended conservatism.
+- Retraining is a batch fit on the logged events, not fine-tuning of the live policy.
+
+See [the roadmap](../ROADMAP.md#v050--agents-in-production) and [the changelog](../CHANGELOG.md).

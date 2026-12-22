@@ -1,0 +1,372 @@
+// Package agent runs a bandit policy in production. It serves decisions that
+// are identified by an event ID, learns from the reward that arrives later
+// under that ID, detects when the reward process changes, and replaces the
+// serving policy only when a retrained candidate is better on held-out data.
+//
+// Decisions and rewards are linked by event ID, so a reward can arrive long
+// after the decision. The live policy learns from every reward as it arrives.
+// Retraining runs on a snapshot of the logged events outside the lock, so
+// decisions keep being served while a candidate is fitted.
+package agent
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"sync"
+	"time"
+
+	"github.com/breskos/gopher-learn/drift"
+	"github.com/breskos/gopher-reward/bandit"
+	"github.com/breskos/gopher-reward/ope"
+	"github.com/breskos/gopher-reward/transition"
+)
+
+// ErrUnknownEvent is returned for a reward whose event ID is unknown or already rewarded.
+var ErrUnknownEvent = errors.New("agent: unknown or already rewarded event")
+
+// ErrNotEnough is returned by Retrain when too few events are logged.
+var ErrNotEnough = errors.New("agent: not enough events to retrain")
+
+// Config configures an agent.
+type Config struct {
+	// Actions is the number of actions; required.
+	Actions int
+	// Dim is the number of features of a context; required.
+	Dim int
+	// Epsilon is the exploration rate of the default learner. Default 0.1.
+	Epsilon float64
+	// New builds a learner for the given problem. Default: an ε-greedy learner
+	// with Epsilon.
+	New func(bandit.Config) (bandit.Learner, error)
+	// LogSize is the number of events the agent keeps for retraining. Default 10,000.
+	LogSize int
+	// MinEvents is the number of events a retraining needs. Default 200.
+	MinEvents int
+	// Holdout is the share of the newest events used to judge a candidate. Default 0.3.
+	Holdout float64
+	// DriftDelta is the confidence of the ADWIN detector on rewards. Default 0.002.
+	DriftDelta float64
+	// Versions is the number of swapped-in versions kept for rollback. Default 5.
+	Versions int
+	// Seed makes the learners reproducible.
+	Seed uint64
+}
+
+// Decision is an action served to the application.
+type Decision struct {
+	// ID identifies the decision; pass it to Reward.
+	ID string
+	// Action is the action to take.
+	Action int
+	// Probability is the probability the serving policy gave the action.
+	Probability float64
+}
+
+// Swap describes the outcome of a retraining.
+type Swap struct {
+	// Swapped reports that the candidate replaced the live policy.
+	Swapped bool
+	// Version is the live version after the retraining.
+	Version int
+	// Live and Candidate are the held-out estimates of both policies.
+	Live, Candidate ope.Estimate
+	// Drift reports that a change in rewards was detected since the last swap.
+	Drift bool
+	// Events is the number of events the candidate was fitted on.
+	Events int
+}
+
+type pending struct {
+	x      []float64
+	action int
+	prob   float64
+}
+
+type version struct {
+	number int
+	data   []transition.Transition // the events the policy was fitted on
+}
+
+// Agent serves decisions and learns from rewards. It is safe for concurrent use.
+type Agent struct {
+	cfg Config
+
+	mu       sync.Mutex
+	live     bandit.Learner
+	number   int
+	versions []version
+	log      *transition.Log
+	pending  map[string]pending
+	nextID   uint64
+	adwin    *drift.ADWIN
+	// sinceDrift counts the events logged since the last detected change, or
+	// since the start. A retraining after a change uses only those events.
+	sinceDrift int
+	drifted    bool
+}
+
+// New returns an agent serving the initial policy from cfg.New.
+func New(cfg Config) (*Agent, error) {
+	cfg, err := cfg.withDefaults()
+	if err != nil {
+		return nil, err
+	}
+	live, err := cfg.New(bandit.Config{Actions: cfg.Actions, Dim: cfg.Dim, Seed: cfg.Seed})
+	if err != nil {
+		return nil, fmt.Errorf("agent: learner: %w", err)
+	}
+	log, err := transition.NewLog(cfg.LogSize)
+	if err != nil {
+		return nil, err
+	}
+	return &Agent{
+		cfg:     cfg,
+		live:    live,
+		log:     log,
+		pending: make(map[string]pending),
+		adwin:   drift.NewADWIN(cfg.DriftDelta),
+	}, nil
+}
+
+// Act chooses an action for the context x and returns it with an event ID.
+// The reward for the decision is passed to Reward under that ID.
+func (a *Agent) Act(x []float64) (Decision, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	c, err := a.live.Act(x)
+	if err != nil {
+		return Decision{}, err
+	}
+	a.nextID++
+	id := fmt.Sprintf("e%d", a.nextID)
+	a.pending[id] = pending{x: append([]float64(nil), x...), action: c.Action, prob: c.Probability}
+	return Decision{ID: id, Action: c.Action, Probability: c.Probability}, nil
+}
+
+// Reward records the reward of the decision with the event ID. It updates the
+// live policy and the drift detector, and logs the event for retraining.
+func (a *Agent) Reward(id string, reward float64) error {
+	if math.IsNaN(reward) || math.IsInf(reward, 0) {
+		return errors.New("agent: reward must be finite")
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	p, ok := a.pending[id]
+	if !ok {
+		return ErrUnknownEvent
+	}
+	delete(a.pending, id)
+	if err := a.live.Update(p.x, p.action, reward); err != nil {
+		return fmt.Errorf("agent: update: %w", err)
+	}
+	if err := a.log.Append(transition.Transition{
+		State:       p.x,
+		Action:      []float64{float64(p.action)},
+		Reward:      reward,
+		NextState:   p.x,
+		Done:        true,
+		Probability: p.prob,
+	}); err != nil {
+		return fmt.Errorf("agent: log: %w", err)
+	}
+	a.sinceDrift++
+	if a.adwin.Add(reward) {
+		a.drifted = true
+		a.sinceDrift = 0
+	}
+	return nil
+}
+
+// Drifted reports whether a change in rewards was detected since the last swap.
+func (a *Agent) Drifted() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.drifted
+}
+
+// Version returns the number of the live policy. It starts at 0 and increases
+// with every swap.
+func (a *Agent) Version() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.number
+}
+
+// Retrain fits a candidate on the logged events, judges it against the live
+// policy on the newest events, and swaps it in when its conservative estimate
+// beats the live policy's point estimate. The fitting runs without the lock.
+func (a *Agent) Retrain(ctx context.Context) (Swap, error) {
+	a.mu.Lock()
+	data := a.window()
+	drifted := a.drifted
+	a.mu.Unlock()
+	if len(data) < a.cfg.MinEvents {
+		return Swap{}, ErrNotEnough
+	}
+	if err := ctx.Err(); err != nil {
+		return Swap{}, err
+	}
+
+	split := len(data) - int(math.Ceil(float64(len(data))*a.cfg.Holdout))
+	fit, held := data[:split], data[split:]
+	cand, err := a.cfg.New(bandit.Config{Actions: a.cfg.Actions, Dim: a.cfg.Dim, Seed: a.cfg.Seed + uint64(a.number) + 1})
+	if err != nil {
+		return Swap{}, fmt.Errorf("agent: candidate: %w", err)
+	}
+	if err := replay(cand, fit); err != nil {
+		return Swap{}, err
+	}
+
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	opt := ope.Options{Bootstrap: 500, Seed: a.cfg.Seed}
+	liveEst, err := ope.SNIPS(held, policyOf(a.live), opt)
+	if err != nil {
+		return Swap{}, fmt.Errorf("agent: judge live: %w", err)
+	}
+	candEst, err := ope.SNIPS(held, policyOf(cand), opt)
+	if err != nil {
+		return Swap{}, fmt.Errorf("agent: judge candidate: %w", err)
+	}
+	res := Swap{Live: liveEst, Candidate: candEst, Drift: drifted, Events: len(fit)}
+	if candEst.Low > liveEst.Value {
+		a.live = cand
+		a.number++
+		a.versions = append(a.versions, version{number: a.number, data: fit})
+		if len(a.versions) > a.cfg.Versions {
+			a.versions = a.versions[len(a.versions)-a.cfg.Versions:]
+		}
+		a.drifted = false
+		res.Swapped = true
+	}
+	res.Version = a.number
+	return res, nil
+}
+
+// Rollback makes an earlier version live again. Its learner is fitted again
+// from the events it was fitted on, so it does not carry online updates made
+// after it was swapped in.
+func (a *Agent) Rollback(number int) error {
+	a.mu.Lock()
+	var v *version
+	for i := range a.versions {
+		if a.versions[i].number == number {
+			v = &a.versions[i]
+		}
+	}
+	data := []transition.Transition(nil)
+	if v != nil {
+		data = v.data
+	}
+	a.mu.Unlock()
+	if v == nil {
+		return fmt.Errorf("agent: version %d is not kept", number)
+	}
+	l, err := a.cfg.New(bandit.Config{Actions: a.cfg.Actions, Dim: a.cfg.Dim, Seed: a.cfg.Seed + uint64(number) + 1})
+	if err != nil {
+		return fmt.Errorf("agent: rollback learner: %w", err)
+	}
+	if err := replay(l, data); err != nil {
+		return err
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.live = l
+	a.number = number
+	return nil
+}
+
+// Run retrains every interval until ctx is done. A retraining that lacks
+// events is skipped; the result of each retraining is passed to onSwap, which
+// may be nil. Run returns when ctx is done.
+func (a *Agent) Run(ctx context.Context, every time.Duration, onSwap func(Swap, error)) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			s, err := a.Retrain(ctx)
+			if errors.Is(err, ErrNotEnough) {
+				continue
+			}
+			if onSwap != nil {
+				onSwap(s, err)
+			}
+		}
+	}
+}
+
+// window returns the events to fit on: all logged events, or only those since
+// the last detected change. Callers hold the lock.
+func (a *Agent) window() []transition.Transition {
+	all := a.log.Snapshot()
+	if a.drifted && a.sinceDrift < len(all) {
+		return all[len(all)-a.sinceDrift:]
+	}
+	return all
+}
+
+// replay feeds the events to the learner in order.
+func replay(l bandit.Learner, data []transition.Transition) error {
+	for _, t := range data {
+		if err := l.Update(t.State, int(t.Action[0]), t.Reward); err != nil {
+			return fmt.Errorf("agent: replay: %w", err)
+		}
+	}
+	return nil
+}
+
+// policyOf returns the probabilities of a learner as an OPE policy.
+func policyOf(l bandit.Learner) ope.Policy {
+	return func(x []float64) []float64 {
+		p, err := l.Probabilities(x)
+		if err != nil {
+			return make([]float64, l.Actions())
+		}
+		return p
+	}
+}
+
+func (c Config) withDefaults() (Config, error) {
+	if c.Actions < 1 || c.Dim < 1 {
+		return c, errors.New("agent: Actions and Dim must be at least 1")
+	}
+	if c.Epsilon == 0 {
+		c.Epsilon = 0.1
+	}
+	if c.Epsilon < 0 || c.Epsilon > 1 {
+		return c, errors.New("agent: Epsilon must be in [0, 1]")
+	}
+	if c.New == nil {
+		eps := c.Epsilon
+		c.New = func(bc bandit.Config) (bandit.Learner, error) {
+			return bandit.NewEpsilonGreedy(bc, eps)
+		}
+	}
+	if c.LogSize == 0 {
+		c.LogSize = 10_000
+	}
+	if c.MinEvents == 0 {
+		c.MinEvents = 200
+	}
+	if c.Holdout == 0 {
+		c.Holdout = 0.3
+	}
+	if !(c.Holdout > 0 && c.Holdout < 1) {
+		return c, errors.New("agent: Holdout must be in (0, 1)")
+	}
+	if c.DriftDelta == 0 {
+		c.DriftDelta = 0.002
+	}
+	if c.Versions == 0 {
+		c.Versions = 5
+	}
+	if c.LogSize < c.MinEvents {
+		return c, errors.New("agent: LogSize must be at least MinEvents")
+	}
+	return c, nil
+}

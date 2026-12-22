@@ -6,7 +6,11 @@
 
 Reinforcement learning in pure Go, with no dependencies outside the standard library and [gopher-learn](https://github.com/breskos/gopher-learn): agents that run inside your Go service, act on states as they come in, learn from rewards that arrive later, notice when the world changes and put a new policy live only after it was checked on the data the old one collected. gopher-reward does not compete with Stable-Baselines3, RLlib or GoMLX: no GPUs, no learning from images, but small policies that adapt safely in production and are easy to embed.
 
-> **Status:** early. Versions v0.1.0 (environments, rewards and transitions), v0.2.0 (bandits and off-policy evaluation), v0.3.0 (policy gradients) and v0.4.0 (DQN) are in progress and not released yet; the [roadmap](ROADMAP.md) describes what each version adds and the [changelog](CHANGELOG.md) what has changed.
+> **Status:** early. Versions v0.1.0 (environments, rewards and transitions), v0.2.0 (bandits and off-policy evaluation), v0.3.0 (policy gradients) and v0.4.0 (DQN) and v0.5.0 (agents in production) are in progress and not released yet; the [roadmap](ROADMAP.md) describes what each version adds and the [changelog](CHANGELOG.md) what has changed.
+
+## Features in v0.5.0
+
+- **Agents in production:** `agent` serves decisions with event IDs, learns from the rewards that arrive later, detects drift with ADWIN, retrains in the background and swaps in a new policy only when a guardrail on held-out data says it is better. Versions and rollback. Still open: save and load, `Outcome`, exploration limits. [Guide](docs/agents.md)
 
 ## Features in v0.4.0
 

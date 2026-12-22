@@ -6,7 +6,12 @@
 
 Reinforcement learning in pure Go, with no dependencies outside the standard library and [gopher-learn](https://github.com/breskos/gopher-learn): agents that run inside your Go service, act on states as they come in, learn from rewards that arrive later, notice when the world changes and put a new policy live only after it was checked on the data the old one collected. gopher-reward does not compete with Stable-Baselines3, RLlib or GoMLX: no GPUs, no learning from images, but small policies that adapt safely in production and are easy to embed.
 
-> **Status:** early. Version v0.1.0 (environments, rewards and transitions) is in progress and not released yet; the [roadmap](ROADMAP.md) describes what each version adds and the [changelog](CHANGELOG.md) what has changed.
+> **Status:** early. Versions v0.1.0 (environments, rewards and transitions) and v0.2.0 (bandits and off-policy evaluation) are in progress and not released yet; the [roadmap](ROADMAP.md) describes what each version adds and the [changelog](CHANGELOG.md) what has changed.
+
+## Features in v0.2.0
+
+- **Contextual bandits:** epsilon-greedy, LinUCB and Thompson sampling with linear models that learn one record at a time; every choice reports the probability it was made with. [Guide](docs/bandits.md)
+- **Off-policy evaluation:** judge a new policy on logged data before it goes live: inverse propensity scoring, self-normalized and doubly robust estimates with bootstrap intervals and the effective sample size. [Guide](docs/ope.md)
 
 ## Features in v0.1.0
 
@@ -52,8 +57,6 @@ chain, _ := envs.NewChain(6, shaped)
 
 ## Planned
 
-- Contextual bandits (epsilon-greedy, LinUCB, Thompson sampling) for actions that change only the next reward
-- Off-policy evaluation (inverse propensity scoring, self-normalized and doubly robust estimates) to judge a new policy on logged data before it goes live
 - Policy gradients: advantage actor-critic and PPO with generalized advantage estimation and an entropy bonus for exploration
 - DQN and Double DQN with a replay buffer, soft actor-critic for continuous actions
 - Agents in production: actions and delayed rewards by event ID, training in the background, drift detection on the reward that starts fine-tuning, a guardrail with versions and rollback
@@ -62,7 +65,7 @@ chain, _ := envs.NewChain(6, shaped)
 
 ## Examples
 
-The [examples](examples) need no data files: [cart-pole](examples/cartpole) compares a random and a balancing policy, [reward-shaping](examples/reward-shaping) builds a reward from parts and shows its terms.
+The [examples](examples) need no data files: [cart-pole](examples/cartpole) compares a random and a balancing policy, [reward-shaping](examples/reward-shaping) builds a reward from parts and shows its terms, [bandit-ope](examples/bandit-ope) learns a contextual bandit and judges a policy on a log.
 
 ## Relation to gopher-learn
 

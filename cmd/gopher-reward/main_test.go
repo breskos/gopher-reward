@@ -2,13 +2,16 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/breskos/gopher-reward/agent"
 	"github.com/breskos/gopher-reward/bandit"
@@ -238,5 +241,131 @@ func decodeBody(t *testing.T, resp *http.Response, v any) {
 	}
 	if err := json.Unmarshal(buf.Bytes(), v); err != nil {
 		t.Fatalf("body %q: %v", buf.String(), err)
+	}
+}
+
+// serve listens, answers, and on cancel saves the state to the file, from which
+// the agent loads again with the waiting decision intact.
+func TestServeUntilCancelledSavesState(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "agent.json")
+	cfg := agent.Config{Actions: 2, Dim: 1, Seed: 1}
+	ctx, cancel := context.WithCancel(context.Background())
+	var out bytes.Buffer
+	addr := freeAddr(t)
+	done := make(chan error, 1)
+	go func() { done <- serve(ctx, &out, addr, path, cfg) }()
+
+	var resp *http.Response
+	for range 100 {
+		r, err := http.Post("http://"+addr+"/act", "application/json", strings.NewReader(`{"x":[1]}`))
+		if err == nil {
+			resp = r
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if resp == nil {
+		cancel()
+		t.Fatal("the server did not answer")
+	}
+	var d struct {
+		ID string `json:"id"`
+	}
+	decodeBody(t, resp, &d)
+	_ = resp.Body.Close()
+
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("serve: %v", err)
+	}
+	if !strings.Contains(out.String(), "state saved") {
+		t.Fatalf("no save reported: %q", out.String())
+	}
+	b, err := loadOrNew(path, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Reward(d.ID, 1); err != nil {
+		t.Fatalf("decision made before the shutdown is lost: %v", err)
+	}
+}
+
+// serve reports a listen error, here a port that is already in use.
+func TestServeReportsListenError(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	var out bytes.Buffer
+	cfg := agent.Config{Actions: 2, Dim: 1, Seed: 1}
+	err = serve(context.Background(), &out, ln.Addr().String(), filepath.Join(t.TempDir(), "a.json"), cfg)
+	if err == nil {
+		t.Fatal("serving on a busy port did not fail")
+	}
+}
+
+// freeAddr returns an address on localhost that is free for the test.
+func freeAddr(t *testing.T) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	_ = ln.Close()
+	return addr
+}
+
+// The command rejects a missing state file flag and an unknown flag.
+func TestServeCommandFlags(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if err := serveCommand([]string{"-bogus"}, &out, &errOut); err == nil {
+		t.Error("unknown flag accepted")
+	}
+	if err := serveCommand([]string{}, &out, &errOut); err == nil {
+		t.Error("missing -state accepted")
+	}
+}
+
+func TestLoadPolicyErrors(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := loadPolicy(filepath.Join(dir, "missing.json")); err == nil {
+		t.Error("a missing policy file was accepted")
+	}
+	bad := writeLog(t, dir, "bad.json", "not a policy")
+	if _, err := loadPolicy(bad); err == nil {
+		t.Error("a file that is not a policy was accepted")
+	}
+}
+
+func TestSaveStateErrors(t *testing.T) {
+	a := newTestAgent(t)
+	if err := saveState(filepath.Join(t.TempDir(), "missing-dir", "a.json"), a); err == nil {
+		t.Error("saving into a missing directory succeeded")
+	}
+}
+
+func TestStateIndex(t *testing.T) {
+	for name, want := range map[string]bool{"x1": true, "x12": true, "x0": false, "xa": false, "y1": false, "x": false} {
+		if _, ok := stateIndex(name); ok != want {
+			t.Errorf("stateIndex(%q) ok = %v, want %v", name, ok, want)
+		}
+	}
+}
+
+func TestEvalCommandErrors(t *testing.T) {
+	dir := t.TempDir()
+	policy := writePolicy(t, dir)
+	var out, errOut bytes.Buffer
+	if err := evalCommand([]string{"-bogus"}, &out, &errOut); err == nil {
+		t.Error("unknown flag accepted")
+	}
+	if err := evalCommand([]string{"-policy", filepath.Join(dir, "none.json"), "-log", "x.csv"}, &out, &errOut); err == nil {
+		t.Error("a missing policy was accepted")
+	}
+	if err := evalCommand([]string{"-policy", policy, "-log", filepath.Join(dir, "none.csv")}, &out, &errOut); err == nil {
+		t.Error("a missing log was accepted")
 	}
 }

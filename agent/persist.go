@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"time"
 
 	"github.com/breskos/gopher-learn/drift"
@@ -41,6 +42,7 @@ type state struct {
 	ADWIN      *drift.ADWIN            `json:"adwin"`
 	SinceDrift int                     `json:"since_drift"`
 	Drifted    bool                    `json:"drifted"`
+	Rng        []byte                  `json:"rng"`
 }
 
 // Save writes the state of the agent: the live policy, the logged events, the
@@ -64,6 +66,11 @@ func (a *Agent) Save(w io.Writer) error {
 		SinceDrift: a.sinceDrift,
 		Drifted:    a.drifted,
 	}
+	rng, err := a.src.MarshalBinary()
+	if err != nil {
+		return fmt.Errorf("agent: save random source: %w", err)
+	}
+	st.Rng = rng
 	for _, v := range a.versions {
 		st.Versions = append(st.Versions, savedVersion{Number: v.number, Data: v.data})
 	}
@@ -117,6 +124,12 @@ func Load(r io.Reader, cfg Config) (*Agent, error) {
 		}
 		a.pending[id] = pending{x: p.X, action: p.Action, prob: p.Prob, created: p.Created}
 	}
+	src := rand.NewPCG(0, 0)
+	if err := src.UnmarshalBinary(st.Rng); err != nil {
+		return nil, fmt.Errorf("agent: load random source: %w", err)
+	}
+	a.src = src
+	a.rng = rand.New(src)
 	a.nextID = st.NextID
 	a.adwin = st.ADWIN
 	a.sinceDrift = st.SinceDrift

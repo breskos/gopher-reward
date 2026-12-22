@@ -67,7 +67,7 @@ Goal: reuse of old experience for discrete actions. PPO is on-policy and throws 
 
 - **Done:** DQN and Double DQN with a target network (hard copy or soft update) and a replay buffer.
 - **Done:** the replay buffer builds on the log of transitions of v0.1 and is safe for concurrent use: the service appends while training samples batches.
-- **Open:** robustness. The test solves cart-pole for seed 1 only (greedy mean 500 after 80,000 steps); seeds 2 to 4 reach 9 to 149 after 100,000 steps. Before v0.4 is released, a setting that solves it for several seeds is needed.
+- **Open:** robustness. The quality test learns cart-pole with seed 1 (greedy mean 500 on darwin/arm64, 437 on linux/amd64 in CI; its threshold is 200); seeds 2 to 4 reach 9 to 149 after 100,000 steps. Before v0.4 is released, a setting that solves it for several seeds is needed.
 - **Open:** prioritized replay, which the roadmap lists as optional.
 
 ## v0.5.0 — Agents in production

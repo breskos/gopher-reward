@@ -30,11 +30,11 @@ Add a constant feature to the context to learn an intercept. `Config.Lambda` is 
 | --- | --- | --- | --- |
 | `EpsilonGreedy(cfg, ε)` | best predicted reward, with probability ε a uniform random action | `(1-ε)·[greedy] + ε/K` (closed form) | random actions |
 | `LinUCB(cfg, α)` | highest `θ_aᵀx + α·√(xᵀA_a⁻¹x)` | 1 for the chosen action, 0 otherwise | the width of the confidence bound |
-| `Thompson(cfg, s)` | best of one draw per action from `N(θ_a, s²·A_a⁻¹)` | estimated from 2000 draws, never zero | posterior sampling |
+| `Thompson(cfg, s)` | best of one draw per action from `N(θ_a, s²·A_a⁻¹)` | exact, by quadrature (see below) | posterior sampling |
 
 `A_a = λI + Σ x xᵀ` over the records of action `a`, `θ_a = A_a⁻¹ Σ r x`. The inverse is updated with the Sherman-Morrison formula in O(d²) per record.
 
-**Notes on the logging probabilities.** LinUCB is deterministic: a log made with it has no overlap, and off-policy evaluation cannot judge other policies on it. Use epsilon-greedy or Thompson sampling when the log will be evaluated later. The Thompson probabilities are estimates (2000 draws, about 0.5 ms per context); the estimated propensity of a losing action is at least 1/2000.
+**Notes on the logging probabilities.** LinUCB is deterministic: a log made with it has no overlap, and off-policy evaluation cannot judge other policies on it. Use epsilon-greedy or Thompson sampling when the log will be evaluated later. Thompson's probabilities are exact up to the quadrature (about 1e-9), deterministic and cost about 60 µs per context with four actions. Each action's score in a context is a normal variable with mean `θ_aᵀx` and standard deviation `s·√(xᵀA_a⁻¹x)`. Because the scores of different actions are independent, the probability that action `a` wins is the one-dimensional integral `∫ φ_a(s) ∏_{b≠a} Φ_b(s) ds`, which is evaluated by Simpson's rule on a grid of 400 intervals. Every probability is at least 1e-12, so no logged propensity is zero.
 
 Learners are not safe for concurrent use; the production agent of v0.5 will take care of that.
 

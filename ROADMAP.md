@@ -15,7 +15,7 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | Version | Theme | Status |
 | --- | --- | --- |
 | v0.1.0 | Environments, rewards and transitions | in progress |
-| v0.2.0 | Contextual bandits and off-policy evaluation | planned |
+| v0.2.0 | Contextual bandits and off-policy evaluation | in progress |
 | v0.3.0 | Policy gradients: actor-critic and PPO | planned |
 | v0.4.0 | Value-based learning: DQN with a replay buffer | planned |
 | v0.5.0 | Agents in production | planned |
@@ -46,8 +46,8 @@ Goal: the ground every later version stands on. An agent needs something to act 
 
 Goal: the most common case in a service first. When an action changes only the reward right after it, not the states that follow, a contextual bandit learns faster, is easier to check and is enough.
 
-- Epsilon-greedy, LinUCB and Thompson sampling with linear models, learning one record at a time.
-- Off-policy evaluation from logged transitions: inverse propensity scoring, self-normalized IPS and doubly robust estimates, with confidence intervals. It estimates how a new policy would have done on the data the old one collected.
+- **Done:** epsilon-greedy, LinUCB and Thompson sampling with linear models, learning one record at a time.
+- **Done:** off-policy evaluation from logged transitions: inverse propensity scoring, self-normalized IPS and doubly robust estimates, with confidence intervals. It estimates how a new policy would have done on the data the old one collected.
 - A test that the estimate lies close to the true value of a policy on a synthetic bandit, and that it ranks a better and a worse policy correctly.
 
 ## v0.3.0 — Policy gradients: actor-critic and PPO

@@ -80,7 +80,7 @@ Goal: the reason gopher-reward exists. An agent that runs inside a Go service an
 - **Done:** drift detection with ADWIN from gopher-learn on the rewards; after a change, retraining uses only the events since.
 - **Done:** the guardrail: a candidate goes live only when its SNIPS lower bound on the newest events is above the live policy's point estimate; versions and rollback.
 - **Open:** limits on exploration in production.
-- **Open:** save and load of the agent's state, so it continues after a restart.
+- **Done:** save and load of the agent's state (`Agent.Save`, `agent.Load`): the live policy, the logged events, versions, waiting decisions and the drift detector. The bandit learners save with `bandit.Save` and `bandit.Load`.
 
 ## v0.6.0 — Temporal context: stacked states and recurrent policies
 

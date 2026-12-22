@@ -36,7 +36,8 @@ _ = a.Reward(d.ID, 1)
 
 ## Limits
 
-- **Not yet:** limits on exploration in production, and save and load of the agent's state. Without save and load, a restart loses the events and the versions. The roadmap keeps v0.5 in progress until these are done.
+- **Save and load.** `Agent.Save(w)` writes the live policy, the logged events, the versions, the decisions waiting for a reward and the drift detector; `agent.Load(r, cfg)` restores them. The configuration is not stored: pass the same `Actions` and `Dim`. The bandit learners have their own `bandit.Save` and `bandit.Load`, which keep the random source, so a loaded learner makes the same choices.
+- **Not yet:** limits on exploration in production. The roadmap keeps v0.5 in progress until this is done.
 - The guardrail judges the candidate on a fixed share of the newest events. With few events, the lower bound is wide and the candidate rarely passes; that is the intended conservatism.
 - Retraining is a batch fit on the logged events, not fine-tuning of the live policy.
 

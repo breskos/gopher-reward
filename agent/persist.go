@@ -1,0 +1,125 @@
+package agent
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"time"
+
+	"github.com/breskos/gopher-learn/drift"
+	"github.com/breskos/gopher-reward/bandit"
+	"github.com/breskos/gopher-reward/transition"
+)
+
+// stateFormat is the version of the stored agent state.
+const stateFormat = 1
+
+type savedPending struct {
+	X       []float64 `json:"x"`
+	Action  int       `json:"action"`
+	Prob    float64   `json:"prob"`
+	Created time.Time `json:"created"`
+}
+
+type savedVersion struct {
+	Number int                     `json:"number"`
+	Data   []transition.Transition `json:"data"`
+}
+
+// state is the stored form of an agent. The configuration is not stored: a
+// loaded agent takes the configuration it is loaded with, which must match.
+type state struct {
+	Format     int                     `json:"format"`
+	Number     int                     `json:"number"`
+	Live       json.RawMessage         `json:"live"`
+	Log        []transition.Transition `json:"log"`
+	Versions   []savedVersion          `json:"versions"`
+	Pending    map[string]savedPending `json:"pending"`
+	NextID     uint64                  `json:"next_id"`
+	ADWIN      *drift.ADWIN            `json:"adwin"`
+	SinceDrift int                     `json:"since_drift"`
+	Drifted    bool                    `json:"drifted"`
+}
+
+// Save writes the state of the agent: the live policy, the logged events, the
+// kept versions, the decisions waiting for a reward and the drift detector.
+// A loaded agent continues where this one stopped.
+func (a *Agent) Save(w io.Writer) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	var live bytes.Buffer
+	if err := bandit.Save(a.live, &live); err != nil {
+		return fmt.Errorf("agent: save live policy: %w", err)
+	}
+	st := state{
+		Format:     stateFormat,
+		Number:     a.number,
+		Live:       live.Bytes(),
+		Log:        a.log.Snapshot(),
+		Pending:    make(map[string]savedPending, len(a.pending)),
+		NextID:     a.nextID,
+		ADWIN:      a.adwin,
+		SinceDrift: a.sinceDrift,
+		Drifted:    a.drifted,
+	}
+	for _, v := range a.versions {
+		st.Versions = append(st.Versions, savedVersion{Number: v.number, Data: v.data})
+	}
+	for id, p := range a.pending {
+		st.Pending[id] = savedPending{X: p.x, Action: p.action, Prob: p.prob, Created: p.created}
+	}
+	return json.NewEncoder(w).Encode(st)
+}
+
+// Load returns the agent saved with Save, with the configuration cfg. The
+// configuration must describe the same problem (Actions and Dim) as the saved
+// agent. Rewards and decisions made before the save keep their IDs.
+func Load(r io.Reader, cfg Config) (*Agent, error) {
+	var st state
+	if err := json.NewDecoder(r).Decode(&st); err != nil {
+		return nil, fmt.Errorf("agent: load: %w", err)
+	}
+	if st.Format != stateFormat {
+		return nil, fmt.Errorf("agent: load: format %d, want %d", st.Format, stateFormat)
+	}
+	a, err := New(cfg)
+	if err != nil {
+		return nil, err
+	}
+	live, err := bandit.Load(bytes.NewReader(st.Live))
+	if err != nil {
+		return nil, fmt.Errorf("agent: load live policy: %w", err)
+	}
+	if live.Actions() != a.cfg.Actions {
+		return nil, fmt.Errorf("agent: load: saved policy has %d actions, config has %d", live.Actions(), a.cfg.Actions)
+	}
+	if st.ADWIN == nil {
+		return nil, errors.New("agent: load: missing drift detector state")
+	}
+	for _, t := range st.Log {
+		if len(t.State) != a.cfg.Dim || len(t.Action) != 1 {
+			return nil, fmt.Errorf("agent: load: logged event does not match Dim %d", a.cfg.Dim)
+		}
+		if err := a.log.Append(t); err != nil {
+			return nil, fmt.Errorf("agent: load log: %w", err)
+		}
+	}
+	a.live = live
+	a.number = st.Number
+	for _, v := range st.Versions {
+		a.versions = append(a.versions, version{number: v.Number, data: v.Data})
+	}
+	for id, p := range st.Pending {
+		if len(p.X) != a.cfg.Dim || p.Action < 0 || p.Action >= a.cfg.Actions {
+			return nil, fmt.Errorf("agent: load: waiting decision %s does not match the config", id)
+		}
+		a.pending[id] = pending{x: p.X, action: p.Action, prob: p.Prob, created: p.Created}
+	}
+	a.nextID = st.NextID
+	a.adwin = st.ADWIN
+	a.sinceDrift = st.SinceDrift
+	a.drifted = st.Drifted
+	return a, nil
+}

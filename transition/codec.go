@@ -101,6 +101,10 @@ func Save(path string, l *Log) (err error) {
 			_ = os.Remove(tmp.Name())
 		}
 	}()
+	// CreateTemp makes the file private; a saved log is ordinary data.
+	if err = tmp.Chmod(0o644); err != nil {
+		return fmt.Errorf("transition: save log: %w", err)
+	}
 	if err = l.Encode(tmp); err != nil {
 		return err
 	}

@@ -20,7 +20,7 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | v0.4.0 | Value-based learning: DQN with a replay buffer | in progress |
 | v0.5.0 | Agents in production | in progress |
 | v0.6.0 | Temporal context: stacked states and recurrent policies | in progress |
-| v0.7.0 | Continuous control: SAC | planned |
+| v0.7.0 | Continuous control: SAC | in progress |
 | v0.8.0 | Interop and tooling | planned |
 | v0.9.0 | Developer experience | planned, after the technical work |
 | v1.0.0 | Stable API | planned |
@@ -92,6 +92,9 @@ Goal: decisions that depend on more than the current state.
 ## v0.7.0 — Continuous control: SAC
 
 Goal: an off-policy algorithm for continuous actions. Soft actor-critic with two critics and a learned entropy temperature, on the replay buffer of v0.4.
+
+- **Done:** `sac.Train` with a squashed Gaussian policy, two critics and target critics, the reparameterized actor gradient (checked numerically), and a learned temperature. The pendulum environment `envs.NewPendulum` is the test problem: about −177 per episode with seed 1 after 15,000 steps (random play about −1200), and −175 to −183 over eight seeds. See [docs/sac.md](docs/sac.md).
+- **Open:** a second continuous environment as a test; parallel environments.
 
 ## v0.8.0 — Interop and tooling
 

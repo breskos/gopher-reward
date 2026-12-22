@@ -48,35 +48,55 @@ Zero values take the defaults:
 | `Huber` | 0 | threshold of the Huber loss; 0 (default) and negative values give the squared error |
 | `EpsilonStart`, `EpsilonEnd`, `EpsilonSteps` | 1, 0.05, 10,000 | exploration schedule |
 | `MaxGradNorm` | 10 | gradient norm clipping per update |
+| `KeepBest` | false | return the best checkpoint instead of the last network (see below) |
+| `CheckEvery`, `CheckEpisodes` | 5,000, 10 | steps between two checks and episodes per check, with `KeepBest` |
+| `CheckEnv` | nil | a fresh environment for the checks; required with `KeepBest` |
 
 ## Results
 
-Cart-pole, 80,000 steps, greedy mean return over 100 episodes. Settings were chosen on seeds 1 to 4 and checked on fresh seeds (5 to 12, 13 to 20), so the chosen setting is not judged on the seeds it was tuned on.
+Cart-pole, 80,000 steps, greedy mean return over 20 or 100 episodes, with the default setting unless noted. Each setting was judged on seeds it had not been tuned on.
 
-| Setting | Seeds 1–4 (tuning) | Seeds 5–12 | Seeds 13–20 |
-| --- | --- | --- | --- |
-| Double, soft target τ 0.01, Huber threshold 1 (old default) | 366 | 119 (1 of 8 solved) | 119 (1 of 8) |
-| Double, soft target τ 0.01, squared error (new default) | 500 | 374 (5 of 8) | 298 (3 of 8) |
-| Squared error, warm-up 5,000 steps | 492 | not run | 230 (1 of 8) |
-| Squared error, learning rate 5e-4 | 397 | not run | not run |
-| Squared error, gradient clip 1 | 373 | not run | not run |
-| Squared error, τ 0.005 | 357 | not run | not run |
-| Hard target copy every 500 updates, Huber 1 | 116 | not run | not run |
-| Plain DQN (no double estimate), Huber 1 | 63 | not run | not run |
-| Replay buffer 10,000 | 100 | not run | not run |
-| Batch 128, warm-up 2,000, Huber 1 | 168 | not run | not run |
-| Exploration over 20,000 steps, Huber 1 | 36 | not run | not run |
-| Hidden layers 128 × 128, Huber 1 | 116 | not run | not run |
+### Why runs fail
 
-Seeds 5 to 20 together: the new default solves 8 of 16 runs (mean 336), the old default 2 of 16 (mean 119). The warm-up variant had the best tuning result (492) and did not hold up on fresh seeds (230), so the tuning result alone is not a reliable guide.
+The curves of failing seeds show the pattern. Seed 6 reaches 500 at 40,000 to 60,000 steps and falls to 55 at 80,000. Seeds 23 and 24 fall back after 30,000 steps. Most failing seeds learn the task first and then forget it. The replay sampling and the target update were checked against the code and are correct.
 
-The quality test checks seed 1 with the default setting and the threshold 200 (it measured 500 on darwin/arm64 and 437 on linux/amd64 for the earlier setting; the platform difference is likely floating-point, not verified).
+### Single-knob changes do not help
 
-**DQN is not robust yet:** the new default solves about half of the seeds tested, not all. The next steps are to test more seeds per setting, and to examine the replay sampling and the target network more closely.
+Tuning seeds 1 to 8, then fresh seeds 21 to 44 and 45 to 60 for the two that looked best:
+
+| Change | Seeds 1–8 | Other seeds |
+| --- | --- | --- |
+| none (Double, soft target τ 0.01, squared error) | 6 of 8, mean 413 | 21–44: 13 of 24, mean 345 |
+| soft target τ 0.02 | 8 of 8, mean 500 | 21–44: 12 of 24, mean 362 |
+| exploration over 5,000 steps | 5 of 8, mean 339 | |
+| exploration over 30,000 steps | 3 of 8, mean 310 | |
+| replay buffer 200,000 | 3 of 8, mean 283 | |
+| learning rate 3e-4 | 5 of 8, mean 382 | |
+| batch 128 | 5 of 8, mean 372 | |
+| discount 0.95 | 0 of 8, mean 186 | |
+| learning rate decays linearly to 1e-4 | | 45–60: 8 of 16, mean 327 (baseline 7 of 16, mean 315) |
+
+The τ 0.02 result on seeds 1 to 8 was the best of eight and did not hold on fresh seeds: that is the selection effect, not an improvement. None of the changes is kept.
+
+### Keeping the best checkpoint
+
+`KeepBest` scores the greedy policy every `CheckEvery` steps on `CheckEpisodes` episodes of a separate environment, and returns the network with the best score. The checks use their own seed, so the test seed (1001) is not used for selection.
+
+Seeds 61 to 84, never used before (24 runs, greedy mean over 20 episodes):
+
+| Setting | Solved (500) | Mean |
+| --- | --- | --- |
+| default | 16 of 24 | 380 |
+| `KeepBest` | 24 of 24 | 500 |
+
+`KeepBest` costs one greedy evaluation of 10 episodes every 5,000 steps: about 16 checks per 80,000-step run, far cheaper than the training itself. It does not make learning more stable; it stops the network from being judged after it has forgotten. It also depends on the check episodes being representative: with 10 episodes the check is noisy, and a policy that is good on the check episodes but not in general would still be selected.
+
+The quality test checks seed 1 with the default setting and the threshold 200. The regression test `TestKeepBestAvoidsCollapse` checks seeds 61 and 62 with `KeepBest` and the threshold 200; it is skipped in short mode.
 
 ## Not yet
 
 - Prioritized replay (the roadmap lists it as optional).
-- A setting that solves cart-pole for almost every seed (about half so far).
+- Stability without checkpoint selection: the learning itself still collapses on about a third of seeds. `KeepBest` hides that from the final result; it does not remove it.
+- Results on other environments: all numbers here are cart-pole.
 
 See [the roadmap](../ROADMAP.md#v040--value-based-learning-dqn-with-a-replay-buffer) and [the changelog](../CHANGELOG.md).

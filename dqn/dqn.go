@@ -20,6 +20,7 @@ import (
 
 	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/env"
+	"github.com/breskos/gopher-reward/eval"
 	"github.com/breskos/gopher-reward/space"
 	"github.com/breskos/gopher-reward/transition"
 )
@@ -61,6 +62,22 @@ type Config struct {
 	EpsilonSteps             int
 	// MaxGradNorm clips the overall gradient norm of each update. Default 10.
 	MaxGradNorm float64
+	// KeepBest returns the best network seen during training instead of the last
+	// one. Every CheckEvery steps the greedy policy is scored on CheckEpisodes
+	// episodes of CheckEnv, a separate environment, and the best score wins;
+	// the first of equal scores is kept. Training is not changed by the checks
+	// except through the environment they use, so the same seed gives the same
+	// training. Cart-pole runs often reach the maximum and then collapse; this
+	// returns the network from before the collapse.
+	KeepBest bool
+	// CheckEvery is the number of steps between two checks. Default 5,000.
+	CheckEvery int
+	// CheckEpisodes is the number of episodes of each check. Default 10.
+	CheckEpisodes int
+	// CheckEnv returns the environment for the checks. Required with KeepBest.
+	// It must be a fresh environment, not the one being trained, which the
+	// checks would otherwise reset.
+	CheckEnv func() env.Env
 	// Seed drives the environment, the exploration, the initialization and the
 	// sampling of the replay buffer.
 	Seed uint64
@@ -76,6 +93,10 @@ type Result struct {
 	Steps int
 	// Updates is the number of gradient updates made.
 	Updates int
+	// BestScore and BestStep are the score and the step of the network in Q when
+	// KeepBest is set; both are zero otherwise.
+	BestScore float64
+	BestStep  int
 }
 
 // Train learns Q on e and returns the network. The environment must have a
@@ -123,6 +144,8 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 	}
 
 	res := &Result{Q: q}
+	var best *nn.Network
+	bestScore := math.Inf(-1)
 	episodeReturn := 0.0
 	for res.Steps < cfg.TotalSteps {
 		if err := ctx.Err(); err != nil {
@@ -184,8 +207,35 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 		} else if res.Updates%cfg.TargetEvery == 0 {
 			target = q.Clone()
 		}
+		if cfg.KeepBest && res.Steps%cfg.CheckEvery == 0 {
+			score, err := checkScore(ctx, q, cfg)
+			if err != nil {
+				return res, err
+			}
+			if score > bestScore {
+				bestScore, best = score, q.Clone()
+				res.BestScore, res.BestStep = score, res.Steps
+			}
+		}
+	}
+	if cfg.KeepBest {
+		if best == nil {
+			// No check ran: the run is shorter than CheckEvery after warm-up.
+			best = q.Clone()
+		}
+		res.Q = best
 	}
 	return res, nil
+}
+
+// checkScore returns the mean return of the greedy policy of q on the check
+// episodes. The check seed is fixed, so every check starts from the same states.
+func checkScore(ctx context.Context, q *nn.Network, cfg Config) (float64, error) {
+	sum, err := eval.Run(ctx, cfg.CheckEnv(), Greedy(q), eval.Config{Episodes: cfg.CheckEpisodes, Seed: 5001})
+	if err != nil {
+		return 0, fmt.Errorf("dqn: check: %w", err)
+	}
+	return sum.MeanReturn, nil
 }
 
 // update makes one gradient step on a batch of the replay buffer.
@@ -275,6 +325,20 @@ func (c Config) withDefaults() (Config, error) {
 	}
 	if c.BufferSize < c.BatchSize || c.BatchSize < 1 {
 		return c, errors.New("dqn: BufferSize must be at least BatchSize, and BatchSize positive")
+	}
+	if c.KeepBest {
+		if c.CheckEnv == nil {
+			return c, errors.New("dqn: KeepBest needs CheckEnv")
+		}
+		if c.CheckEvery == 0 {
+			c.CheckEvery = 5000
+		}
+		if c.CheckEpisodes == 0 {
+			c.CheckEpisodes = 10
+		}
+		if c.CheckEvery < 1 || c.CheckEpisodes < 1 {
+			return c, errors.New("dqn: CheckEvery and CheckEpisodes must be positive")
+		}
 	}
 	if c.Warmup == 0 {
 		c.Warmup = 1000

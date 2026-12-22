@@ -99,8 +99,8 @@ Goal: an off-policy algorithm for continuous actions. Soft actor-critic with two
 ## v0.8.0 — Interop and tooling
 
 - **Done:** ONNX export of networks through gopher-learn (`export`), with the meaning of the outputs per algorithm. The export is checked for determinism, not by an ONNX runtime.
-- **Done:** the `gopher-reward` command: `eval` (offline estimates of a saved bandit policy on a CSV log) and `serve` (an agent over HTTP, with its state saved on shutdown). See [docs/tooling.md](docs/tooling.md).
-- **Open:** training from the command, and a reader for the ONNX files.
+- **Done:** the `gopher-reward` command: `eval` (offline estimates of a saved bandit policy on a CSV log), `serve` (an agent over HTTP, with its state saved on shutdown) and `train` (DQN on cart-pole, SAC on the pendulum, network written in the gopher-learn format and optionally as ONNX). See [docs/tooling.md](docs/tooling.md).
+- **Open:** training of policy gradients from the command, and a reader for the ONNX files.
 
 - ONNX export of policies (through gopher-learn's export for dense networks).
 - A `gopher-reward` command: train an agent on a built-in environment, evaluate a policy offline on a log of transitions, serve an agent over HTTP.

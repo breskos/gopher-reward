@@ -6,7 +6,7 @@ All notable changes to this project will be documented in this file.
 Interop and tooling, in progress. See [docs/tooling.md](docs/tooling.md).
 
 ### Added
-- **`cmd/gopher-reward`:** `eval` estimates a saved bandit policy's value offline (IPS, SNIPS, DR) on a CSV log; `serve` runs an agent over HTTP (`/act`, `/reward`, `/status`) with its state loaded and saved from a file.
+- **`cmd/gopher-reward`:** `eval` estimates a saved bandit policy's value offline (IPS, SNIPS, DR) on a CSV log; `serve` runs an agent over HTTP (`/act`, `/reward`, `/status`) with its state loaded and saved from a file; `train` trains DQN on cart-pole or SAC on the pendulum and writes the network.
 - **`export`:** ONNX export of networks, a wrapper of gopher-learn's writer.
 
 ## [0.7.0] Unreleased

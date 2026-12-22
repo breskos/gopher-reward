@@ -3,6 +3,7 @@
 //
 //	gopher-reward eval  -policy policy.json -log decisions.csv
 //	gopher-reward serve -state agent.json -actions 2 -dim 3 -addr :8080
+//	gopher-reward train -env cartpole -algo dqn -out net.json
 package main
 
 import (
@@ -16,11 +17,13 @@ import (
 const usage = `usage:
   gopher-reward eval  -policy FILE -log FILE [-bootstrap N] [-seed N] [-maxweight W] [-lambda L]
   gopher-reward serve -state FILE [-actions N] [-dim N] [-addr ADDR] [-epsilon E] [-floor M] [-seed N]
+  gopher-reward train -env cartpole|pendulum -algo dqn|sac -out FILE [-steps N] [-seed N] [-episodes N] [-onnx FILE]
 
 eval reads a saved bandit policy (bandit.Save) and a CSV log with columns
 x1..xd, action, reward and propensity, and prints off-policy estimates of the
 policy's value. serve runs an agent over HTTP; its state is loaded from FILE
-when it exists and saved there on shutdown.
+when it exists and saved there on shutdown. train learns DQN on cart-pole or SAC
+on the pendulum, prints the greedy return and writes the network.
 `
 
 func main() {
@@ -43,6 +46,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return evalCommand(args[1:], stdout, stderr)
 	case "serve":
 		return serveCommand(args[1:], stdout, stderr)
+	case "train":
+		return trainCommand(args[1:], stdout, stderr)
 	case "help", "-h", "--help":
 		_, _ = fmt.Fprint(stdout, usage)
 		return nil

@@ -1,6 +1,16 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [0.2.0] Unreleased
+
+Contextual bandits and off-policy evaluation. See [docs/bandits.md](docs/bandits.md) and [docs/ope.md](docs/ope.md).
+
+### Added
+- **`bandit`:** three learners with one ridge model per action, updated one record at a time: `EpsilonGreedy` (closed-form probabilities), `LinUCB` (upper confidence bound, deterministic) and `Thompson` (posterior sampling; probabilities estimated from 2000 draws and never zero). Every choice reports its probability; `Probabilities` gives the whole distribution.
+- **`ope`:** off-policy evaluation of a target policy on a transition log: `IPS`, `SNIPS` and `DR` with 95 % bootstrap intervals, the effective sample size, weight clipping through `Options.MaxWeight`, and `FitRewardModel` for the reward model of DR. Invalid records are named in the error, and a target without overlap is an error.
+- **`internal/linalg`:** ridge regression with Sherman-Morrison updates and the Cholesky factor of the posterior covariance for Thompson sampling.
+- **Example [bandit-ope](examples/bandit-ope):** three learners on a contextual bandit, then a policy judged on a log of another without running it.
+
 ## [0.1.0] Unreleased
 
 Environments, rewards and transitions. See the [roadmap](ROADMAP.md#v010--environments-rewards-and-transitions).

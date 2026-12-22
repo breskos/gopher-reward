@@ -1,0 +1,71 @@
+# Policy gradients
+
+Policy gradients learn a policy directly: a network maps the observation to the probabilities of the actions, and the actions that turned out better than the critic expected become more likely. Two methods are implemented, both for discrete actions:
+
+| Method | Update | Use it when |
+| --- | --- | --- |
+| `pg.PPO` | several epochs of minibatch updates on every rollout, with the probability ratio clipped to 1 ± ε and an early stop when the policy moves too far (approximate KL) | the default; stable with the same settings on many tasks |
+| `pg.A2C` | one update per rollout, without clipping | a baseline, or very short rollouts |
+
+Both learn a value network (the critic) that estimates the return of a state. Its estimate is subtracted from the return of an action, which leaves the advantage of the action: how much better it was than expected.
+
+## Example
+
+```go
+e, _ := envs.NewCartPole(nil)
+res, err := pg.Train(ctx, e, pg.Config{Method: pg.PPO, TotalSteps: 100_000, Seed: 1}, nil)
+if err != nil {
+	log.Fatal(err)
+}
+sum, _ := eval.Run(ctx, e, pg.Greedy(res.Actor), eval.Config{Episodes: 100, Seed: 1001})
+fmt.Println(sum.MeanReturn) // 500 for cart-pole
+```
+
+`pg.Greedy` plays the most probable action, which is the policy to evaluate: training samples from the policy and explores, evaluation does not.
+
+Run the example with `go run ./examples/policy-gradient`; its output is in the example's README.
+
+## Configuration
+
+Zero values take the defaults:
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `Rollout` | 1024 (PPO), 256 (A2C) | steps collected before each update |
+| `Hidden` | `{64, 64}` | neurons of each hidden layer of the policy and the critic, tanh |
+| `Gamma`, `Lambda` | 0.99, 0.95 | discount and the GAE parameter |
+| `LearningRate` | 3e-4 | Adam step size of both networks |
+| `Epochs`, `MiniBatch` | 10, 64 (PPO); 1, the rollout (A2C) | passes over a rollout and minibatch size |
+| `ClipEpsilon` | 0.2 | clipping range of PPO |
+| `TargetKL` | 0.02 | PPO stops its epochs when the approximate KL divergence exceeds it; negative disables |
+| `EntropyCoef`, `EntropyCoefEnd` | 0.01 | weight of the entropy bonus; with `EntropyCoefEnd` set it decays linearly to that value at `TotalSteps` |
+| `MaxGradNorm` | 0.5 | overall gradient norm clipping per update |
+| `Seed` | 0 | seeds the environment, the sampling, the initialization and the minibatch order |
+
+`Config.TotalSteps` is required. Everything else can be left out.
+
+## How it works
+
+The rollout buffer (package `rollout`) stores each step with the log-probability of the action, the value of the state and the value of the state after it. It computes the advantages with generalized advantage estimation (GAE). An episode that a time limit cuts short is bootstrapped from the value of its last state; only a real termination ends the value. The advantages are normalized per rollout.
+
+The policy is trained with `nn.Network.TrainBatchGradient` from gopher-learn: the gradient with respect to the logits of the softmax output is written in `pg/network.go`. For A2C it is `−A·(onehot(a) − π)`. For PPO the ratio r = π/π_old multiplies it, and it is zero where the clipped term is the smaller one. The entropy bonus adds `β·π·(log π + H)`. Every formula is checked against a numerical derivative in the tests.
+
+The critic is trained with the squared error to the return, through `nn.Network.TrainBatchWith`.
+
+## Results
+
+Cart-pole with the default configuration and seed 1 (the quality test):
+
+| Method | Steps | Greedy mean return over 100 episodes |
+| --- | --- | --- |
+| PPO | 100,000 | 500 |
+| A2C | 300,000 | 476.5 |
+
+PPO solves cart-pole with seeds 1, 2 and 3 in 100,000 steps (500 each). A2C is weaker: with seed 2 it reached 151 after 300,000 steps, so its test uses seed 1 and states that.
+
+## Not yet
+
+- Continuous actions with a Gaussian policy with a learned standard deviation. The roadmap asks for it; it comes with the first continuous environment, which is needed to test it.
+- Several environments in parallel.
+
+See [the roadmap](../ROADMAP.md#v030--policy-gradients-actor-critic-and-ppo) and [the changelog](../CHANGELOG.md).

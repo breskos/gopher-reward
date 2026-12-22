@@ -1,0 +1,355 @@
+// Package pg trains a discrete policy with policy gradients: advantage
+// actor-critic (A2C) and proximal policy optimization (PPO).
+//
+// The policy is a softmax network over the actions, the critic a network that
+// estimates the value of an observation. Both are trained with gopher-learn:
+// the policy with its gradient at the logits (nn.Network.TrainBatchGradient),
+// the critic with the squared error to the returns. A run is a pure function of
+// its seed: the same configuration gives the same networks.
+package pg
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"math/rand/v2"
+
+	"github.com/breskos/gopher-learn/nn"
+	"github.com/breskos/gopher-reward/env"
+	"github.com/breskos/gopher-reward/rollout"
+	"github.com/breskos/gopher-reward/space"
+)
+
+// Method selects the policy gradient algorithm.
+type Method int
+
+const (
+	// PPO is proximal policy optimization: several epochs of minibatch updates
+	// on every rollout, with the probability ratio clipped to 1 ± ClipEpsilon.
+	PPO Method = iota + 1
+	// A2C is advantage actor-critic: one update of the policy per rollout,
+	// without clipping or epochs.
+	A2C
+)
+
+// String returns the name of the method.
+func (m Method) String() string {
+	switch m {
+	case PPO:
+		return "ppo"
+	case A2C:
+		return "a2c"
+	}
+	return fmt.Sprintf("method(%d)", int(m))
+}
+
+// Config configures a run. The zero value is not usable: Method and
+// TotalSteps are required. Other zero fields take the defaults given below.
+type Config struct {
+	// Method selects the algorithm; required.
+	Method Method
+	// TotalSteps is the number of environment steps to train for; required.
+	TotalSteps int
+	// Rollout is the number of steps collected before each update. Default
+	// 1024 for PPO and 256 for A2C.
+	Rollout int
+	// Hidden holds the neurons of each hidden layer of the policy and the
+	// critic. Default {64, 64}.
+	Hidden []int
+	// Gamma is the discount factor. Default 0.99.
+	Gamma float64
+	// Lambda is the GAE parameter. Default 0.95.
+	Lambda float64
+	// LearningRate is the Adam step size of both networks. Default 3e-4.
+	LearningRate float64
+	// Epochs is the number of passes over a rollout for PPO. Default 10. A2C
+	// always makes one pass.
+	Epochs int
+	// MiniBatch is the number of steps per update of PPO. Default 64. A2C
+	// updates on the whole rollout.
+	MiniBatch int
+	// ClipEpsilon is the clipping range of PPO. Default 0.2.
+	ClipEpsilon float64
+	// TargetKL stops the epochs of PPO early when the mean approximate KL
+	// divergence between the new and the old policy exceeds it. Default 0.02;
+	// negative disables the check.
+	TargetKL float64
+	// EntropyCoef weights the entropy bonus that keeps the policy exploring.
+	// Default 0.01; negative disables it.
+	EntropyCoef float64
+	// EntropyCoefEnd, when set, makes the weight decay linearly from
+	// EntropyCoef at the first update to EntropyCoefEnd at TotalSteps, so the
+	// policy explores less as it learns. Zero keeps EntropyCoef constant.
+	EntropyCoefEnd float64
+	// MaxGradNorm clips the overall gradient norm of each update. Default 0.5.
+	MaxGradNorm float64
+	// Seed drives the environment resets, the action sampling, the weight
+	// initialization and the minibatch order.
+	Seed uint64
+}
+
+// Iteration reports the progress after one rollout and its update.
+type Iteration struct {
+	// Index counts the updates from 1.
+	Index int
+	// Steps is the number of environment steps so far.
+	Steps int
+	// Episodes is the number of episodes that finished in this rollout.
+	Episodes int
+	// MeanReturn is the mean return of the episodes that finished in this
+	// rollout, NaN when none did.
+	MeanReturn float64
+	// Entropy is the mean entropy of the policy over the rollout's states, in
+	// nats, measured before the update.
+	Entropy float64
+	// KL is the mean approximate KL divergence between the policy after the
+	// update and before it.
+	KL float64
+	// Epochs is the number of passes made over the rollout.
+	Epochs int
+}
+
+// Result is the outcome of a run.
+type Result struct {
+	// Actor maps an observation to the probabilities of the actions.
+	Actor *nn.Network
+	// Critic maps an observation to its value estimate.
+	Critic *nn.Network
+	// Returns holds the return of every finished episode, in order.
+	Returns []float64
+	// Steps is the number of environment steps taken.
+	Steps int
+}
+
+// Train runs the configured algorithm on e and returns the trained networks.
+// progress, when not nil, is called after every update. The environment must
+// have a discrete action space; ctx is checked before every rollout.
+func Train(ctx context.Context, e env.Env, cfg Config, progress func(Iteration)) (*Result, error) {
+	d, ok := e.ActionSpace().(space.Discrete)
+	if !ok {
+		return nil, errors.New("pg: the action space must be discrete")
+	}
+	cfg, err := cfg.withDefaults()
+	if err != nil {
+		return nil, err
+	}
+
+	envRng := rand.New(rand.NewPCG(cfg.Seed, 101))
+	netRng := rand.New(rand.NewPCG(cfg.Seed, 202))
+	batchRng := rand.New(rand.NewPCG(cfg.Seed, 303))
+
+	obs, err := e.Reset(envRng)
+	if err != nil {
+		return nil, fmt.Errorf("pg: reset: %w", err)
+	}
+	actor, err := newActor(len(obs), d.N(), cfg.Hidden, netRng)
+	if err != nil {
+		return nil, fmt.Errorf("pg: policy: %w", err)
+	}
+	critic, err := newCritic(len(obs), cfg.Hidden, netRng)
+	if err != nil {
+		return nil, fmt.Errorf("pg: critic: %w", err)
+	}
+	actorStep := nn.Step{
+		Optimizer:    nn.DefaultAdam(),
+		LearningRate: cfg.LearningRate,
+		ClipNorm:     cfg.MaxGradNorm,
+		Rand:         netRng,
+	}
+	criticStep := nn.Step{
+		Optimizer:    nn.DefaultAdam(),
+		LearningRate: cfg.LearningRate,
+		ClipNorm:     cfg.MaxGradNorm,
+		Rand:         netRng,
+	}
+
+	res := &Result{Actor: actor, Critic: critic}
+	var buf rollout.Buffer
+	episodeReturn := 0.0
+	for update := 1; res.Steps < cfg.TotalSteps; update++ {
+		if err := ctx.Err(); err != nil {
+			return res, err
+		}
+		buf.Reset()
+		var finished []float64
+		for buf.Len() < cfg.Rollout && res.Steps < cfg.TotalSteps {
+			probs, err := actor.Predict(obs)
+			if err != nil {
+				return res, err
+			}
+			a := sample(envRng, probs)
+			value, err := critic.Predict(obs)
+			if err != nil {
+				return res, err
+			}
+			st, err := e.Step([]float64{float64(a)})
+			if err != nil {
+				return res, fmt.Errorf("pg: step: %w", err)
+			}
+			res.Steps++
+			episodeReturn += st.Reward
+
+			nextValue := 0.0
+			if !st.Terminated {
+				next, err := critic.Predict(st.Observation)
+				if err != nil {
+					return res, err
+				}
+				nextValue = next[0]
+			}
+			if err := buf.Add(rollout.Step{
+				Obs:       obs,
+				Action:    a,
+				LogProb:   logp(probs, a),
+				Reward:    st.Reward,
+				Value:     value[0],
+				NextValue: nextValue,
+				Done:      st.Done(),
+			}); err != nil {
+				return res, err
+			}
+			if st.Done() {
+				res.Returns = append(res.Returns, episodeReturn)
+				finished = append(finished, episodeReturn)
+				episodeReturn = 0
+				obs, err = e.Reset(envRng)
+				if err != nil {
+					return res, fmt.Errorf("pg: reset: %w", err)
+				}
+			} else {
+				obs = st.Observation
+			}
+		}
+
+		adv, err := buf.GAE(cfg.Gamma, cfg.Lambda)
+		if err != nil {
+			return res, err
+		}
+		rollout.Normalize(adv.Advantage)
+		beta := cfg.entropyAt(res.Steps)
+		entropyMean, kl, epochs, err := optimize(cfg, beta, &buf, adv, actor, critic, actorStep, criticStep, batchRng)
+		if err != nil {
+			return res, err
+		}
+		if progress != nil {
+			progress(Iteration{
+				Index:      update,
+				Steps:      res.Steps,
+				Episodes:   len(finished),
+				MeanReturn: mean(finished),
+				Entropy:    entropyMean,
+				KL:         kl,
+				Epochs:     epochs,
+			})
+		}
+	}
+	return res, nil
+}
+
+// withDefaults fills in the defaults and checks the values.
+func (c Config) withDefaults() (Config, error) {
+	if c.Method != PPO && c.Method != A2C {
+		return c, errors.New("pg: Method must be PPO or A2C")
+	}
+	if c.TotalSteps <= 0 {
+		return c, errors.New("pg: TotalSteps must be positive")
+	}
+	if c.Rollout == 0 {
+		c.Rollout = 1024
+		if c.Method == A2C {
+			c.Rollout = 256
+		}
+	}
+	if c.Rollout < 1 {
+		return c, errors.New("pg: Rollout must be positive")
+	}
+	if c.Hidden == nil {
+		c.Hidden = []int{64, 64}
+	}
+	if c.Gamma == 0 {
+		c.Gamma = 0.99
+	}
+	if c.Lambda == 0 {
+		c.Lambda = 0.95
+	}
+	if !(c.Gamma > 0 && c.Gamma <= 1) || !(c.Lambda >= 0 && c.Lambda <= 1) {
+		return c, errors.New("pg: Gamma must be in (0, 1] and Lambda in [0, 1]")
+	}
+	if c.LearningRate == 0 {
+		c.LearningRate = 3e-4
+	}
+	if !(c.LearningRate > 0) || math.IsInf(c.LearningRate, 0) {
+		return c, errors.New("pg: LearningRate must be positive and finite")
+	}
+	if c.Epochs == 0 {
+		c.Epochs = 10
+	}
+	if c.Method == A2C {
+		c.Epochs = 1
+	}
+	if c.MiniBatch == 0 {
+		c.MiniBatch = 64
+	}
+	if c.Method == A2C {
+		c.MiniBatch = c.Rollout
+	}
+	if c.ClipEpsilon == 0 {
+		c.ClipEpsilon = 0.2
+	}
+	if c.TargetKL == 0 {
+		c.TargetKL = 0.02
+	}
+	if c.EntropyCoef == 0 {
+		c.EntropyCoef = 0.01
+	}
+	if c.EntropyCoef < 0 {
+		c.EntropyCoef = 0
+	}
+	if c.EntropyCoefEnd < 0 {
+		c.EntropyCoefEnd = 0
+	}
+	if c.MaxGradNorm == 0 {
+		c.MaxGradNorm = 0.5
+	}
+	if c.Epochs < 1 || c.MiniBatch < 1 {
+		return c, errors.New("pg: Epochs and MiniBatch must be positive")
+	}
+	if c.Method == PPO && !(c.ClipEpsilon > 0 && c.ClipEpsilon < 1) {
+		return c, errors.New("pg: ClipEpsilon must be in (0, 1)")
+	}
+	return c, nil
+}
+
+// entropyAt returns the entropy weight after the given number of steps.
+func (c Config) entropyAt(steps int) float64 {
+	if c.EntropyCoefEnd == 0 {
+		return c.EntropyCoef
+	}
+	frac := math.Min(1, float64(steps)/float64(c.TotalSteps))
+	return c.EntropyCoef + frac*(c.EntropyCoefEnd-c.EntropyCoef)
+}
+
+// sample draws an action with the probabilities p.
+func sample(rng *rand.Rand, p []float64) int {
+	u := rng.Float64()
+	acc := 0.0
+	for a, v := range p {
+		acc += v
+		if u < acc {
+			return a
+		}
+	}
+	return len(p) - 1
+}
+
+func mean(v []float64) float64 {
+	if len(v) == 0 {
+		return math.NaN()
+	}
+	s := 0.0
+	for _, x := range v {
+		s += x
+	}
+	return s / float64(len(v))
+}

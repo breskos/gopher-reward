@@ -6,7 +6,11 @@
 
 Reinforcement learning in pure Go, with no dependencies outside the standard library and [gopher-learn](https://github.com/breskos/gopher-learn): agents that run inside your Go service, act on states as they come in, learn from rewards that arrive later, notice when the world changes and put a new policy live only after it was checked on the data the old one collected. gopher-reward does not compete with Stable-Baselines3, RLlib or GoMLX: no GPUs, no learning from images, but small policies that adapt safely in production and are easy to embed.
 
-> **Status:** early. Versions v0.1.0 (environments, rewards and transitions) and v0.2.0 (bandits and off-policy evaluation) are in progress and not released yet; the [roadmap](ROADMAP.md) describes what each version adds and the [changelog](CHANGELOG.md) what has changed.
+> **Status:** early. Versions v0.1.0 (environments, rewards and transitions), v0.2.0 (bandits and off-policy evaluation) and v0.3.0 (policy gradients) are in progress and not released yet; the [roadmap](ROADMAP.md) describes what each version adds and the [changelog](CHANGELOG.md) what has changed.
+
+## Features in v0.3.0
+
+- **Policy gradients:** PPO and advantage actor-critic for discrete actions, with generalized advantage estimation, a clipped objective, an entropy bonus with a schedule and an early stop at a target KL divergence. The networks come from [gopher-learn](https://github.com/breskos/gopher-learn). Cart-pole is solved by PPO in 100,000 steps. [Guide](docs/policy-gradients.md)
 
 ## Features in v0.2.0
 
@@ -57,7 +61,7 @@ chain, _ := envs.NewChain(6, shaped)
 
 ## Planned
 
-- Policy gradients: advantage actor-critic and PPO with generalized advantage estimation and an entropy bonus for exploration
+- Gaussian policies for continuous actions (with the continuous control work of v0.7)
 - DQN and Double DQN with a replay buffer, soft actor-critic for continuous actions
 - Agents in production: actions and delayed rewards by event ID, training in the background, drift detection on the reward that starts fine-tuning, a guardrail with versions and rollback
 - Stacked states and recurrent policies (GRU, LSTM) for decisions that depend on the past

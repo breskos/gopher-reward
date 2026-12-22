@@ -1,0 +1,453 @@
+// Package sac trains a soft actor-critic agent for continuous actions: a
+// squashed Gaussian policy, two critics with target copies, a replay buffer,
+// and a learned entropy temperature. The policy is trained along the
+// reparameterized gradient through the critic, as in Haarnoja et al. (2018).
+//
+// A run is a pure function of its seed.
+package sac
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"math/rand/v2"
+
+	"github.com/breskos/gopher-learn/nn"
+	"github.com/breskos/gopher-reward/env"
+	"github.com/breskos/gopher-reward/space"
+	"github.com/breskos/gopher-reward/transition"
+)
+
+// Config configures a run. TotalSteps is required; zero fields take the
+// defaults given below.
+type Config struct {
+	// TotalSteps is the number of environment steps; required.
+	TotalSteps int
+	// Hidden holds the neurons of each hidden layer, ReLU. Default {64, 64}.
+	Hidden []int
+	// Gamma is the discount factor. Default 0.99.
+	Gamma float64
+	// Tau moves the target critics towards the critics after every update.
+	// Default 0.005.
+	Tau float64
+	// LearningRate is the Adam step size of the actor and the critics. Default 1e-3.
+	LearningRate float64
+	// BufferSize is the number of transitions the replay buffer keeps. Default 100,000.
+	BufferSize int
+	// BatchSize is the number of transitions per update. Default 128.
+	BatchSize int
+	// Warmup is the number of steps with uniformly random actions before the
+	// policy acts and learns. Default 1000.
+	Warmup int
+	// Alpha fixes the entropy temperature. Zero learns it, starting at 1, so
+	// that the policy's entropy approaches TargetEntropy.
+	Alpha float64
+	// TargetEntropy is the entropy the learned temperature aims for. Zero means
+	// −(number of action dimensions), the usual choice.
+	TargetEntropy float64
+	// MaxGradNorm clips the gradient norm of every update. Default 10.
+	MaxGradNorm float64
+	// Seed drives the environment, the exploration, the initialization and the
+	// sampling of the replay buffer.
+	Seed uint64
+}
+
+// Result is the outcome of a run.
+type Result struct {
+	// Actor is the policy network. Its output is the means and the raw log
+	// standard deviations; use Deterministic to act with it.
+	Actor *nn.Network
+	// Center and Scale map the squashed action to the action box.
+	Center, Scale []float64
+	// Returns holds the return of every finished episode, in order.
+	Returns []float64
+	// Steps is the number of environment steps taken.
+	Steps int
+	// Updates is the number of gradient updates made.
+	Updates int
+	// Alpha is the final entropy temperature.
+	Alpha float64
+}
+
+// Train learns a policy on e. The action space must be a Box.
+func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
+	box, ok := e.ActionSpace().(space.Box)
+	if !ok {
+		return nil, fmt.Errorf("sac: the action space must be a Box, got %T", e.ActionSpace())
+	}
+	cfg, err := cfg.withDefaults(box.Dim())
+	if err != nil {
+		return nil, err
+	}
+	dim := box.Dim()
+	low, high := box.Low(), box.High()
+	center := make([]float64, dim)
+	scale := make([]float64, dim)
+	for j := range dim {
+		center[j] = (low[j] + high[j]) / 2
+		scale[j] = (high[j] - low[j]) / 2
+		if !(scale[j] > 0) {
+			return nil, fmt.Errorf("sac: action dimension %d has an empty range", j)
+		}
+	}
+
+	envRng := rand.New(rand.NewPCG(cfg.Seed, 11))
+	netRng := rand.New(rand.NewPCG(cfg.Seed, 22))
+	exploreRng := rand.New(rand.NewPCG(cfg.Seed, 33))
+	batchRng := rand.New(rand.NewPCG(cfg.Seed, 44))
+
+	obs, err := e.Reset(envRng)
+	if err != nil {
+		return nil, fmt.Errorf("sac: reset: %w", err)
+	}
+	od := len(obs)
+	actor, err := nn.New(nn.Config{
+		Inputs: od, Hidden: cfg.Hidden, Outputs: 2 * dim,
+		HiddenActivation: nn.ReLU, OutputActivation: nn.Linear, Rand: netRng,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("sac: actor: %w", err)
+	}
+	newCritic := func() (*nn.Network, error) {
+		return nn.New(nn.Config{
+			Inputs: od + dim, Hidden: cfg.Hidden, Outputs: 1,
+			HiddenActivation: nn.ReLU, OutputActivation: nn.Linear, Rand: netRng,
+		})
+	}
+	c1, err := newCritic()
+	if err != nil {
+		return nil, fmt.Errorf("sac: critic: %w", err)
+	}
+	c2, err := newCritic()
+	if err != nil {
+		return nil, fmt.Errorf("sac: critic: %w", err)
+	}
+	t1, t2 := c1.Clone(), c2.Clone()
+	stepOf := func() nn.Step {
+		return nn.Step{Optimizer: nn.DefaultAdam(), LearningRate: cfg.LearningRate, ClipNorm: cfg.MaxGradNorm, Rand: netRng}
+	}
+	actorStep, step1, step2 := stepOf(), stepOf(), stepOf()
+
+	buffer, err := transition.NewLog(cfg.BufferSize)
+	if err != nil {
+		return nil, err
+	}
+	logAlpha := 0.0
+	if cfg.Alpha > 0 {
+		logAlpha = math.Log(cfg.Alpha)
+	}
+	var alphaOpt scalarAdam
+	learnAlpha := cfg.Alpha == 0
+
+	res := &Result{Actor: actor, Center: center, Scale: scale}
+	episode := 0.0
+	for res.Steps < cfg.TotalSteps {
+		if err := ctx.Err(); err != nil {
+			res.Alpha = math.Exp(logAlpha)
+			return res, err
+		}
+		var action []float64
+		if res.Steps < cfg.Warmup {
+			action = make([]float64, dim)
+			for j := range dim {
+				action[j] = low[j] + exploreRng.Float64()*(high[j]-low[j])
+			}
+		} else {
+			action, _, err = sampleAction(actor, obs, exploreRng, center, scale)
+			if err != nil {
+				return res, err
+			}
+		}
+
+		st, err := e.Step(action)
+		if err != nil {
+			return res, fmt.Errorf("sac: step: %w", err)
+		}
+		res.Steps++
+		episode += st.Reward
+		// Done means termination only: a truncated episode is bootstrapped from
+		// its last observation.
+		if err := buffer.Append(transition.Transition{
+			State: obs, Action: action, Reward: st.Reward,
+			NextState: st.Observation, Done: st.Terminated, Probability: 1,
+		}); err != nil {
+			return res, fmt.Errorf("sac: transition: %w", err)
+		}
+		if st.Done() {
+			res.Returns = append(res.Returns, episode)
+			episode = 0
+			obs, err = e.Reset(envRng)
+			if err != nil {
+				return res, fmt.Errorf("sac: reset: %w", err)
+			}
+		} else {
+			obs = st.Observation
+		}
+
+		if res.Steps < cfg.Warmup || buffer.Len() < cfg.BatchSize {
+			continue
+		}
+		alpha := math.Exp(logAlpha)
+		batch, err := buffer.Sample(batchRng, cfg.BatchSize)
+		if err != nil {
+			return res, fmt.Errorf("sac: sample: %w", err)
+		}
+		g, err := update(batch, update3{
+			actor: actor, c1: c1, c2: c2, t1: t1, t2: t2,
+			step1: step1, step2: step2, actorStep: actorStep,
+			center: center, scale: scale, alpha: alpha, cfg: cfg, rng: exploreRng,
+		})
+		if err != nil {
+			return res, err
+		}
+		res.Updates++
+		if learnAlpha {
+			// The temperature descends the loss −α·(log π + H_target), whose
+			// gradient in log α is −α·(mean log π + H_target).
+			logAlpha = alphaOpt.step(logAlpha, g.dLogAlpha, cfg.LearningRate)
+		}
+		if err := t1.Blend(c1, cfg.Tau); err != nil {
+			return res, err
+		}
+		if err := t2.Blend(c2, cfg.Tau); err != nil {
+			return res, err
+		}
+	}
+	res.Alpha = math.Exp(logAlpha)
+	return res, nil
+}
+
+// Deterministic returns the policy that acts with the mean of the squashed
+// Gaussian, the usual choice for evaluation.
+func Deterministic(r *Result) func(obs []float64) []float64 {
+	return func(obs []float64) []float64 {
+		y, err := r.Actor.Predict(obs)
+		if err != nil {
+			return make([]float64, len(r.Scale))
+		}
+		d := len(r.Scale)
+		a := make([]float64, d)
+		for j := range d {
+			a[j] = r.Center[j] + r.Scale[j]*math.Tanh(y[j])
+		}
+		return a
+	}
+}
+
+// sampleAction draws an action from the policy in the observation and returns
+// it with its log density.
+func sampleAction(actor *nn.Network, obs []float64, rng *rand.Rand, center, scale []float64) ([]float64, float64, error) {
+	y, err := actor.Predict(obs)
+	if err != nil {
+		return nil, 0, fmt.Errorf("sac: act: %w", err)
+	}
+	eps := normal(rng, len(scale))
+	a, _, logp := squash(y, eps, center, scale)
+	return a, logp, nil
+}
+
+func normal(rng *rand.Rand, n int) []float64 {
+	eps := make([]float64, n)
+	for j := range eps {
+		eps[j] = rng.NormFloat64()
+	}
+	return eps
+}
+
+// update3 bundles the networks and settings of one update.
+type update3 struct {
+	actor          *nn.Network
+	c1, c2, t1, t2 *nn.Network
+	step1, step2   nn.Step
+	actorStep      nn.Step
+	center, scale  []float64
+	alpha          float64
+	cfg            Config
+	rng            *rand.Rand
+}
+
+type updateStats struct {
+	dLogAlpha float64
+}
+
+// update makes one gradient step on the critics and the actor for a batch.
+func update(batch []transition.Transition, u update3) (updateStats, error) {
+	n := len(batch)
+	dim := len(u.scale)
+	var stats updateStats
+
+	// Targets: the reward plus the discounted soft value of the next state,
+	// with the next action drawn from the current policy.
+	ys := make([]float64, n)
+	states := make([][]float64, n)
+	for i, t := range batch {
+		states[i] = t.State
+		ys[i] = t.Reward
+		if t.Done {
+			continue
+		}
+		a, logp, err := sampleAction(u.actor, t.NextState, u.rng, u.center, u.scale)
+		if err != nil {
+			return stats, err
+		}
+		x := concat(t.NextState, a)
+		q1, err := u.t1.Predict(x)
+		if err != nil {
+			return stats, err
+		}
+		q2, err := u.t2.Predict(x)
+		if err != nil {
+			return stats, err
+		}
+		ys[i] += u.cfg.Gamma * (math.Min(q1[0], q2[0]) - u.alpha*logp)
+	}
+
+	// Critics: squared error on the target, for each critic.
+	xs := make([][]float64, n)
+	for i, t := range batch {
+		xs[i] = concat(t.State, t.Action)
+	}
+	grad := func(i int, y, dz []float64) float64 {
+		e := y[0] - ys[i]
+		dz[0] = e
+		return 0.5 * e * e
+	}
+	if _, err := u.c1.TrainBatchGradient(xs, grad, u.step1); err != nil {
+		return stats, fmt.Errorf("sac: critic: %w", err)
+	}
+	if _, err := u.c2.TrainBatchGradient(xs, grad, u.step2); err != nil {
+		return stats, fmt.Errorf("sac: critic: %w", err)
+	}
+
+	// Actor: the policy follows the reparameterized gradient through the critic
+	// that is lower at the sampled action.
+	eps := make([][]float64, n)
+	ys2 := make([][]float64, n) // actor outputs for the states
+	ax := make([][]float64, n)  // critic inputs (state, sampled action)
+	for i := range batch {
+		e := normal(u.rng, dim)
+		y, err := u.actor.Predict(states[i])
+		if err != nil {
+			return stats, err
+		}
+		a, _, _ := squash(y, e, u.center, u.scale)
+		eps[i], ys2[i], ax[i] = e, y, concat(states[i], a)
+	}
+	dq1, err := inputActionGradients(u.c1, ax, dim)
+	if err != nil {
+		return stats, err
+	}
+	dq2, err := inputActionGradients(u.c2, ax, dim)
+	if err != nil {
+		return stats, err
+	}
+	dq := make([][]float64, n)
+	logps := make([]float64, n)
+	for i := range batch {
+		q1, err := u.c1.Predict(ax[i])
+		if err != nil {
+			return stats, err
+		}
+		q2, err := u.c2.Predict(ax[i])
+		if err != nil {
+			return stats, err
+		}
+		if q1[0] <= q2[0] {
+			dq[i] = dq1[i]
+		} else {
+			dq[i] = dq2[i]
+		}
+		_, _, logps[i] = squash(ys2[i], eps[i], u.center, u.scale)
+	}
+	actorGradFn := func(i int, y, dz []float64) float64 {
+		actorGrad(y, eps[i], dq[i], u.scale, u.alpha, dz)
+		return actorLoss(y, eps[i], dq[i], u.center, u.scale, u.alpha)
+	}
+	if _, err := u.actor.TrainBatchGradient(states, actorGradFn, u.actorStep); err != nil {
+		return stats, fmt.Errorf("sac: actor: %w", err)
+	}
+
+	if u.cfg.Alpha == 0 {
+		// Mean log π over the batch and the target entropy give the temperature gradient.
+		mean := 0.0
+		for _, lp := range logps {
+			mean += lp
+		}
+		mean /= float64(n)
+		stats.dLogAlpha = -u.alpha * (mean + u.cfg.TargetEntropy)
+	}
+	return stats, nil
+}
+
+// inputActionGradients returns, for every sample, the gradient of the critic's
+// output with respect to the action part of its input.
+func inputActionGradients(c *nn.Network, xs [][]float64, dim int) ([][]float64, error) {
+	grads, _, err := c.InputGradients(xs, func(_ int, _, dz []float64) float64 {
+		dz[0] = 1
+		return 0
+	})
+	if err != nil {
+		return nil, fmt.Errorf("sac: critic gradient: %w", err)
+	}
+	out := make([][]float64, len(grads))
+	for i, g := range grads {
+		out[i] = g[len(g)-dim:]
+	}
+	return out, nil
+}
+
+func concat(a, b []float64) []float64 {
+	out := make([]float64, 0, len(a)+len(b))
+	out = append(out, a...)
+	return append(out, b...)
+}
+
+func (c Config) withDefaults(dim int) (Config, error) {
+	if c.TotalSteps <= 0 {
+		return c, errors.New("sac: TotalSteps must be positive")
+	}
+	if c.Hidden == nil {
+		c.Hidden = []int{64, 64}
+	}
+	if c.Gamma == 0 {
+		c.Gamma = 0.99
+	}
+	if !(c.Gamma > 0 && c.Gamma <= 1) {
+		return c, errors.New("sac: Gamma must be in (0, 1]")
+	}
+	if c.Tau == 0 {
+		c.Tau = 0.005
+	}
+	if !(c.Tau > 0 && c.Tau <= 1) {
+		return c, errors.New("sac: Tau must be in (0, 1]")
+	}
+	if c.LearningRate == 0 {
+		c.LearningRate = 1e-3
+	}
+	if !(c.LearningRate > 0) || math.IsInf(c.LearningRate, 0) {
+		return c, errors.New("sac: LearningRate must be positive and finite")
+	}
+	if c.BufferSize == 0 {
+		c.BufferSize = 100_000
+	}
+	if c.BatchSize == 0 {
+		c.BatchSize = 128
+	}
+	if c.BatchSize < 1 || c.BufferSize < c.BatchSize {
+		return c, errors.New("sac: BufferSize must be at least BatchSize, and BatchSize positive")
+	}
+	if c.Warmup == 0 {
+		c.Warmup = 1000
+	}
+	if c.Alpha < 0 || math.IsNaN(c.Alpha) || math.IsInf(c.Alpha, 0) {
+		return c, errors.New("sac: Alpha must be finite and not negative")
+	}
+	if c.TargetEntropy == 0 {
+		c.TargetEntropy = -float64(dim)
+	}
+	if c.MaxGradNorm == 0 {
+		c.MaxGradNorm = 10
+	}
+	return c, nil
+}

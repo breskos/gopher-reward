@@ -1,6 +1,14 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [0.7.0] Unreleased
+
+Continuous control, in progress: soft actor-critic. See [docs/sac.md](docs/sac.md).
+
+### Added
+- **`sac`:** `Train` learns a squashed Gaussian policy with two critics, target critics, replay, the reparameterized actor gradient and a learned entropy temperature. `Deterministic` acts with the mean.
+- **`envs.NewPendulum`:** the swing-up problem with continuous torque and the Gym cost as default reward.
+
 ## [0.6.0] Unreleased
 
 Temporal context, in progress: stacked observations. See [docs/temporal.md](docs/temporal.md).

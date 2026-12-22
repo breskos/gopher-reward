@@ -1,0 +1,100 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels the run for the previous one.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Fuzzing, benchmarks against the base branch and a nightly run come with the
+# first readers and hot paths (see CONTRIBUTING.md), as in gopher-learn.
+jobs:
+  # Decides whether Go code changed. Pull requests that only touch
+  # documentation skip the portability checks.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      go: ${{ steps.diff.outputs.go }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: diff
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          elif git diff --name-only "origin/${{ github.base_ref }}...HEAD" | grep -qE '(\.go|go\.mod|go\.sum|\.github/workflows/.*)$'; then
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        go: ["1.24", "stable"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ matrix.go }}
+      - run: go vet ./...
+      # The race detector slows training down about tenfold, so it checks the
+      # fast tests; the quality tests that train real agents run without it.
+      - name: Race detector (short tests)
+        run: go test -race -short $(go list ./... | grep -v /examples/)
+      - name: All tests with coverage
+        run: go test -coverprofile=coverage.out $(go list ./... | grep -v /examples/)
+      - name: Check coverage
+        shell: bash
+        run: |
+          if [ "$(grep -vc '^mode:' coverage.out)" -eq 0 ]; then
+            echo "### Test coverage (Go ${{ matrix.go }}): no statements yet" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          total=$(go tool cover -func=coverage.out | awk '/^total:/ { sub("%", "", $3); print $3 }')
+          echo "### Test coverage (Go ${{ matrix.go }}): ${total}%" >> "$GITHUB_STEP_SUMMARY"
+          if awk -v t="$total" -v min=90 'BEGIN { exit !(t < min) }'; then
+            echo "::error::Test coverage ${total}% is below 90%"
+            exit 1
+          fi
+
+  portability:
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - name: Test on 32-bit
+        run: GOARCH=386 go test -short ./...
+      - name: Build without cgo and for embedded and WebAssembly targets
+        run: |
+          CGO_ENABLED=0 go build ./...
+          GOOS=linux GOARCH=arm GOARM=7 go build ./...
+          GOOS=linux GOARCH=riscv64 go build ./...
+          GOOS=js GOARCH=wasm go build ./...
+          GOOS=wasip1 GOARCH=wasm go build ./...
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          version: latest

@@ -6,6 +6,8 @@ gopher-reward does not try to compete with Stable-Baselines3, RLlib or general d
 
 The networks, drift detection, evaluation and the persistence of networks come from [gopher-learn](https://github.com/breskos/gopher-learn); gopher-reward adds what is specific to reinforcement learning and does not copy code from it.
 
+Every version comes with quality tests on the environments of v0.1.0, whose best policy is known, and with a runnable example.
+
 Until v1.0.0 minor versions may change the API; every breaking change is listed in the [changelog](CHANGELOG.md) with migration notes. Patch versions never break the API.
 
 ## Overview
@@ -40,8 +42,6 @@ Goal: the ground every later version stands on. An agent needs something to act 
 | NFR-03 | Shaping keeps the best policy | On the test environments, potential-based shaping leaves the best policy unchanged and reaches it in fewer steps (tested). | planned |
 | NFR-04 | Pure Go | Only the standard library and gopher-learn; builds with `CGO_ENABLED=0`, for 32-bit and WebAssembly (CI). | planned |
 
-Prerequisite in gopher-learn: training an `nn.Network` with a gradient at the output that the caller computes, instead of a fixed loss against a target. PPO, actor-critic and DQN need it; it is a small, general addition to gopher-learn and goes there.
-
 ## v0.2.0 — Contextual bandits and off-policy evaluation
 
 Goal: the most common case in a service first. When an action changes only the reward right after it, not the states that follow, a contextual bandit learns faster, is easier to check and is enough.
@@ -58,19 +58,21 @@ Goal: actions that also change the future. A policy network (softmax for discret
 - Advantage actor-critic (A2C) and PPO with the clipped objective, normalized advantages, an entropy bonus with a schedule for exploration, gradient clipping and an early stop when the KL divergence grows too large.
 - Requirement: cart-pole is solved (mean return of at least 475 over 100 episodes) with a fixed seed within a stated number of steps, in a test.
 
+Prerequisite in gopher-learn, released before this version: training an `nn.Network` with a gradient at its outputs that the caller computes, instead of a fixed loss against a target. The losses of PPO, actor-critic, DQN (v0.4) and SAC (v0.7) are written here and handed to gopher-learn as that gradient; batched training on all cores, the optimizers and the persistence of the networks stay in gopher-learn. It is a small, general addition and goes there, not into a copy of the network code.
+
 ## v0.4.0 — Value-based learning: DQN with a replay buffer
 
 Goal: reuse of old experience for discrete actions. PPO is on-policy and throws its rollouts away; DQN learns from a replay buffer.
 
 - DQN and Double DQN with a target network, a replay buffer and, optionally, prioritized replay.
-- The replay buffer is safe for concurrent use: the service appends while training samples batches.
+- The replay buffer builds on the log of transitions of v0.1 and is safe for concurrent use: the service appends while training samples batches.
 
 ## v0.5.0 — Agents in production
 
 Goal: the reason gopher-reward exists. An agent that runs inside a Go service and adapts without breaking.
 
 - `Agent.Act(id, state)` returns the action and its probability; the reward arrives later, by event ID, as feedback does in the gopher-learn service: either as a number (`Agent.Reward(id, reward)`) or as the outcome the application observed (`Agent.Outcome(id, outcome)`), which the agent's reward function from v0.1 turns into a number. Rewards that never arrive expire after a timeout with a configurable default.
-- Training in the background on the collected transitions; the live policy is swapped atomically and predictions never wait for training.
+- Training in the background on the collected transitions; the live policy is swapped atomically and `Act` never waits for training.
 - Drift detection (ADWIN or Page-Hinkley from gopher-learn) on the reward starts fine-tuning.
 - A guardrail: a new policy goes live only when off-policy evaluation on recent transitions says it is at least as good as the live one; versions and rollback; limits on exploration in production.
 - Saved and loaded with all state, so an agent continues after a restart.

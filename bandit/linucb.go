@@ -1,6 +1,9 @@
 package bandit
 
-import "fmt"
+import (
+	"fmt"
+	"math"
+)
 
 // LinUCB picks the action with the highest upper confidence bound on its
 // predicted reward: θ_aᵀx + alpha·√(xᵀA_a⁻¹x). Uncertain actions are tried
@@ -70,7 +73,7 @@ func (l *LinUCB) bounds(x []float64) ([]float64, error) {
 		if err != nil {
 			return nil, fmt.Errorf("bandit: variance: %w", err)
 		}
-		out[a] = mean + l.alpha*sqrt(v)
+		out[a] = mean + l.alpha*math.Sqrt(math.Max(v, 0))
 	}
 	return out, nil
 }

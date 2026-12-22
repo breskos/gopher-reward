@@ -9,7 +9,7 @@
 //     probability epsilon,
 //   - [LinUCB] picks the action with the highest upper confidence bound,
 //   - [Thompson] draws the coefficients of every action from their posterior and
-//     picks the best draw.
+//     picks the best draw; its probabilities are computed exactly by quadrature.
 //
 // Every choice comes with the probability that the policy made it. Those
 // probabilities are what [github.com/breskos/gopher-reward/ope] needs to judge

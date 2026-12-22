@@ -18,17 +18,17 @@ The example shows how to:
 go run . -rounds 4000 -logged 20000
 ```
 
-Expected output (the Thompson policy takes about ten seconds: each probability is estimated from 2000 posterior draws):
+Expected output (about three seconds on an Apple M-series CPU):
 
 ```
 regret per round over the last 1000 rounds (0 is perfect):
   epsilon-greedy  0.0558
   linucb          0.0003
-  thompson        0.0015
+  thompson        0.0014
 
 value of the Thompson policy from 20000 logged decisions of epsilon-greedy:
-  SNIPS 0.595  95% [0.579, 0.612]  effective sample size 1479
-  DR    0.583  95% [0.576, 0.589]
+  SNIPS 0.596  95% [0.581, 0.613]  effective sample size 1474
+  DR    0.584  95% [0.577, 0.590]
 ```
 
 See [docs/bandits.md](../../docs/bandits.md) and [docs/ope.md](../../docs/ope.md).

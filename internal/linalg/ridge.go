@@ -1,11 +1,10 @@
-// Package linalg holds the small dense linear algebra that the linear models of
-// gopher-reward need: a ridge regression that learns one record at a time and
-// the Cholesky factor of its covariance for Thompson sampling. It is internal
-// because the sizes are small and the API serves only the bandits.
+// Package linalg holds the ridge regression of the linear models of
+// gopher-reward: it learns one record at a time with Sherman-Morrison updates
+// of the inverse of its design matrix. It is internal because the sizes are
+// small and the API serves only the bandits.
 package linalg
 
 import (
-	"errors"
 	"fmt"
 	"math"
 )
@@ -19,7 +18,6 @@ type Ridge struct {
 	inv   []float64 // A⁻¹, row-major d×d, symmetric
 	b     []float64
 	theta []float64 // cached A⁻¹b
-	chol  []float64 // cached Cholesky factor L of A⁻¹, A⁻¹ = L Lᵀ
 	dirty bool      // theta and chol are stale
 	count int
 	tmp   []float64
@@ -104,37 +102,6 @@ func (r *Ridge) Theta() []float64 {
 	return append([]float64(nil), r.theta...)
 }
 
-// Sample draws θ + scale·z with z ~ N(0, A⁻¹) from the standard normal draws
-// std, which must have d elements. Adding this to the coefficients of a
-// Thompson sampler gives a draw from the posterior.
-func (r *Ridge) Sample(std []float64, scale float64) ([]float64, error) {
-	out := make([]float64, r.d)
-	if err := r.SampleInto(out, std, scale); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-// SampleInto is Sample without allocation: it writes the draw into dst, which
-// must have d elements.
-func (r *Ridge) SampleInto(dst, std []float64, scale float64) error {
-	if len(std) != r.d || len(dst) != r.d {
-		return fmt.Errorf("linalg: %d standard normal draws and %d outputs for %d features", len(std), len(dst), r.d)
-	}
-	if err := r.factor(); err != nil {
-		return err
-	}
-	r.refresh()
-	for i := range r.d {
-		s := 0.0
-		for j := 0; j <= i; j++ {
-			s += r.chol[i*r.d+j] * std[j]
-		}
-		dst[i] = r.theta[i] + scale*s
-	}
-	return nil
-}
-
 // Inverse returns a copy of A⁻¹ row by row. It is meant for tests and
 // diagnostics.
 func (r *Ridge) Inverse() []float64 {
@@ -177,45 +144,6 @@ func (r *Ridge) refresh() {
 		r.theta[i] = s
 	}
 	r.dirty = false
-	r.chol = nil
-}
-
-// factor computes the Cholesky factor of A⁻¹, which is symmetric positive
-// definite. It is cached until the next update.
-func (r *Ridge) factor() error {
-	r.refresh()
-	if r.chol != nil {
-		return nil
-	}
-	l, err := cholesky(r.inv, r.d)
-	if err != nil {
-		return err
-	}
-	r.chol = l
-	return nil
-}
-
-// cholesky returns the lower triangular L with a = L Lᵀ for the symmetric
-// positive definite n×n matrix a (row-major).
-func cholesky(a []float64, n int) ([]float64, error) {
-	l := make([]float64, n*n)
-	for i := range n {
-		for j := 0; j <= i; j++ {
-			s := a[i*n+j]
-			for k := range j {
-				s -= l[i*n+k] * l[j*n+k]
-			}
-			if i == j {
-				if s <= 0 || math.IsNaN(s) {
-					return nil, errors.New("linalg: matrix is not positive definite")
-				}
-				l[i*n+i] = math.Sqrt(s)
-			} else {
-				l[i*n+j] = s / l[j*n+j]
-			}
-		}
-	}
-	return l, nil
 }
 
 func dot(a, b []float64) float64 {

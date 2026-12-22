@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"strconv"
 
+	"github.com/breskos/gopher-reward/bandit"
 	"github.com/breskos/gopher-reward/envs"
 	"github.com/breskos/gopher-reward/transition"
 )
@@ -57,6 +58,7 @@ func Write(out string) error {
 		func() error { return writeDrift(filepath.Join(out, "bandit", "drift")) },
 		func() error { return writeCartPole(filepath.Join(out, "cartpole")) },
 		func() error { return writeShop(filepath.Join(out, "reward")) },
+		func() error { return writeBanditExample(filepath.Join(out, "examples", "bandit-ope")) },
 	} {
 		if err := step(); err != nil {
 			return err
@@ -390,4 +392,56 @@ func writeJSON(path string, v any) error {
 		return err
 	}
 	return os.WriteFile(path, append(b, '\n'), 0o644)
+}
+
+// writeBanditExample logs the decisions that the bandit-ope example records
+// with its default flags: an epsilon-greedy logger with epsilon 0.2 and seed 2
+// on 20,000 contexts drawn with seed 3. The example reads the file with -log.
+func writeBanditExample(dir string) error {
+	if err := mkdir(dir); err != nil {
+		return err
+	}
+	logger, err := bandit.NewEpsilonGreedy(bandit.Config{Actions: len(adWeights), Dim: 3, Seed: 2}, 0.2)
+	if err != nil {
+		return err
+	}
+	env, err := envs.NewContextualBandit(adWeights, adNoise, nil)
+	if err != nil {
+		return err
+	}
+	rng := rand.New(rand.NewPCG(3, 7))
+
+	f, err := os.Create(filepath.Join(dir, "logged.csv"))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }() // writes are flushed and checked below
+	cw := csv.NewWriter(f)
+	header := []string{"round", "x1", "x2", "x3", "action", "reward", "propensity", "expected_reward",
+		"next_x1", "next_x2", "next_x3"}
+	if err := cw.Write(header); err != nil {
+		return err
+	}
+	for i := range 20000 {
+		obs, err := env.Reset(rng)
+		if err != nil {
+			return err
+		}
+		c, err := logger.Act(obs)
+		if err != nil {
+			return err
+		}
+		st, err := env.Step([]float64{float64(c.Action)})
+		if err != nil {
+			return err
+		}
+		row := []string{strconv.Itoa(i), ftoa(obs[0]), ftoa(obs[1]), ftoa(obs[2]), strconv.Itoa(c.Action),
+			ftoa(st.Reward), ftoa(c.Probability), ftoa(linear(adWeights, obs, c.Action)),
+			ftoa(st.Observation[0]), ftoa(st.Observation[1]), ftoa(st.Observation[2])}
+		if err := cw.Write(row); err != nil {
+			return err
+		}
+	}
+	cw.Flush()
+	return cw.Error()
 }

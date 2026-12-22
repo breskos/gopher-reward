@@ -18,6 +18,12 @@ The example shows how to:
 go run . -rounds 4000 -logged 20000
 ```
 
+To evaluate the policy on the logged decisions of [gopher-reward-data](https://github.com/breskos/gopher-reward-data) instead of recording new ones, pass the file with `-log`. From the root of this repository, with gopher-reward-data checked out next to it:
+
+```
+go run ./examples/bandit-ope -log ../gopher-reward-data/examples/bandit-ope/logged.csv
+```
+
 Expected output (about three seconds on an Apple M-series CPU):
 
 ```

@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"math/rand/v2"
 	"sync"
 	"time"
 
@@ -63,6 +64,12 @@ type Config struct {
 	Expiry time.Duration
 	// DefaultReward is the reward of an expired decision.
 	DefaultReward float64
+	// MinProbability is the least probability any action gets when the agent
+	// serves a decision, so exploration never stops and every action keeps
+	// enough support for off-policy evaluation. The served probabilities are
+	// (1−Actions·m)·p + m for the learner's probabilities p; it must be at most
+	// 1/Actions. Zero serves the learner's probabilities as they are.
+	MinProbability float64
 	// Seed makes the learners reproducible.
 	Seed uint64
 }
@@ -116,6 +123,8 @@ type Agent struct {
 	nextID   uint64
 	adwin    *drift.ADWIN
 	now      func() time.Time
+	src      *rand.PCG
+	rng      *rand.Rand
 	// sinceDrift counts the events logged since the last detected change, or
 	// since the start. A retraining after a change uses only those events.
 	sinceDrift int
@@ -136,6 +145,7 @@ func New(cfg Config) (*Agent, error) {
 	if err != nil {
 		return nil, err
 	}
+	src := rand.NewPCG(cfg.Seed, 0x5eed0001)
 	return &Agent{
 		cfg:     cfg,
 		live:    live,
@@ -143,6 +153,8 @@ func New(cfg Config) (*Agent, error) {
 		pending: make(map[string]pending),
 		adwin:   drift.NewADWIN(cfg.DriftDelta),
 		now:     time.Now,
+		src:     src,
+		rng:     rand.New(src),
 	}, nil
 }
 
@@ -154,14 +166,16 @@ func (a *Agent) Act(x []float64) (Decision, error) {
 	if err := a.expireLocked(); err != nil {
 		return Decision{}, err
 	}
-	c, err := a.live.Act(x)
+	p, err := a.live.Probabilities(x)
 	if err != nil {
 		return Decision{}, err
 	}
+	q := floored(p, a.cfg.MinProbability)
+	action := sample(a.rng, q)
 	a.nextID++
 	id := fmt.Sprintf("e%d", a.nextID)
-	a.pending[id] = pending{x: append([]float64(nil), x...), action: c.Action, prob: c.Probability, created: a.now()}
-	return Decision{ID: id, Action: c.Action, Probability: c.Probability}, nil
+	a.pending[id] = pending{x: append([]float64(nil), x...), action: action, prob: q[action], created: a.now()}
+	return Decision{ID: id, Action: action, Probability: q[action]}, nil
 }
 
 // Reward records the reward of the decision with the event ID. It updates the
@@ -292,11 +306,11 @@ func (a *Agent) Retrain(ctx context.Context) (Swap, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	opt := ope.Options{Bootstrap: 500, Seed: a.cfg.Seed}
-	liveEst, err := ope.SNIPS(held, policyOf(a.live), opt)
+	liveEst, err := ope.SNIPS(held, policyOf(a.live, a.cfg.MinProbability), opt)
 	if err != nil {
 		return Swap{}, fmt.Errorf("agent: judge live: %w", err)
 	}
-	candEst, err := ope.SNIPS(held, policyOf(cand), opt)
+	candEst, err := ope.SNIPS(held, policyOf(cand, a.cfg.MinProbability), opt)
 	if err != nil {
 		return Swap{}, fmt.Errorf("agent: judge candidate: %w", err)
 	}
@@ -390,15 +404,39 @@ func replay(l bandit.Learner, data []transition.Transition) error {
 	return nil
 }
 
-// policyOf returns the probabilities of a learner as an OPE policy.
-func policyOf(l bandit.Learner) ope.Policy {
+// policyOf returns the policy a learner serves, with the floor m, as an OPE policy.
+func policyOf(l bandit.Learner, m float64) ope.Policy {
 	return func(x []float64) []float64 {
 		p, err := l.Probabilities(x)
 		if err != nil {
 			return make([]float64, l.Actions())
 		}
-		return p
+		return floored(p, m)
 	}
+}
+
+// floored mixes the probabilities p with the uniform floor m: every action gets
+// at least m, and the result still sums to one.
+func floored(p []float64, m float64) []float64 {
+	k := float64(len(p))
+	q := make([]float64, len(p))
+	for i := range p {
+		q[i] = m + (1-k*m)*p[i]
+	}
+	return q
+}
+
+// sample draws an action with the probabilities q.
+func sample(rng *rand.Rand, q []float64) int {
+	u := rng.Float64()
+	cum := 0.0
+	for i, v := range q {
+		cum += v
+		if u < cum {
+			return i
+		}
+	}
+	return len(q) - 1
 }
 
 func (c Config) withDefaults() (Config, error) {
@@ -434,6 +472,9 @@ func (c Config) withDefaults() (Config, error) {
 	}
 	if c.Versions == 0 {
 		c.Versions = 5
+	}
+	if math.IsNaN(c.MinProbability) || c.MinProbability < 0 || c.MinProbability > 1/float64(c.Actions) {
+		return c, fmt.Errorf("agent: MinProbability must be in [0, 1/%d], got %v", c.Actions, c.MinProbability)
 	}
 	if c.LogSize < c.MinEvents {
 		return c, errors.New("agent: LogSize must be at least MinEvents")

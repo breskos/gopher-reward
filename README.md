@@ -10,7 +10,7 @@ Reinforcement learning in pure Go, with no dependencies outside the standard lib
 
 ## Features in v0.5.0
 
-- **Agents in production:** `agent` serves decisions with event IDs, learns from the rewards that arrive later, detects drift with ADWIN, retrains in the background and swaps in a new policy only when a guardrail on held-out data says it is better. Versions and rollback. Still open: exploration limits. [Guide](docs/agents.md)
+- **Agents in production:** `agent` serves decisions with event IDs, learns from the rewards that arrive later, detects drift with ADWIN, retrains in the background and swaps in a new policy only when a guardrail on held-out data says it is better. Versions and rollback. Exploration limits (`MinProbability`) are in. [Guide](docs/agents.md)
 
 ## Features in v0.4.0
 

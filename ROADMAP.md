@@ -14,7 +14,7 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 
 | Version | Theme | Status |
 | --- | --- | --- |
-| v0.1.0 | Environments, rewards and transitions | planned |
+| v0.1.0 | Environments, rewards and transitions | in progress |
 | v0.2.0 | Contextual bandits and off-policy evaluation | planned |
 | v0.3.0 | Policy gradients: actor-critic and PPO | planned |
 | v0.4.0 | Value-based learning: DQN with a replay buffer | planned |
@@ -31,16 +31,16 @@ Goal: the ground every later version stands on. An agent needs something to act 
 
 | ID | Requirement | Description | Status |
 | --- | --- | --- | --- |
-| FR-01 | Spaces | `Discrete(n)` and `Box(low, high)` describe observations and actions: size, bounds, `Contains`, `Sample(rng)` and the length of the vector a network sees (one-hot for discrete values). | planned |
-| FR-02 | Environments | An interface `Env` with `Reset(rng)` and `Step(action)` returning observation, reward, `Terminated` and `Truncated`; wrappers for a time limit, scaled observations and scaled rewards. | planned |
-| FR-03 | Environments for tests | Cart-pole (classic control with a known solution), a multi-armed bandit, a contextual bandit with a linear reward, a chain with a delayed reward and an environment whose reward changes at a known step (drift). All seeded. | planned |
-| FR-04 | Transitions | `Transition` (state, action, reward, next state, done, the probability of the action under the policy that chose it) and a log of transitions that many goroutines append to, with bounded size and sampled batches; saved and loaded as versioned JSON that is validated and fuzz-tested when read, in the style of gopher-learn `persist`, which saves the networks. | planned |
-| FR-05 | Episodes and evaluation | Running a policy on an environment for a number of episodes with return, length and a running mean; prequential reward on a stream. | planned |
-| FR-06 | Reward functions | An interface `Reward` that scores a transition (state, action, next state and the outcome the application reports) as a number, so the logic of what counts as good lives in one tested place instead of being spread over the service. Building blocks: a weighted sum of named terms (each term is logged, so one can see which part drives the reward), penalties for limits (a cost above a budget, an action that is not allowed), clipping and running normalization of the reward, and potential-based shaping, which speeds up learning without changing which policy is best. Environments take a `Reward`, so the same function is used in tests and in production. | planned |
-| NFR-01 | Reproducible | The same seed gives the same episodes, bit for bit. | planned |
-| NFR-02 | Safe for concurrent use | The log of transitions passes the race detector under many writers and one reader (tested). | planned |
-| NFR-03 | Shaping keeps the best policy | On the test environments, potential-based shaping leaves the best policy unchanged and reaches it in fewer steps (tested). | planned |
-| NFR-04 | Pure Go | Only the standard library and gopher-learn; builds with `CGO_ENABLED=0`, for 32-bit and WebAssembly (CI). | planned |
+| FR-01 | Spaces | `Discrete(n)` and `Box(low, high)` describe observations and actions: size, bounds, `Contains`, `Sample(rng)` and the length of the vector a network sees (one-hot for discrete values). | done |
+| FR-02 | Environments | An interface `Env` with `Reset(rng)` and `Step(action)` returning observation, reward, `Terminated` and `Truncated`; wrappers for a time limit, scaled observations and scaled rewards. | done |
+| FR-03 | Environments for tests | Cart-pole (classic control with a known solution), a multi-armed bandit, a contextual bandit with a linear reward, a chain with a delayed reward and an environment whose reward changes at a known step (drift). All seeded. | done |
+| FR-04 | Transitions | `Transition` (state, action, reward, next state, done, the probability of the action under the policy that chose it) and a log of transitions that many goroutines append to, with bounded size and sampled batches; saved and loaded as versioned JSON that is validated and fuzz-tested when read, in the style of gopher-learn `persist`, which saves the networks. | done |
+| FR-05 | Episodes and evaluation | Running a policy on an environment for a number of episodes with return, length and a running mean; prequential reward on a stream. | done |
+| FR-06 | Reward functions | An interface `Reward` that scores a transition (state, action, next state and the outcome the application reports) as a number, so the logic of what counts as good lives in one tested place instead of being spread over the service. Building blocks: a weighted sum of named terms (each term is logged, so one can see which part drives the reward), penalties for limits (a cost above a budget, an action that is not allowed), clipping and running normalization of the reward, and potential-based shaping, which speeds up learning without changing which policy is best. Environments take a `Reward`, so the same function is used in tests and in production. | done |
+| NFR-01 | Reproducible | The same seed gives the same episodes, bit for bit. | done |
+| NFR-02 | Safe for concurrent use | The log of transitions passes the race detector under many writers and one reader (tested). | done |
+| NFR-03 | Shaping keeps the best policy | On the test environments, potential-based shaping leaves the best policy unchanged and reaches it in fewer steps (tested). | done |
+| NFR-04 | Pure Go | Only the standard library and gopher-learn; builds with `CGO_ENABLED=0`, for 32-bit and WebAssembly (CI). | done |
 
 ## v0.2.0 — Contextual bandits and off-policy evaluation
 

@@ -19,7 +19,7 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | v0.3.0 | Policy gradients: actor-critic and PPO | in progress |
 | v0.4.0 | Value-based learning: DQN with a replay buffer | in progress |
 | v0.5.0 | Agents in production | in progress |
-| v0.6.0 | Temporal context: stacked states and recurrent policies | planned |
+| v0.6.0 | Temporal context: stacked states and recurrent policies | in progress |
 | v0.7.0 | Continuous control: SAC | planned |
 | v0.8.0 | Interop and tooling | planned |
 | v0.9.0 | Developer experience | planned, after the technical work |
@@ -86,7 +86,7 @@ Goal: the reason gopher-reward exists. An agent that runs inside a Go service an
 
 Goal: decisions that depend on more than the current state.
 
-- Stacked states (the last k observations) as a wrapper first: they work with every algorithm above.
+- **Done:** stacked states (the last k observations) as a wrapper first, `env.Stack`: they work with every algorithm above. DQN solves a two-step memory task with them (0.487 without, 1.000 with the last two observations).
 - GRU and LSTM layers with backpropagation through time on truncated sequences, and a recurrent PPO; only as far as stacked states are shown not to be enough on the test environments. The layers are written for policies here, not as a general deep-learning library.
 
 ## v0.7.0 — Continuous control: SAC

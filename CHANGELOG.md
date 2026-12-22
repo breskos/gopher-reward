@@ -1,6 +1,13 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [0.6.0] Unreleased
+
+Temporal context, in progress: stacked observations. See [docs/temporal.md](docs/temporal.md).
+
+### Added
+- **`env.Stack`:** wraps an environment with a Box observation space so that each observation is the last k observations, oldest first. DQN scores 1.000 on a two-step memory task with it and 0.487 without.
+
 ## [0.5.0] Unreleased
 
 Agents in production, in progress. See [docs/agents.md](docs/agents.md). Exploration limits are in: `MinProbability` gives every action a floor in the served probabilities. Agents are complete for the roadmap of v0.5.

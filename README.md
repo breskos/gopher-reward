@@ -10,6 +10,7 @@ Reinforcement learning in pure Go, with no dependencies outside the standard lib
 
 ## Features in v0.8.0
 
+- **Use cases with known truths:** pricing, churn, inventory, maintenance and HVAC, each with a simulator whose optimum is known exactly or on a fine grid, a data set in gopher-reward-data, an example and a measurement over several seeds. They show where the methods work and where they fail. [Guide](docs/usecases.md)
 - **Command:** `gopher-reward eval` estimates a saved bandit policy offline; `gopher-reward serve` runs an agent over HTTP. ONNX export of networks. [Guide](docs/tooling.md)
 
 ## Features in v0.7.0

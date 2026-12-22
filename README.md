@@ -14,7 +14,7 @@ Reinforcement learning in pure Go, with no dependencies outside the standard lib
 
 ## Features in v0.4.0
 
-- **Deep Q-learning:** DQN and Double DQN with a replay buffer that is safe for concurrent use, a target network and the Huber loss. Not yet robust across seeds: cart-pole is solved for one of four seeds tested. [Guide](docs/dqn.md)
+- **Deep Q-learning:** DQN and Double DQN with a replay buffer that is safe for concurrent use, a target network and the Huber loss. Not yet robust across seeds: cart-pole is solved for about half of the seeds tested. [Guide](docs/dqn.md)
 
 ## Features in v0.3.0
 

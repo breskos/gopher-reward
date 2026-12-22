@@ -37,17 +37,21 @@ func serveCommand(args []string, stdout, stderr io.Writer) error {
 		return errors.New("serve needs -state")
 	}
 	cfg := agent.Config{Actions: *actions, Dim: *dim, Epsilon: *epsilon, MinProbability: *floor, Seed: *seed}
-	a, err := loadOrNew(*statePath, cfg)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return serve(ctx, stdout, *addr, *statePath, cfg)
+}
+
+// serve listens on addr until ctx is done, then shuts down and saves the state.
+func serve(ctx context.Context, stdout io.Writer, addr, statePath string, cfg agent.Config) error {
+	a, err := loadOrNew(statePath, cfg)
 	if err != nil {
 		return err
 	}
-
-	srv := &http.Server{Addr: *addr, Handler: newHandler(a), ReadHeaderTimeout: 5 * time.Second}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	srv := &http.Server{Addr: addr, Handler: newHandler(a), ReadHeaderTimeout: 5 * time.Second}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()
-	_, _ = fmt.Fprintf(stdout, "serving on %s, state in %s\n", *addr, *statePath)
+	_, _ = fmt.Fprintf(stdout, "serving on %s, state in %s\n", addr, statePath)
 
 	select {
 	case err := <-errc:
@@ -61,10 +65,10 @@ func serveCommand(args []string, stdout, stderr io.Writer) error {
 			return fmt.Errorf("shutdown: %w", err)
 		}
 	}
-	if err := saveState(*statePath, a); err != nil {
+	if err := saveState(statePath, a); err != nil {
 		return err
 	}
-	_, _ = fmt.Fprintf(stdout, "state saved to %s\n", *statePath)
+	_, _ = fmt.Fprintf(stdout, "state saved to %s\n", statePath)
 	return nil
 }
 

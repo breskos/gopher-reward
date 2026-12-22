@@ -1,0 +1,109 @@
+# Roadmap
+
+> **Reinforcement learning in pure Go for agents that keep learning safely inside a Go service — no cgo, no GPU.**
+
+gopher-reward does not try to compete with Stable-Baselines3, RLlib or general deep-learning libraries such as GoMLX. It focuses on agents that run inside a service: they act on states as they come in, receive rewards that may arrive much later, notice when the world changes, and put a new policy live only after it was checked on the data the old one collected. Every feature below is judged against that focus.
+
+The networks, drift detection, evaluation and the persistence of networks come from [gopher-learn](https://github.com/breskos/gopher-learn); gopher-reward adds what is specific to reinforcement learning and does not copy code from it.
+
+Until v1.0.0 minor versions may change the API; every breaking change is listed in the [changelog](CHANGELOG.md) with migration notes. Patch versions never break the API.
+
+## Overview
+
+| Version | Theme | Status |
+| --- | --- | --- |
+| v0.1.0 | Environments, rewards and transitions | planned |
+| v0.2.0 | Contextual bandits and off-policy evaluation | planned |
+| v0.3.0 | Policy gradients: actor-critic and PPO | planned |
+| v0.4.0 | Value-based learning: DQN with a replay buffer | planned |
+| v0.5.0 | Agents in production | planned |
+| v0.6.0 | Temporal context: stacked states and recurrent policies | planned |
+| v0.7.0 | Continuous control: SAC | planned |
+| v0.8.0 | Interop and tooling | planned |
+| v0.9.0 | Developer experience | planned, after the technical work |
+| v1.0.0 | Stable API | planned |
+
+## v0.1.0 — Environments, rewards and transitions
+
+Goal: the ground every later version stands on. An agent needs something to act in, a description of what it sees and does, a way to say what a good outcome is, and a record of what happened; tests need environments whose best policy is known.
+
+| ID | Requirement | Description | Status |
+| --- | --- | --- | --- |
+| FR-01 | Spaces | `Discrete(n)` and `Box(low, high)` describe observations and actions: size, bounds, `Contains`, `Sample(rng)` and the length of the vector a network sees (one-hot for discrete values). | planned |
+| FR-02 | Environments | An interface `Env` with `Reset(rng)` and `Step(action)` returning observation, reward, `Terminated` and `Truncated`; wrappers for a time limit, scaled observations and scaled rewards. | planned |
+| FR-03 | Environments for tests | Cart-pole (classic control with a known solution), a multi-armed bandit, a contextual bandit with a linear reward, a chain with a delayed reward and an environment whose reward changes at a known step (drift). All seeded. | planned |
+| FR-04 | Transitions | `Transition` (state, action, reward, next state, done, the probability of the action under the policy that chose it) and a log of transitions that many goroutines append to, with bounded size and sampled batches; saved and loaded as versioned JSON that is validated and fuzz-tested when read, in the style of gopher-learn `persist`, which saves the networks. | planned |
+| FR-05 | Episodes and evaluation | Running a policy on an environment for a number of episodes with return, length and a running mean; prequential reward on a stream. | planned |
+| FR-06 | Reward functions | An interface `Reward` that scores a transition (state, action, next state and the outcome the application reports) as a number, so the logic of what counts as good lives in one tested place instead of being spread over the service. Building blocks: a weighted sum of named terms (each term is logged, so one can see which part drives the reward), penalties for limits (a cost above a budget, an action that is not allowed), clipping and running normalization of the reward, and potential-based shaping, which speeds up learning without changing which policy is best. Environments take a `Reward`, so the same function is used in tests and in production. | planned |
+| NFR-01 | Reproducible | The same seed gives the same episodes, bit for bit. | planned |
+| NFR-02 | Safe for concurrent use | The log of transitions passes the race detector under many writers and one reader (tested). | planned |
+| NFR-03 | Shaping keeps the best policy | On the test environments, potential-based shaping leaves the best policy unchanged and reaches it in fewer steps (tested). | planned |
+| NFR-04 | Pure Go | Only the standard library and gopher-learn; builds with `CGO_ENABLED=0`, for 32-bit and WebAssembly (CI). | planned |
+
+Prerequisite in gopher-learn: training an `nn.Network` with a gradient at the output that the caller computes, instead of a fixed loss against a target. PPO, actor-critic and DQN need it; it is a small, general addition to gopher-learn and goes there.
+
+## v0.2.0 — Contextual bandits and off-policy evaluation
+
+Goal: the most common case in a service first. When an action changes only the reward right after it, not the states that follow, a contextual bandit learns faster, is easier to check and is enough.
+
+- Epsilon-greedy, LinUCB and Thompson sampling with linear models, learning one record at a time.
+- Off-policy evaluation from logged transitions: inverse propensity scoring, self-normalized IPS and doubly robust estimates, with confidence intervals. It estimates how a new policy would have done on the data the old one collected.
+- A test that the estimate lies close to the true value of a policy on a synthetic bandit, and that it ranks a better and a worse policy correctly.
+
+## v0.3.0 — Policy gradients: actor-critic and PPO
+
+Goal: actions that also change the future. A policy network (softmax for discrete actions, a Gaussian with a learned standard deviation for continuous ones) and a value network (critic) learn from rollouts.
+
+- Rollout buffer with generalized advantage estimation (GAE).
+- Advantage actor-critic (A2C) and PPO with the clipped objective, normalized advantages, an entropy bonus with a schedule for exploration, gradient clipping and an early stop when the KL divergence grows too large.
+- Requirement: cart-pole is solved (mean return of at least 475 over 100 episodes) with a fixed seed within a stated number of steps, in a test.
+
+## v0.4.0 — Value-based learning: DQN with a replay buffer
+
+Goal: reuse of old experience for discrete actions. PPO is on-policy and throws its rollouts away; DQN learns from a replay buffer.
+
+- DQN and Double DQN with a target network, a replay buffer and, optionally, prioritized replay.
+- The replay buffer is safe for concurrent use: the service appends while training samples batches.
+
+## v0.5.0 — Agents in production
+
+Goal: the reason gopher-reward exists. An agent that runs inside a Go service and adapts without breaking.
+
+- `Agent.Act(id, state)` returns the action and its probability; the reward arrives later, by event ID, as feedback does in the gopher-learn service: either as a number (`Agent.Reward(id, reward)`) or as the outcome the application observed (`Agent.Outcome(id, outcome)`), which the agent's reward function from v0.1 turns into a number. Rewards that never arrive expire after a timeout with a configurable default.
+- Training in the background on the collected transitions; the live policy is swapped atomically and predictions never wait for training.
+- Drift detection (ADWIN or Page-Hinkley from gopher-learn) on the reward starts fine-tuning.
+- A guardrail: a new policy goes live only when off-policy evaluation on recent transitions says it is at least as good as the live one; versions and rollback; limits on exploration in production.
+- Saved and loaded with all state, so an agent continues after a restart.
+
+## v0.6.0 — Temporal context: stacked states and recurrent policies
+
+Goal: decisions that depend on more than the current state.
+
+- Stacked states (the last k observations) as a wrapper first: they work with every algorithm above.
+- GRU and LSTM layers with backpropagation through time on truncated sequences, and a recurrent PPO; only as far as stacked states are shown not to be enough on the test environments. The layers are written for policies here, not as a general deep-learning library.
+
+## v0.7.0 — Continuous control: SAC
+
+Goal: an off-policy algorithm for continuous actions. Soft actor-critic with two critics and a learned entropy temperature, on the replay buffer of v0.4.
+
+## v0.8.0 — Interop and tooling
+
+- ONNX export of policies (through gopher-learn's export for dense networks).
+- A `gopher-reward` command: train an agent on a built-in environment, evaluate a policy offline on a log of transitions, serve an agent over HTTP.
+
+## v0.9.0 — Developer experience
+
+Guides for every algorithm, runnable examples with their output, error messages that say what to do. Comes after the technical work.
+
+## v1.0.0 — Stable API
+
+- No breaking changes without a major version
+- Test coverage above 85 % in every package
+- Complete documentation and guides
+
+## Not planned
+
+- **General deep learning** (convolution, attention, an automatic differentiation for any graph). Recurrent layers come only as far as policies need them; for general deep learning use GoMLX.
+- **GPUs and cgo.** gopher-reward stays pure Go and embeddable in any Go service.
+- **Learning from images.** Observations are vectors of numbers; images need convolution (see above).
+- **Multi-agent and model-based reinforcement learning.** Outside the focus of one agent inside one service.

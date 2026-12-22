@@ -18,7 +18,7 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | v0.2.0 | Contextual bandits and off-policy evaluation | in progress |
 | v0.3.0 | Policy gradients: actor-critic and PPO | in progress |
 | v0.4.0 | Value-based learning: DQN with a replay buffer | in progress |
-| v0.5.0 | Agents in production | planned |
+| v0.5.0 | Agents in production | in progress |
 | v0.6.0 | Temporal context: stacked states and recurrent policies | planned |
 | v0.7.0 | Continuous control: SAC | planned |
 | v0.8.0 | Interop and tooling | planned |
@@ -74,11 +74,13 @@ Goal: reuse of old experience for discrete actions. PPO is on-policy and throws 
 
 Goal: the reason gopher-reward exists. An agent that runs inside a Go service and adapts without breaking.
 
-- `Agent.Act(id, state)` returns the action and its probability; the reward arrives later, by event ID, as feedback does in the gopher-learn service: either as a number (`Agent.Reward(id, reward)`) or as the outcome the application observed (`Agent.Outcome(id, outcome)`), which the agent's reward function from v0.1 turns into a number. Rewards that never arrive expire after a timeout with a configurable default.
-- Training in the background on the collected transitions; the live policy is swapped atomically and `Act` never waits for training.
-- Drift detection (ADWIN or Page-Hinkley from gopher-learn) on the reward starts fine-tuning.
-- A guardrail: a new policy goes live only when off-policy evaluation on recent transitions says it is at least as good as the live one; versions and rollback; limits on exploration in production.
-- Saved and loaded with all state, so an agent continues after a restart.
+- **Done:** `agent.Act` returns the action, its probability and an event ID; `Reward(id, reward)` attaches the reward later. The live policy learns online.
+- **Open:** `Outcome(id, outcome)` with the reward function from v0.1, and expiry of rewards that never arrive.
+- **Done:** training runs in the background on a snapshot of the log; only the evaluation and the swap hold the lock, so `Act` does not wait for the fit.
+- **Done:** drift detection with ADWIN from gopher-learn on the rewards; after a change, retraining uses only the events since.
+- **Done:** the guardrail: a candidate goes live only when its SNIPS lower bound on the newest events is above the live policy's point estimate; versions and rollback.
+- **Open:** limits on exploration in production.
+- **Open:** save and load of the agent's state, so it continues after a restart.
 
 ## v0.6.0 — Temporal context: stacked states and recurrent policies
 

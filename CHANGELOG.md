@@ -1,6 +1,13 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [0.5.0] Unreleased
+
+Agents in production, in progress. See [docs/agents.md](docs/agents.md). Open: `Outcome`, reward expiry, exploration limits, save and load.
+
+### Added
+- **`agent`:** `Act` serves decisions with event IDs, `Reward` attaches the reward later and updates the live policy, ADWIN drift detection on the rewards, `Retrain` in the background with a SNIPS guardrail on the newest events, versions and `Rollback`, and `Run` for periodic retraining.
+
 ## [0.4.0] Unreleased
 
 Value-based learning: DQN with a replay buffer, a target network and the double estimate. See [docs/dqn.md](docs/dqn.md). Not yet robust: cart-pole is solved for one of four seeds tested.

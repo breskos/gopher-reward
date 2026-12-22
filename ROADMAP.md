@@ -75,7 +75,7 @@ Goal: reuse of old experience for discrete actions. PPO is on-policy and throws 
 Goal: the reason gopher-reward exists. An agent that runs inside a Go service and adapts without breaking.
 
 - **Done:** `agent.Act` returns the action, its probability and an event ID; `Reward(id, reward)` attaches the reward later. The live policy learns online.
-- **Open:** `Outcome(id, outcome)` with the reward function from v0.1, and expiry of rewards that never arrive.
+- **Done:** `Outcome(id, outcome)` with the reward function from v0.1, and expiry of rewards that never arrive (`DefaultReward` after `Expiry`).
 - **Done:** training runs in the background on a snapshot of the log; only the evaluation and the swap hold the lock, so `Act` does not wait for the fit.
 - **Done:** drift detection with ADWIN from gopher-learn on the rewards; after a change, retraining uses only the events since.
 - **Done:** the guardrail: a candidate goes live only when its SNIPS lower bound on the newest events is above the live policy's point estimate; versions and rollback.

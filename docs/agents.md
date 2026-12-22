@@ -30,11 +30,13 @@ _ = a.Reward(d.ID, 1)
 - **Drift detection.** ADWIN from gopher-learn watches the rewards (`DriftDelta`, default 0.002). After a detected change, `Drifted()` reports it and the next retraining uses only the events since the change, so the policy is not fitted on rewards from the old regime.
 - **Background retraining.** `Retrain` fits a candidate on a snapshot of the log without holding the lock; decisions keep being served. Only the evaluation and the swap run under the lock. `Run` calls `Retrain` periodically.
 - **Guardrail.** The last `Holdout` share of the events (default 30 %) is held out. Both the live policy and the candidate are judged there with SNIPS. The candidate goes live only if its lower 95 % bound is above the live policy's point estimate. The result is returned as a `Swap`, so the application can log or alert on it.
+- **Outcomes.** `Outcome(id, map[string]float64)` passes what the application observed to `Config.Reward` (a `reward.Reward` from v0.1), and the result is the reward of the decision. Without `Config.Reward` it returns `ErrNoReward`.
+- **Expiry.** With `Expiry` set, a decision still unrewarded after that time is logged with `DefaultReward`, so silence counts as a result. Expiry runs on each `Act` and `Reward`; it scans the pending decisions, so its cost grows with them.
 - **Versions and rollback.** Each swap creates a version; the last `Versions` are kept (default 5). `Rollback(n)` makes version `n` live again. Its learner is fitted again from the events it was fitted on, because the bandit learners cannot be copied, so online updates made after the swap are not carried over.
 
 ## Limits
 
-- **Not yet:** `Outcome` with a reward function, reward expiry after a timeout, limits on exploration in production, and save and load of the agent's state. Without save and load, a restart loses the events and the versions. The roadmap keeps v0.5 in progress until these are done.
+- **Not yet:** limits on exploration in production, and save and load of the agent's state. Without save and load, a restart loses the events and the versions. The roadmap keeps v0.5 in progress until these are done.
 - The guardrail judges the candidate on a fixed share of the newest events. With few events, the lower bound is wide and the candidate rarely passes; that is the intended conservatism.
 - Retraining is a batch fit on the logged events, not fine-tuning of the live policy.
 

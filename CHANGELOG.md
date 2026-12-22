@@ -3,10 +3,10 @@ All notable changes to this project will be documented in this file.
 
 ## [0.5.0] Unreleased
 
-Agents in production, in progress. See [docs/agents.md](docs/agents.md). Open: `Outcome`, reward expiry, exploration limits, save and load.
+Agents in production, in progress. See [docs/agents.md](docs/agents.md). Open: exploration limits, save and load.
 
 ### Added
-- **`agent`:** `Act` serves decisions with event IDs, `Reward` attaches the reward later and updates the live policy, ADWIN drift detection on the rewards, `Retrain` in the background with a SNIPS guardrail on the newest events, versions and `Rollback`, and `Run` for periodic retraining.
+- **`agent`:** `Act` serves decisions with event IDs, `Reward` attaches the reward later and updates the live policy, ADWIN drift detection on the rewards, `Retrain` in the background with a SNIPS guardrail on the newest events, versions and `Rollback`, and `Run` for periodic retraining. `Outcome` turns the outcome the application observed into a reward with `Config.Reward`; `Expiry` and `DefaultReward` reward decisions that never get a reward.
 
 ## [0.4.0] Unreleased
 

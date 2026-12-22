@@ -1,6 +1,13 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [0.4.0] Unreleased
+
+Value-based learning: DQN with a replay buffer, a target network and the double estimate. See [docs/dqn.md](docs/dqn.md). Not yet robust: cart-pole is solved for one of four seeds tested.
+
+### Added
+- **`dqn`:** `Train` learns the Q-values of a discrete-action environment with ε-greedy exploration, a replay buffer (`transition.Log`), a target network (hard copy or soft update), the Huber loss on the taken action's Q-value and optionally the double estimate of the target (`Targets`). Gradients come from gopher-learn (`TrainBatchGradient`). `dqn.Greedy` gives the evaluation policy.
+
 ## [0.3.0] Unreleased
 
 Policy gradients: A2C and PPO for discrete actions. See [docs/policy-gradients.md](docs/policy-gradients.md).

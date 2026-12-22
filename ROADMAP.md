@@ -17,7 +17,7 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | v0.1.0 | Environments, rewards and transitions | in progress |
 | v0.2.0 | Contextual bandits and off-policy evaluation | in progress |
 | v0.3.0 | Policy gradients: actor-critic and PPO | in progress |
-| v0.4.0 | Value-based learning: DQN with a replay buffer | planned |
+| v0.4.0 | Value-based learning: DQN with a replay buffer | in progress |
 | v0.5.0 | Agents in production | planned |
 | v0.6.0 | Temporal context: stacked states and recurrent policies | planned |
 | v0.7.0 | Continuous control: SAC | planned |
@@ -65,8 +65,10 @@ Prerequisite in gopher-learn: training an `nn.Network` with a gradient at its ou
 
 Goal: reuse of old experience for discrete actions. PPO is on-policy and throws its rollouts away; DQN learns from a replay buffer.
 
-- DQN and Double DQN with a target network, a replay buffer and, optionally, prioritized replay.
-- The replay buffer builds on the log of transitions of v0.1 and is safe for concurrent use: the service appends while training samples batches.
+- **Done:** DQN and Double DQN with a target network (hard copy or soft update) and a replay buffer.
+- **Done:** the replay buffer builds on the log of transitions of v0.1 and is safe for concurrent use: the service appends while training samples batches.
+- **Open:** robustness. The quality test learns cart-pole with seed 1 (greedy mean 500 on darwin/arm64, 437 on linux/amd64 in CI; its threshold is 200); seeds 2 to 4 reach 9 to 149 after 100,000 steps. Before v0.4 is released, a setting that solves it for several seeds is needed.
+- **Open:** prioritized replay, which the roadmap lists as optional.
 
 ## v0.5.0 — Agents in production
 

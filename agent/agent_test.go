@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	reward "github.com/breskos/gopher-reward"
 	"github.com/breskos/gopher-reward/bandit"
 )
 
@@ -250,5 +251,53 @@ func TestConfigChecks(t *testing.T) {
 		if _, err := New(cfg); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+}
+
+func TestOutcomeUsesRewardFunction(t *testing.T) {
+	rf := reward.Func(func(c reward.Context) float64 { return c.Outcome["clicked"] * 2 })
+	a := newAgent(t, Config{Actions: 2, Dim: 1, New: swapping(false), Reward: rf})
+	d, err := a.Act([]float64{1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Outcome(d.ID, map[string]float64{"clicked": 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Outcome(d.ID, map[string]float64{"clicked": 1}); !errors.Is(err, ErrUnknownEvent) {
+		t.Errorf("second outcome: %v", err)
+	}
+	if a.log.Len() != 1 || a.log.Snapshot()[0].Reward != 2 {
+		t.Fatalf("logged %+v, want one event with reward 2", a.log.Snapshot())
+	}
+}
+
+func TestOutcomeNeedsRewardFunction(t *testing.T) {
+	a := newAgent(t, Config{Actions: 2, Dim: 1, New: swapping(false)})
+	d, _ := a.Act([]float64{1})
+	if err := a.Outcome(d.ID, nil); !errors.Is(err, ErrNoReward) {
+		t.Fatalf("err = %v, want ErrNoReward", err)
+	}
+}
+
+// A decision that waits longer than Expiry is rewarded with DefaultReward when
+// the next call runs; a reward that arrives in time is kept.
+func TestExpiredDecisionGetsDefaultReward(t *testing.T) {
+	clock := time.Unix(0, 0)
+	a := newAgent(t, Config{Actions: 2, Dim: 1, New: swapping(false), Expiry: time.Minute, DefaultReward: -1})
+	a.now = func() time.Time { return clock }
+	old, _ := a.Act([]float64{1})
+	clock = clock.Add(30 * time.Second)
+	kept, _ := a.Act([]float64{1})
+	clock = clock.Add(45 * time.Second) // old is 75 s old, kept is 45 s old
+	if err := a.Reward(kept.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Reward(old.ID, 1); !errors.Is(err, ErrUnknownEvent) {
+		t.Fatalf("expired decision still rewardable: %v", err)
+	}
+	logged := a.log.Snapshot()
+	if len(logged) != 2 || logged[0].Reward != -1 || logged[1].Reward != 1 {
+		t.Fatalf("logged rewards %+v, want -1 (expired) then 1", logged)
 	}
 }

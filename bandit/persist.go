@@ -1,0 +1,108 @@
+package bandit
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"math/rand/v2"
+
+	"github.com/breskos/gopher-reward/internal/linalg"
+)
+
+// envelope is the stored form of a learner.
+type envelope struct {
+	Kind    string         `json:"kind"`
+	Actions int            `json:"actions"`
+	Dim     int            `json:"dim"`
+	Param   float64        `json:"param"`
+	Models  []linalg.State `json:"models"`
+	// RNG is the state of the random source, so a loaded learner makes the
+	// same choices as the original would.
+	RNG []byte `json:"rng"`
+}
+
+// Save writes the state of an EpsilonGreedy, LinUCB or Thompson learner as
+// JSON. A learner loaded with Load continues exactly as the saved one.
+func Save(l Learner, w io.Writer) error {
+	b := baseOf(l)
+	if b == nil {
+		return fmt.Errorf("bandit: cannot save a learner of type %T", l)
+	}
+	env := envelope{Actions: b.actions, Dim: b.dim, Models: make([]linalg.State, len(b.models))}
+	switch v := l.(type) {
+	case *EpsilonGreedy:
+		env.Kind, env.Param = "epsilon_greedy", v.epsilon
+	case *LinUCB:
+		env.Kind, env.Param = "linucb", v.alpha
+	case *Thompson:
+		env.Kind, env.Param = "thompson", v.scale
+	}
+	for k, m := range b.models {
+		env.Models[k] = m.State()
+	}
+	rng, err := b.src.MarshalBinary()
+	if err != nil {
+		return fmt.Errorf("bandit: random source: %w", err)
+	}
+	env.RNG = rng
+	return json.NewEncoder(w).Encode(env)
+}
+
+// Load reads a learner written by Save. It checks the shapes of the stored
+// models and the parameter, and returns an error for a corrupt or unknown state.
+func Load(r io.Reader) (Learner, error) {
+	var env envelope
+	if err := json.NewDecoder(r).Decode(&env); err != nil {
+		return nil, fmt.Errorf("bandit: load: %w", err)
+	}
+	src := rand.NewPCG(0, 0)
+	if err := src.UnmarshalBinary(env.RNG); err != nil {
+		return nil, fmt.Errorf("bandit: load random source: %w", err)
+	}
+	cfg := Config{Actions: env.Actions, Dim: env.Dim}
+	var l Learner
+	var err error
+	switch env.Kind {
+	case "epsilon_greedy":
+		l, err = NewEpsilonGreedy(cfg, env.Param)
+	case "linucb":
+		l, err = NewLinUCB(cfg, env.Param)
+	case "thompson":
+		l, err = NewThompson(cfg, env.Param)
+	default:
+		return nil, fmt.Errorf("bandit: load: unknown learner kind %q", env.Kind)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("bandit: load: %w", err)
+	}
+	b := baseOf(l)
+	if len(env.Models) != b.actions {
+		return nil, fmt.Errorf("bandit: load: %d models for %d actions", len(env.Models), b.actions)
+	}
+	for k, s := range env.Models {
+		m, err := linalg.RestoreRidge(s)
+		if err != nil {
+			return nil, fmt.Errorf("bandit: load: model %d: %w", k, err)
+		}
+		if m.Dim() != b.dim {
+			return nil, fmt.Errorf("bandit: load: model %d has %d features, want %d", k, m.Dim(), b.dim)
+		}
+		b.models[k] = m
+	}
+	b.src = src
+	b.rng = rand.New(src)
+	return l, nil
+}
+
+// baseOf returns the shared state of a learner of this package, or nil.
+func baseOf(l Learner) *base {
+	switch v := l.(type) {
+	case *EpsilonGreedy:
+		return &v.base
+	case *LinUCB:
+		return &v.base
+	case *Thompson:
+		return &v.base
+	}
+	return nil
+}

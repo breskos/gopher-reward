@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/breskos/gopher-learn/drift"
+	reward "github.com/breskos/gopher-reward"
 	"github.com/breskos/gopher-reward/bandit"
 	"github.com/breskos/gopher-reward/ope"
 	"github.com/breskos/gopher-reward/transition"
@@ -28,6 +29,9 @@ var ErrUnknownEvent = errors.New("agent: unknown or already rewarded event")
 
 // ErrNotEnough is returned by Retrain when too few events are logged.
 var ErrNotEnough = errors.New("agent: not enough events to retrain")
+
+// ErrNoReward is returned by Outcome when the agent has no reward function.
+var ErrNoReward = errors.New("agent: Outcome needs Config.Reward")
 
 // Config configures an agent.
 type Config struct {
@@ -50,6 +54,15 @@ type Config struct {
 	DriftDelta float64
 	// Versions is the number of swapped-in versions kept for rollback. Default 5.
 	Versions int
+	// Reward turns the outcome the application observed into a number for
+	// Outcome. Optional: without it, Outcome returns ErrNoReward.
+	Reward reward.Reward
+	// Expiry is how long a decision waits for its reward. A decision still
+	// unrewarded after Expiry is logged with DefaultReward, so the policy learns
+	// that silence was not a success. Zero keeps decisions until they are rewarded.
+	Expiry time.Duration
+	// DefaultReward is the reward of an expired decision.
+	DefaultReward float64
 	// Seed makes the learners reproducible.
 	Seed uint64
 }
@@ -79,9 +92,10 @@ type Swap struct {
 }
 
 type pending struct {
-	x      []float64
-	action int
-	prob   float64
+	x       []float64
+	action  int
+	prob    float64
+	created time.Time
 }
 
 type version struct {
@@ -101,6 +115,7 @@ type Agent struct {
 	pending  map[string]pending
 	nextID   uint64
 	adwin    *drift.ADWIN
+	now      func() time.Time
 	// sinceDrift counts the events logged since the last detected change, or
 	// since the start. A retraining after a change uses only those events.
 	sinceDrift int
@@ -127,6 +142,7 @@ func New(cfg Config) (*Agent, error) {
 		log:     log,
 		pending: make(map[string]pending),
 		adwin:   drift.NewADWIN(cfg.DriftDelta),
+		now:     time.Now,
 	}, nil
 }
 
@@ -135,36 +151,71 @@ func New(cfg Config) (*Agent, error) {
 func (a *Agent) Act(x []float64) (Decision, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if err := a.expireLocked(); err != nil {
+		return Decision{}, err
+	}
 	c, err := a.live.Act(x)
 	if err != nil {
 		return Decision{}, err
 	}
 	a.nextID++
 	id := fmt.Sprintf("e%d", a.nextID)
-	a.pending[id] = pending{x: append([]float64(nil), x...), action: c.Action, prob: c.Probability}
+	a.pending[id] = pending{x: append([]float64(nil), x...), action: c.Action, prob: c.Probability, created: a.now()}
 	return Decision{ID: id, Action: c.Action, Probability: c.Probability}, nil
 }
 
 // Reward records the reward of the decision with the event ID. It updates the
 // live policy and the drift detector, and logs the event for retraining.
-func (a *Agent) Reward(id string, reward float64) error {
-	if math.IsNaN(reward) || math.IsInf(reward, 0) {
+func (a *Agent) Reward(id string, r float64) error {
+	if math.IsNaN(r) || math.IsInf(r, 0) {
 		return errors.New("agent: reward must be finite")
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if err := a.expireLocked(); err != nil {
+		return err
+	}
 	p, ok := a.pending[id]
 	if !ok {
 		return ErrUnknownEvent
 	}
 	delete(a.pending, id)
-	if err := a.live.Update(p.x, p.action, reward); err != nil {
+	return a.learnLocked(p, r)
+}
+
+// Outcome records what the application observed for the decision with the
+// event ID and turns it into a reward with Config.Reward. It is Reward for
+// applications that report outcomes rather than numbers.
+func (a *Agent) Outcome(id string, outcome map[string]float64) error {
+	if a.cfg.Reward == nil {
+		return ErrNoReward
+	}
+	a.mu.Lock()
+	p, ok := a.pending[id]
+	a.mu.Unlock()
+	if !ok {
+		return ErrUnknownEvent
+	}
+	r := a.cfg.Reward.Score(reward.Context{
+		State:   p.x,
+		Action:  []float64{float64(p.action)},
+		Done:    true,
+		Outcome: outcome,
+	})
+	return a.Reward(id, r)
+}
+
+// learnLocked applies one finished decision: the live policy learns, the event
+// is logged for retraining, and the drift detector sees the reward. The caller
+// holds the lock and has removed the decision from pending.
+func (a *Agent) learnLocked(p pending, r float64) error {
+	if err := a.live.Update(p.x, p.action, r); err != nil {
 		return fmt.Errorf("agent: update: %w", err)
 	}
 	if err := a.log.Append(transition.Transition{
 		State:       p.x,
 		Action:      []float64{float64(p.action)},
-		Reward:      reward,
+		Reward:      r,
 		NextState:   p.x,
 		Done:        true,
 		Probability: p.prob,
@@ -172,9 +223,28 @@ func (a *Agent) Reward(id string, reward float64) error {
 		return fmt.Errorf("agent: log: %w", err)
 	}
 	a.sinceDrift++
-	if a.adwin.Add(reward) {
+	if a.adwin.Add(r) {
 		a.drifted = true
 		a.sinceDrift = 0
+	}
+	return nil
+}
+
+// expireLocked rewards with DefaultReward every decision that waited longer
+// than Expiry. It scans the pending decisions, so its cost grows with them.
+func (a *Agent) expireLocked() error {
+	if a.cfg.Expiry <= 0 {
+		return nil
+	}
+	now := a.now()
+	for id, p := range a.pending {
+		if now.Sub(p.created) < a.cfg.Expiry {
+			continue
+		}
+		delete(a.pending, id)
+		if err := a.learnLocked(p, a.cfg.DefaultReward); err != nil {
+			return err
+		}
 	}
 	return nil
 }

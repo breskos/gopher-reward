@@ -50,6 +50,7 @@ type base struct {
 	actions int
 	dim     int
 	models  []*linalg.Ridge
+	src     *rand.PCG
 	rng     *rand.Rand
 }
 
@@ -64,11 +65,13 @@ func newBase(cfg Config) (base, error) {
 	if lambda == 0 {
 		lambda = DefaultLambda
 	}
+	src := rand.NewPCG(cfg.Seed, 0x6a09e667f3bcc908)
 	b := base{
 		actions: cfg.Actions,
 		dim:     cfg.Dim,
 		models:  make([]*linalg.Ridge, cfg.Actions),
-		rng:     rand.New(rand.NewPCG(cfg.Seed, 0x6a09e667f3bcc908)),
+		src:     src,
+		rng:     rand.New(src),
 	}
 	for k := range b.models {
 		m, err := linalg.NewRidge(cfg.Dim, lambda)

@@ -1,6 +1,15 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [Unreleased] DQN robustness
+
+### Added
+- **`dqn`:** `KeepBest` returns the best checkpoint of the greedy policy, judged on separate check episodes, instead of the last network. On fresh seeds 61 to 84 on cart-pole it solved 24 of 24 runs, against 16 of 24 without it.
+- **`dqn`:** `Result.BestScore` and `Result.BestStep`.
+
+### Documented
+- Why cart-pole runs fail: they reach the maximum and then forget it. Single-knob changes (target τ, exploration, buffer, learning rate, batch, discount, learning-rate decay) did not improve the success rate on fresh seeds. See [docs/dqn.md](docs/dqn.md).
+
 ## [0.8.0] Unreleased
 
 Interop and tooling, in progress. See [docs/tooling.md](docs/tooling.md).

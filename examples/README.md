@@ -60,3 +60,13 @@ final version 1, drift flag true
 
 The change is detected only after event 1000, once enough rewards have arrived for the detector to see it. The retraining before that (events 1250 and 1750) waits: only the events since the latest change are used, and there are not enough yet.
 
+## Use cases with known truths
+
+Five use cases with simulators whose values are known exactly or on a fine grid. Each has a data set in gopher-reward-data and a measurement over several seeds in [docs/usecases.md](../docs/usecases.md).
+
+- [pricing](pricing): three bandit learners online, and candidate prices judged on a log. [Details](pricing/README.md).
+- [churn](churn): retention policies judged on randomized and targeted logs. Shows where off-policy estimates fail. [Details](churn/README.md).
+- [inventory](inventory): DQN against the exact optimum; a base-stock rule is as good. [Details](inventory/README.md).
+- [maintenance](maintenance): DQN against the exact optimum; a threshold rule is as good. [Details](maintenance/README.md).
+- [hvac](hvac): SAC against the exact optimum from dynamic programming, and the thermostat. [Details](hvac/README.md).
+

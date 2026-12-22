@@ -1,6 +1,17 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [Unreleased] Use cases
+
+### Added
+- **`internal/usecase`:** five simulators with known truths: pricing (bandits, off-policy judgement), churn (retention offers, randomized and targeted logs), inventory and maintenance (finite MDPs solved exactly by value iteration, `Solve` and `EvaluatePolicy`), and HVAC (a continuous-action room, with its optimum from dynamic programming on a temperature grid).
+- **Examples:** `examples/pricing`, `examples/churn`, `examples/inventory`, `examples/maintenance`, `examples/hvac`.
+- **gopher-reward-data:** `pricing/`, `churn/`, `inventory/`, `maintenance/`, `hvac/`, each with a README, a log or trajectories and a `truth.json`. Expected outputs of the examples are in `examples/`.
+- **Documentation:** [docs/usecases.md](docs/usecases.md) with the measurements over several seeds, the lessons and the limits.
+
+### Fixed in the measurements
+- The bandit defaults for the exploration (LinUCB bonus and Thompson scale 0.5) are too small for rewards up to 10. The use case uses 5 for both, chosen on seeds 1 to 5 and checked on seeds 6 to 10.
+
 ## [Unreleased] DQN robustness
 
 ### Added

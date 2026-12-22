@@ -59,6 +59,11 @@ func Write(out string) error {
 		func() error { return writeCartPole(filepath.Join(out, "cartpole")) },
 		func() error { return writeShop(filepath.Join(out, "reward")) },
 		func() error { return writeBanditExample(filepath.Join(out, "examples", "bandit-ope")) },
+		func() error { return writePricing(filepath.Join(out, "pricing")) },
+		func() error { return writeChurn(filepath.Join(out, "churn")) },
+		func() error { return writeInventory(filepath.Join(out, "inventory")) },
+		func() error { return writeMaintenance(filepath.Join(out, "maintenance")) },
+		func() error { return writeHVAC(filepath.Join(out, "hvac")) },
 	} {
 		if err := step(); err != nil {
 			return err

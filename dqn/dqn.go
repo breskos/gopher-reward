@@ -51,8 +51,9 @@ type Config struct {
 	TargetTau float64
 	// Double selects the double estimate of the target (Double DQN).
 	Double bool
-	// Huber is the threshold of the Huber loss on the TD error. Default 1.
-	// Negative uses the squared error.
+	// Huber is the threshold of the Huber loss on the TD error. Zero and negative
+	// values use the squared error, the default: on cart-pole it learned better
+	// than every threshold tried (see docs/dqn.md).
 	Huber float64
 	// EpsilonStart and EpsilonEnd bound the exploration rate, which decays
 	// linearly over EpsilonSteps. Defaults 1, 0.05 and 10,000 steps.
@@ -283,9 +284,6 @@ func (c Config) withDefaults() (Config, error) {
 	}
 	if c.TargetTau < 0 || c.TargetTau > 1 {
 		return c, errors.New("dqn: TargetTau must be in [0, 1]")
-	}
-	if c.Huber == 0 {
-		c.Huber = 1
 	}
 	if c.Huber < 0 {
 		c.Huber = 0

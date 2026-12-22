@@ -77,7 +77,7 @@ func TestConfigDefaultsAndChecks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.BufferSize != 50_000 || c.BatchSize != 64 || c.Huber != 1 || c.Gamma != 0.99 || c.TargetEvery != 500 {
+	if c.BufferSize != 50_000 || c.BatchSize != 64 || c.Huber != 0 || c.Gamma != 0.99 || c.TargetEvery != 500 {
 		t.Errorf("defaults = %+v", c)
 	}
 	if neg, _ := (Config{TotalSteps: 10, Huber: -1}).withDefaults(); neg.Huber != 0 {

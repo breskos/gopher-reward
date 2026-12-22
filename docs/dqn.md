@@ -25,7 +25,7 @@ fmt.Println(sum.MeanReturn) // 500 for cart-pole with seed 1
 - **Replay buffer:** a `transition.Log`, so the transitions are the same ones the evaluation and the off-policy estimators read. It is safe for concurrent use and keeps the most recent `BufferSize` transitions.
 - **Target network:** a copy of the network that the updates do not change directly. `TargetEvery` copies the online network every this many updates; `TargetTau` moves the target a share towards it after every update (a soft update, as in DDPG and SAC).
 - **Double DQN:** with `Double`, the next action is chosen by the online network and evaluated by the target network. This removes the upward bias of the plain maximum over noisy estimates. `dqn.Targets` computes the target with both rules.
-- **Huber loss:** the error of the Q-value of the action taken, clipped to `Huber` beyond the threshold (default 1), so a single large error does not dominate. `Huber: -1` gives the squared error.
+- **Loss:** the error of the Q-value of the action taken. By default the squared error; with `Huber` set to a positive threshold, the gradient is clipped beyond it. On cart-pole the squared error learned better than every threshold tried (see Results).
 - **Update:** the gradient of the loss on the Q-value of the taken action, given to gopher-learn as `nn.Network.TrainBatchGradient`; the other actions get no gradient.
 - **Exploration:** ε-greedy with ε decaying linearly from `EpsilonStart` to `EpsilonEnd` over `EpsilonSteps`.
 
@@ -45,29 +45,38 @@ Zero values take the defaults:
 | `TargetEvery` | 500 | hard copy of the target network every this many updates |
 | `TargetTau` | 0 | soft update per step instead of the hard copy |
 | `Double` | false | Double DQN |
-| `Huber` | 1 | threshold of the Huber loss; negative for the squared error |
+| `Huber` | 0 | threshold of the Huber loss; 0 (default) and negative values give the squared error |
 | `EpsilonStart`, `EpsilonEnd`, `EpsilonSteps` | 1, 0.05, 10,000 | exploration schedule |
 | `MaxGradNorm` | 10 | gradient norm clipping per update |
 
 ## Results
 
-Cart-pole, 100,000 steps unless stated:
+Cart-pole, 80,000 steps, greedy mean return over 100 episodes. Settings were chosen on seeds 1 to 4 and checked on fresh seeds (5 to 12, 13 to 20), so the chosen setting is not judged on the seeds it was tuned on.
 
-| Setting | Seed | Greedy mean return over 100 episodes |
-| --- | --- | --- |
-| Double, soft target (τ = 0.01), learning rate 1e-3, 80,000 steps | 1 | 500 on darwin/arm64, 437 on linux/amd64 (CI) |
-| same | 2 | 57 |
-| same | 3 | 9 |
-| same | 4 | 149 |
-| Double, hard target every 500 updates, learning rate 1e-3 | 1 | 21 |
-| Double, hard target every 250 updates, learning rate 5e-4 | 1 | 113 |
-| Double, batch 128, warm-up 2,000, τ = 0.005, learning rate 5e-4 | 1 | 16 |
+| Setting | Seeds 1–4 (tuning) | Seeds 5–12 | Seeds 13–20 |
+| --- | --- | --- | --- |
+| Double, soft target τ 0.01, Huber threshold 1 (old default) | 366 | 119 (1 of 8 solved) | 119 (1 of 8) |
+| Double, soft target τ 0.01, squared error (new default) | 500 | 374 (5 of 8) | 298 (3 of 8) |
+| Squared error, warm-up 5,000 steps | 492 | not run | 230 (1 of 8) |
+| Squared error, learning rate 5e-4 | 397 | not run | not run |
+| Squared error, gradient clip 1 | 373 | not run | not run |
+| Squared error, τ 0.005 | 357 | not run | not run |
+| Hard target copy every 500 updates, Huber 1 | 116 | not run | not run |
+| Plain DQN (no double estimate), Huber 1 | 63 | not run | not run |
+| Replay buffer 10,000 | 100 | not run | not run |
+| Batch 128, warm-up 2,000, Huber 1 | 168 | not run | not run |
+| Exploration over 20,000 steps, Huber 1 | 36 | not run | not run |
+| Hidden layers 128 × 128, Huber 1 | 116 | not run | not run |
 
-The quality test checks the first row with the threshold 200, since the result differs between platforms (likely from floating-point differences such as fused multiply-add on arm64; not verified). **DQN is not robust yet:** with this configuration, cart-pole is solved for one seed of four, and only on one of the two platforms measured. The open work is to find out why — candidates are the replay sampling (uniform, without prioritization), the exploration schedule and the target network's speed — and to test more seeds before the claim of v0.4 is final.
+Seeds 5 to 20 together: the new default solves 8 of 16 runs (mean 336), the old default 2 of 16 (mean 119). The warm-up variant had the best tuning result (492) and did not hold up on fresh seeds (230), so the tuning result alone is not a reliable guide.
+
+The quality test checks seed 1 with the default setting and the threshold 200 (it measured 500 on darwin/arm64 and 437 on linux/amd64 for the earlier setting; the platform difference is likely floating-point, not verified).
+
+**DQN is not robust yet:** the new default solves about half of the seeds tested, not all. The next steps are to test more seeds per setting, and to examine the replay sampling and the target network more closely.
 
 ## Not yet
 
 - Prioritized replay (the roadmap lists it as optional).
-- A configuration that solves cart-pole for several seeds.
+- A setting that solves cart-pole for almost every seed (about half so far).
 
 See [the roadmap](../ROADMAP.md#v040--value-based-learning-dqn-with-a-replay-buffer) and [the changelog](../CHANGELOG.md).

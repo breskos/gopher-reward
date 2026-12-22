@@ -1,6 +1,17 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [0.3.0] Unreleased
+
+Policy gradients: A2C and PPO for discrete actions. See [docs/policy-gradients.md](docs/policy-gradients.md).
+
+### Added
+- **`rollout`:** the rollout buffer with generalized advantage estimation (GAE), where an episode cut by a time limit is bootstrapped and only a termination ends the value; advantage normalization; non-finite values are rejected.
+- **`pg`:** `Train` runs `PPO` (clipped objective, several epochs of minibatches, early stop at a target approximate KL) or `A2C` on an environment with a discrete action space. Policy and critic are gopher-learn networks: the policy is trained with the gradient at its softmax logits (`nn.Network.TrainBatchGradient`), the critic with the squared error to the returns. Config options cover the discount, GAE, learning rate, epochs, minibatches, clipping, entropy bonus with an optional linear schedule and gradient clipping; a run is reproducible from its seed.
+- **`pg.Greedy`:** the greedy policy of a trained actor, for evaluation with `eval.Run`.
+- **Example [policy-gradient](examples/policy-gradient):** PPO and A2C on cart-pole with the greedy evaluation.
+- **Dependency:** [gopher-learn](https://github.com/breskos/gopher-learn) at master (2b212ea), for the gradient training of networks.
+
 ## [0.2.0] Unreleased
 
 Contextual bandits and off-policy evaluation. See [docs/bandits.md](docs/bandits.md) and [docs/ope.md](docs/ope.md).

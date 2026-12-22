@@ -6,13 +6,52 @@
 
 Reinforcement learning in pure Go, with no dependencies outside the standard library and [gopher-learn](https://github.com/breskos/gopher-learn): agents that run inside your Go service, act on states as they come in, learn from rewards that arrive later, notice when the world changes and put a new policy live only after it was checked on the data the old one collected. gopher-reward does not compete with Stable-Baselines3, RLlib or GoMLX: no GPUs, no learning from images, but small policies that adapt safely in production and are easy to embed.
 
-> **Status:** early. Nothing is released yet; the [roadmap](ROADMAP.md) describes what each version adds.
+> **Status:** early. Version v0.1.0 (environments, rewards and transitions) is in progress and not released yet; the [roadmap](ROADMAP.md) describes what each version adds and the [changelog](CHANGELOG.md) what has changed.
+
+## Features in v0.1.0
+
+- **Spaces and environments:** `Discrete` and `Box` spaces; the `Env` interface with `Reset` and `Step`; wrappers for a time limit, scaled observations and scaled rewards. [Guide](docs/environments.md)
+- **Test environments with a known best policy:** cart-pole, multi-armed and contextual bandits, a bandit whose reward drifts at a known step, and a chain with a delayed reward. All are seeded: the same seed gives the same episodes, bit for bit. [Guide](docs/environments.md)
+- **Reward functions as tested building blocks:** weighted sums of named terms that show their breakdown, penalties for limits and forbidden actions, clipping, running normalization and potential-based shaping, which does not change which policy is best. [Guide](docs/rewards.md)
+- **A log of transitions:** each transition keeps the probability of its action; the log is bounded, safe for concurrent use and saved as versioned, validated JSON. [Guide](docs/transitions.md)
+- **Evaluation:** run a policy for episodes and get returns, lengths and a running mean, record the steps as transitions, and measure the prequential reward of a stream. [Guide](docs/evaluation.md)
+
+## Quick start
+
+```go
+e, err := envs.NewCartPole(nil) // nil: the default reward, 1 per step
+if err != nil {
+	return err
+}
+
+balance := func(obs []float64) []float64 { // push towards the side the pole leans to
+	if obs[2]+0.5*obs[3] > 0 {
+		return []float64{1}
+	}
+	return []float64{0}
+}
+
+steps, _ := transition.NewLog(50000)
+s, err := eval.Run(ctx, e, balance, eval.Config{Episodes: 100, Seed: 1, Log: steps})
+if err != nil {
+	return err
+}
+fmt.Println(s.MeanReturn) // 500: the pole stays up for the full episode
+```
+
+Rewards are built from parts and passed to any environment:
+
+```go
+sum, _ := reward.NewSum(
+	reward.Term{Name: "goal", Weight: 10, Reward: goal},
+	reward.Term{Name: "step", Weight: 1, Reward: stepCost},
+)
+shaped, _ := reward.NewShaping(sum, distance, 0.95) // same best policy, faster learning
+chain, _ := envs.NewChain(6, shaped)
+```
 
 ## Planned
 
-- Environments and spaces for discrete and continuous observations and actions, with seeded environments for tests whose best policy is known
-- Reward functions as tested building blocks: weighted terms you can inspect, penalties for limits, normalization and shaping that does not change the best policy
-- A log of transitions that is safe for concurrent use, with the probability of every action, for training and for checking new policies
 - Contextual bandits (epsilon-greedy, LinUCB, Thompson sampling) for actions that change only the next reward
 - Off-policy evaluation (inverse propensity scoring, self-normalized and doubly robust estimates) to judge a new policy on logged data before it goes live
 - Policy gradients: advantage actor-critic and PPO with generalized advantage estimation and an entropy bonus for exploration
@@ -21,9 +60,13 @@ Reinforcement learning in pure Go, with no dependencies outside the standard lib
 - Stacked states and recurrent policies (GRU, LSTM) for decisions that depend on the past
 - ONNX export of policies and a `gopher-reward` command
 
+## Examples
+
+The [examples](examples) need no data files: [cart-pole](examples/cartpole) compares a random and a balancing policy, [reward-shaping](examples/reward-shaping) builds a reward from parts and shows its terms.
+
 ## Relation to gopher-learn
 
-gopher-learn is machine learning for tabular data and streams; gopher-reward builds on it for decisions. Networks, optimizers, drift detection (ADWIN, Page-Hinkley), evaluation and the persistence of networks come from gopher-learn and are imported, not copied.
+gopher-learn is machine learning for tabular data and streams; gopher-reward builds on it for decisions. Networks, optimizers, drift detection (ADWIN, Page-Hinkley), evaluation and the persistence of networks come from gopher-learn and are imported, not copied. v0.1.0 needs nothing from gopher-learn yet.
 
 ## Contributing
 

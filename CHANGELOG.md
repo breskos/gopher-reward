@@ -1,6 +1,14 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [0.8.0] Unreleased
+
+Interop and tooling, in progress. See [docs/tooling.md](docs/tooling.md).
+
+### Added
+- **`cmd/gopher-reward`:** `eval` estimates a saved bandit policy's value offline (IPS, SNIPS, DR) on a CSV log; `serve` runs an agent over HTTP (`/act`, `/reward`, `/status`) with its state loaded and saved from a file.
+- **`export`:** ONNX export of networks, a wrapper of gopher-learn's writer.
+
 ## [0.7.0] Unreleased
 
 Continuous control, in progress: soft actor-critic. See [docs/sac.md](docs/sac.md).

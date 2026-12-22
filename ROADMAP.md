@@ -21,7 +21,7 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | v0.5.0 | Agents in production | in progress |
 | v0.6.0 | Temporal context: stacked states and recurrent policies | in progress |
 | v0.7.0 | Continuous control: SAC | in progress |
-| v0.8.0 | Interop and tooling | planned |
+| v0.8.0 | Interop and tooling | in progress |
 | v0.9.0 | Developer experience | planned, after the technical work |
 | v1.0.0 | Stable API | planned |
 
@@ -97,6 +97,10 @@ Goal: an off-policy algorithm for continuous actions. Soft actor-critic with two
 - **Open:** a second continuous environment as a test; parallel environments.
 
 ## v0.8.0 — Interop and tooling
+
+- **Done:** ONNX export of networks through gopher-learn (`export`), with the meaning of the outputs per algorithm. The export is checked for determinism, not by an ONNX runtime.
+- **Done:** the `gopher-reward` command: `eval` (offline estimates of a saved bandit policy on a CSV log) and `serve` (an agent over HTTP, with its state saved on shutdown). See [docs/tooling.md](docs/tooling.md).
+- **Open:** training from the command, and a reader for the ONNX files.
 
 - ONNX export of policies (through gopher-learn's export for dense networks).
 - A `gopher-reward` command: train an agent on a built-in environment, evaluate a policy offline on a log of transitions, serve an agent over HTTP.

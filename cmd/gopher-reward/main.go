@@ -1,0 +1,52 @@
+// Command gopher-reward evaluates saved bandit policies offline on a log of
+// decisions and serves an agent over HTTP.
+//
+//	gopher-reward eval  -policy policy.json -log decisions.csv
+//	gopher-reward serve -state agent.json -actions 2 -dim 3 -addr :8080
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+)
+
+const usage = `usage:
+  gopher-reward eval  -policy FILE -log FILE [-bootstrap N] [-seed N] [-maxweight W] [-lambda L]
+  gopher-reward serve -state FILE [-actions N] [-dim N] [-addr ADDR] [-epsilon E] [-floor M] [-seed N]
+
+eval reads a saved bandit policy (bandit.Save) and a CSV log with columns
+x1..xd, action, reward and propensity, and prints off-policy estimates of the
+policy's value. serve runs an agent over HTTP; its state is loaded from FILE
+when it exists and saved there on shutdown.
+`
+
+func main() {
+	if err := run(os.Args[1:], os.Stdout, os.Stderr); err != nil {
+		if !errors.Is(err, flag.ErrHelp) {
+			_, _ = fmt.Fprintln(os.Stderr, "gopher-reward:", err)
+		}
+		os.Exit(2)
+	}
+}
+
+// run dispatches to a subcommand.
+func run(args []string, stdout, stderr io.Writer) error {
+	if len(args) == 0 {
+		_, _ = fmt.Fprint(stderr, usage)
+		return errors.New("no command given")
+	}
+	switch args[0] {
+	case "eval":
+		return evalCommand(args[1:], stdout, stderr)
+	case "serve":
+		return serveCommand(args[1:], stdout, stderr)
+	case "help", "-h", "--help":
+		_, _ = fmt.Fprint(stdout, usage)
+		return nil
+	}
+	_, _ = fmt.Fprint(stderr, usage)
+	return fmt.Errorf("unknown command %q", args[0])
+}

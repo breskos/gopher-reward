@@ -1,0 +1,242 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/breskos/gopher-reward/agent"
+	"github.com/breskos/gopher-reward/bandit"
+)
+
+// writePolicy saves an ε-greedy learner that has learned that action 1 pays.
+func writePolicy(t *testing.T, dir string) string {
+	t.Helper()
+	l, err := bandit.NewEpsilonGreedy(bandit.Config{Actions: 2, Dim: 1, Seed: 1}, 0.1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 200 {
+		a := i % 2
+		r := 0.0
+		if a == 1 {
+			r = 1
+		}
+		if err := l.Update([]float64{1}, a, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := filepath.Join(dir, "policy.json")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := bandit.Save(l, f); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func writeLog(t *testing.T, dir, name, body string) string {
+	t.Helper()
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestEvalPrintsEstimates(t *testing.T) {
+	dir := t.TempDir()
+	policy := writePolicy(t, dir)
+	log := writeLog(t, dir, "log.csv", "x1,action,reward,propensity\n"+
+		"1,0,0,0.5\n1,1,1,0.5\n1,0,0,0.5\n1,1,1,0.5\n")
+	var out, errOut bytes.Buffer
+	if err := run([]string{"eval", "-policy", policy, "-log", log, "-bootstrap", "50"}, &out, &errOut); err != nil {
+		t.Fatalf("eval: %v (%s)", err, errOut.String())
+	}
+	text := out.String()
+	for _, want := range []string{"decisions 4", "logged mean reward 0.5000", "IPS", "SNIPS", "DR"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("output lacks %q:\n%s", want, text)
+		}
+	}
+}
+
+func TestEvalRejectsBadLogs(t *testing.T) {
+	dir := t.TempDir()
+	policy := writePolicy(t, dir)
+	cases := map[string]string{
+		"no state columns": "action,reward,propensity\n0,1,0.5\n",
+		"no propensity":    "x1,action,reward\n1,0,1\n",
+		"action range":     "x1,action,reward,propensity\n1,5,1,0.5\n",
+		"propensity zero":  "x1,action,reward,propensity\n1,0,1,0\n",
+		"empty":            "x1,action,reward,propensity\n",
+		"not a number":     "x1,action,reward,propensity\n1,0,abc,0.5\n",
+		"gap in states":    "x1,x3,action,reward,propensity\n1,1,0,1,0.5\n",
+	}
+	for name, body := range cases {
+		log := writeLog(t, dir, "bad.csv", body)
+		var out, errOut bytes.Buffer
+		if err := run([]string{"eval", "-policy", policy, "-log", log}, &out, &errOut); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+func TestEvalNeedsFlags(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if err := run([]string{"eval"}, &out, &errOut); err == nil {
+		t.Fatal("eval without flags accepted")
+	}
+}
+
+func TestRunDispatch(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if err := run(nil, &out, &errOut); err == nil {
+		t.Error("no command accepted")
+	}
+	if err := run([]string{"train"}, &out, &errOut); err == nil {
+		t.Error("unknown command accepted")
+	}
+	out.Reset()
+	if err := run([]string{"help"}, &out, &errOut); err != nil || !strings.Contains(out.String(), "eval") {
+		t.Errorf("help: %v %q", err, out.String())
+	}
+}
+
+func newTestAgent(t *testing.T) *agent.Agent {
+	t.Helper()
+	a, err := agent.New(agent.Config{Actions: 2, Dim: 1, Seed: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
+// The server serves a decision, takes its reward once, and answers unknown IDs
+// with 404.
+func TestServeHTTPRoundTrip(t *testing.T) {
+	srv := httptest.NewServer(newHandler(newTestAgent(t)))
+	defer srv.Close()
+
+	resp := post(t, srv.URL+"/act", `{"x":[1]}`)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("act: status %d", resp.StatusCode)
+	}
+	var d struct {
+		ID          string  `json:"id"`
+		Action      int     `json:"action"`
+		Probability float64 `json:"probability"`
+	}
+	decodeBody(t, resp, &d)
+	if d.ID == "" || d.Probability <= 0 {
+		t.Fatalf("decision %+v", d)
+	}
+
+	if s := post(t, srv.URL+"/reward", `{"id":"`+d.ID+`","reward":1}`).StatusCode; s != http.StatusNoContent {
+		t.Fatalf("reward: status %d", s)
+	}
+	if s := post(t, srv.URL+"/reward", `{"id":"`+d.ID+`","reward":1}`).StatusCode; s != http.StatusNotFound {
+		t.Fatalf("second reward: status %d, want 404", s)
+	}
+	if s := post(t, srv.URL+"/reward", `{"id":"nope","reward":1}`).StatusCode; s != http.StatusNotFound {
+		t.Fatalf("unknown id: status %d, want 404", s)
+	}
+}
+
+func TestServeRejectsBadRequests(t *testing.T) {
+	srv := httptest.NewServer(newHandler(newTestAgent(t)))
+	defer srv.Close()
+	bad := map[string]string{
+		"not json":          `{`,
+		"unknown field":     `{"x":[1],"y":2}`,
+		"wrong feature cnt": `{"x":[1,2]}`,
+	}
+	for name, body := range bad {
+		if s := post(t, srv.URL+"/act", body).StatusCode; s != http.StatusBadRequest {
+			t.Errorf("%s: status %d, want 400", name, s)
+		}
+	}
+	if s := post(t, srv.URL+"/reward", `{"id":"e1","reward":"x"}`).StatusCode; s != http.StatusBadRequest {
+		t.Errorf("reward not a number: status %d, want 400", s)
+	}
+	resp, err := http.Get(srv.URL + "/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("status endpoint: %d", resp.StatusCode)
+	}
+}
+
+// The state survives: a saved agent is loaded again with the same version and
+// a decision that was waiting can still be rewarded.
+func TestStateFileRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "agent.json")
+	cfg := agent.Config{Actions: 2, Dim: 1, Seed: 1}
+
+	a, err := loadOrNew(path, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := a.Act([]float64{1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := saveState(path, a); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path + ".tmp"); !os.IsNotExist(err) {
+		t.Fatal("temporary file left behind")
+	}
+
+	b, err := loadOrNew(path, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Reward(d.ID, 1); err != nil {
+		t.Fatalf("waiting decision lost across the state file: %v", err)
+	}
+	if _, err := loadOrNew(path, agent.Config{Actions: 3, Dim: 1, Seed: 1}); err == nil {
+		t.Fatal("loaded with a different number of actions")
+	}
+}
+
+func TestServeNeedsState(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if err := run([]string{"serve", "-actions", "2", "-dim", "1"}, &out, &errOut); err == nil {
+		t.Fatal("serve without -state accepted")
+	}
+}
+
+func post(t *testing.T, url, body string) *http.Response {
+	t.Helper()
+	resp, err := http.Post(url, "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = resp.Body.Close() })
+	return resp
+}
+
+func decodeBody(t *testing.T, resp *http.Response, v any) {
+	t.Helper()
+	buf := new(bytes.Buffer)
+	if _, err := buf.ReadFrom(resp.Body); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(buf.Bytes(), v); err != nil {
+		t.Fatalf("body %q: %v", buf.String(), err)
+	}
+}

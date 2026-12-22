@@ -17,3 +17,46 @@ Trains PPO and A2C on cart-pole with gopher-learn networks and evaluates the gre
 ## Bandits and off-policy evaluation (learning and estimation)
 
 Three learners play a contextual bandit, then a policy is judged on a log of another one without running it. See [bandit-ope](bandit-ope), [docs/bandits.md](../docs/bandits.md) and [docs/ope.md](../docs/ope.md).
+
+## DQN (value-based learning)
+
+Trains Double DQN on cart-pole and evaluates the greedy policy. See [dqn](dqn) and [docs/dqn.md](../docs/dqn.md).
+
+Output (seed 1):
+
+```text
+training episodes 412, last return 500.0
+greedy policy, 100 episodes: mean return 500.0 (the maximum is 500)
+```
+
+## Soft actor-critic (continuous actions)
+
+Trains SAC on the pendulum and evaluates the deterministic policy. See [sac](sac) and [docs/sac.md](../docs/sac.md).
+
+Output (seed 1):
+
+```text
+updates 14001, learned temperature 0.025
+deterministic policy, 20 episodes: mean return -177.4 (random play is about -1200)
+```
+
+## Agents in production (drift and guarded retraining)
+
+Runs an agent in a simulated service: two offers, rewards that arrive 20 events late, and a change of the better offer at event 1000. It retrains every 250 events and swaps in a candidate only when the guardrail allows. See [agent](agent) and [docs/agents.md](../docs/agents.md).
+
+Output (seed 1):
+
+```text
+event  250: drift false swapped false version 0 (live 0.803, candidate >= 0.722)
+event  500: drift false swapped false version 0 (live 0.833, candidate >= 0.778)
+event  750: drift false swapped false version 0 (live 0.847, candidate >= 0.803)
+event 1000: drift false swapped false version 0 (live 0.804, candidate >= 0.766)
+event 1250: waiting for enough events since the latest change
+event 1500: drift true  swapped true  version 1 (live 0.252, candidate >= 0.666)
+event 1750: waiting for enough events since the latest change
+event 2000: drift true  swapped false version 1 (live 0.846, candidate >= 0.780)
+final version 1, drift flag true
+```
+
+The change is detected only after event 1000, once enough rewards have arrived for the detector to see it. The retraining before that (events 1250 and 1750) waits: only the events since the latest change are used, and there are not enough yet.
+

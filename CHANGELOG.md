@@ -1,6 +1,19 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [Unreleased] Recurrent policies, synthetic data and the ONNX reader
+
+### Added
+- **`recurrent`:** GRU and LSTM layers with backpropagation through time over whole episodes, checked against finite differences; a recurrent PPO (`recurrent.Train`, `Config.Cell` = `gru` or `lstm`) that solves `envs.DelayedCue` with delays 5 and 30 (1.000 on 500 episodes).
+- **`envs.DelayedCue`:** the memory test. Stacked observations solve it only when the stack covers the delay.
+- **`internal/sumtree`**, **`env.Pool`**, **`envs.MountainCar`** and the continuous policy gradients were already in the previous sections; this section adds the data for them.
+- **`export`:** `ReadNetwork` and `LoadNetwork`, the ONNX reader for the dense networks the writer produces.
+- **Synthetic data sets** for the memory task, the Gaussian log-probabilities, the mountain car, the pool, the sum tree, the recurrent gradients and the ONNX export (`internal/datagen/built.go`, checked in `internal/datatest/built_test.go`).
+
+### Changed
+- The `recurrent` training is PPO with clipping and GAE, replacing the single-step actor-critic.
+- The data repository's inventory files were regenerated: the generator uses a start stock of 2, the committed files had 10.
+
 ## [Unreleased] Second continuous environment and parallel environments
 
 ### Added

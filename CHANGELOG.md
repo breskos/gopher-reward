@@ -1,6 +1,13 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [Unreleased] Action masks
+
+### Added
+- **`Config.ActionMask`** in `pg` (PPO and A2C), `dqn` (every variant) and the new **`sac.TrainDiscrete`** with `sac.DiscreteConfig.ActionMask`. Masked actions get probability zero, are never played, and are excluded from the targets. Evaluate with `pg.MaskedGreedy`, `dqn.MaskedGreedy` or `sac.GreedyDiscrete`. See [docs/masks.md](docs/masks.md).
+- **`sac.TrainDiscrete`:** soft actor-critic for discrete actions, with a learned temperature (target entropy 0.98·log n).
+- **`internal/mask`:** the shared mask helpers.
+
 ## [Unreleased] Offline learning
 
 ### Added

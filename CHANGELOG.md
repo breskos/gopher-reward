@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased] Second continuous environment and parallel environments
 
 ### Added
+- **`gopher-reward train`:** `-algo ppo` and `-algo a2c` on any built-in environment, `-scale` for the reward, and the mountain car as `-env mountaincar`.
 - **`envs.NewMountainCar`:** the continuous mountain car with a sparse goal, tested for its reward, goal, limit and reproducibility.
 - **`env.Pool`:** several independent environments stepped in parallel, with per-environment random sources and error reporting. Benchmarks in `envs` show when it pays off.
 

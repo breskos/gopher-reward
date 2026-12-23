@@ -57,7 +57,7 @@ func TestTrainRejectsBadCombinations(t *testing.T) {
 		"no out":          {"-env", "cartpole", "-algo", "dqn"},
 		"no env":          {"-algo", "dqn", "-out", out},
 		"unknown env":     {"-env", "maze", "-algo", "dqn", "-out", out},
-		"unknown algo":    {"-env", "cartpole", "-algo", "ppo", "-out", out},
+		"unknown algo":    {"-env", "cartpole", "-algo", "bogus", "-out", out},
 		"dqn on pendulum": {"-env", "pendulum", "-algo", "dqn", "-steps", "100", "-out", out},
 		"sac on cartpole": {"-env", "cartpole", "-algo", "sac", "-steps", "100", "-out", out},
 		"zero episodes":   {"-env", "cartpole", "-algo", "dqn", "-episodes", "0", "-out", out},

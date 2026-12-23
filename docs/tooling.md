@@ -36,11 +36,24 @@ The command does not train a bandit or an agent: `serve` runs an agent that lear
 ```bash
 gopher-reward train -env cartpole -algo dqn -out net.json -onnx net.onnx
 gopher-reward train -env pendulum -algo sac -out actor.json
+gopher-reward train -env pendulum -algo ppo -scale 0.1 -steps 1000000 -out ppo.json
+gopher-reward train -env mountaincar -algo ppo -scale 0.1 -steps 300000 -out car.json
 ```
 
-Trains DQN on cart-pole (`-steps` defaults to 80,000) or SAC on the pendulum (15,000), prints the mean return of the greedy or deterministic policy over `-episodes` episodes, and writes the network in the gopher-learn format, which `persist.LoadNetwork` reads back. `-onnx` also writes it as ONNX. For SAC the network is the actor: its output is the means and the raw log standard deviations (see the ONNX section).
+`-algo` is one of:
 
-Algorithm and environment must match: DQN needs a discrete action space, SAC a continuous one, and the error says which.
+| Algorithm | Environments | `-steps` default | Evaluated policy |
+| --- | --- | --- | --- |
+| `dqn` | cart-pole (discrete actions) | 80,000 | greedy |
+| `sac` | pendulum, mountain car (continuous) | 15,000 | deterministic (the mean of the squashed Gaussian) |
+| `ppo` | any | 300,000 | greedy (discrete) or the mean (continuous) |
+| `a2c` | any | 300,000 | greedy (discrete) or the mean (continuous) |
+
+It prints the mean return of the policy over `-episodes` episodes and writes the network in the gopher-learn format, which `persist.LoadNetwork` reads back. `-onnx` also writes it as ONNX. For SAC and the continuous policy gradients the network is the actor: its output is the means and the log standard deviations (see the ONNX section).
+
+`-scale` multiplies the rewards for `ppo` and `a2c`. The pendulum and the mountain car need `-scale 0.1`; the command refuses `-scale` for the other algorithms. See [policy gradients](policy-gradients.md#continuous-actions) for the measurements.
+
+Algorithm and environment must match: DQN needs a discrete action space, the continuous algorithms a continuous one, and the error says which.
 
 ## ONNX export
 
@@ -57,6 +70,6 @@ The export is checked for determinism (the same network gives the same bytes). I
 ## Not yet
 
 - Training of bandits and agents from the command (the examples under `examples/` show them with the Go API).
-- Training with policy gradients from the command, and a reader for the exported ONNX files.
+- A reader for the exported ONNX files. The export is written by gopher-learn; reading it back needs a protobuf decoder and the rebuilding of the network from the graph, which is not written yet.
 
 See [the roadmap](../ROADMAP.md#v080--interop-and-tooling).

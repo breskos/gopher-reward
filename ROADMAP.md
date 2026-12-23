@@ -19,9 +19,9 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | v0.3.0 | Policy gradients: actor-critic and PPO | done |
 | v0.4.0 | Value-based learning: DQN with a replay buffer | done; prioritized replay open (optional) |
 | v0.5.0 | Agents in production | done |
-| v0.6.0 | Temporal context: stacked states and recurrent policies | done; recurrent layers open (only if needed) |
+| v0.6.0 | Temporal context: stacked states and recurrent policies | done; recurrent layers open (only if a memory test needs them) |
 | v0.7.0 | Continuous control: SAC | done |
-| v0.8.0 | Interop and tooling | open: policy-gradient training command, ONNX reader |
+| v0.8.0 | Interop and tooling | open: ONNX reader |
 | v0.9.0 | Developer experience | in progress: examples and use cases done, guides open |
 | v1.0.0 | Stable API | planned |
 
@@ -88,6 +88,7 @@ Goal: decisions that depend on more than the current state.
 
 - **Done:** stacked states (the last k observations) as a wrapper first, `env.Stack`: they work with every algorithm above. DQN solves a two-step memory task with them (0.487 without, 1.000 with the last two observations).
 - GRU and LSTM layers with backpropagation through time on truncated sequences, and a recurrent PPO; only as far as stacked states are shown not to be enough on the test environments. The layers are written for policies here, not as a general deep-learning library.
+- **Open:** the memory test that would decide whether recurrent layers are needed, a task whose cue is shown longer ago than the stack covers, is not written yet. Until it is, no recurrent layer exists.
 
 ## v0.7.0 — Continuous control: SAC
 
@@ -101,7 +102,8 @@ Goal: an off-policy algorithm for continuous actions. Soft actor-critic with two
 
 - **Done:** ONNX export of networks through gopher-learn (`export`), with the meaning of the outputs per algorithm. The export is checked for determinism, not by an ONNX runtime.
 - **Done:** the `gopher-reward` command: `eval` (offline estimates of a saved bandit policy on a CSV log), `serve` (an agent over HTTP, with its state saved on shutdown) and `train` (DQN on cart-pole, SAC on the pendulum, network written in the gopher-learn format and optionally as ONNX). See [docs/tooling.md](docs/tooling.md).
-- **Open:** training of policy gradients from the command, and a reader for the ONNX files.
+- **Done:** training of policy gradients from the command: `gopher-reward train -algo ppo|a2c` on any built-in environment, with `-scale` for the continuous ones.
+- **Open:** a reader for the ONNX files. The writer is in gopher-learn; the reader needs a protobuf decoder and the rebuilding of the network from the graph.
 
 ## v0.9.0 — Developer experience
 

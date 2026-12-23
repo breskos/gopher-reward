@@ -14,15 +14,15 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 
 | Version | Theme | Status |
 | --- | --- | --- |
-| v0.1.0 | Environments, rewards and transitions | in progress |
-| v0.2.0 | Contextual bandits and off-policy evaluation | in progress |
-| v0.3.0 | Policy gradients: actor-critic and PPO | in progress |
-| v0.4.0 | Value-based learning: DQN with a replay buffer | in progress |
-| v0.5.0 | Agents in production | in progress |
-| v0.6.0 | Temporal context: stacked states and recurrent policies | in progress |
-| v0.7.0 | Continuous control: SAC | in progress |
-| v0.8.0 | Interop and tooling | in progress |
-| v0.9.0 | Developer experience | planned, after the technical work |
+| v0.1.0 | Environments, rewards and transitions | done |
+| v0.2.0 | Contextual bandits and off-policy evaluation | done |
+| v0.3.0 | Policy gradients: actor-critic and PPO | open: Gaussian policy |
+| v0.4.0 | Value-based learning: DQN with a replay buffer | done; prioritized replay open (optional) |
+| v0.5.0 | Agents in production | done |
+| v0.6.0 | Temporal context: stacked states and recurrent policies | done; recurrent layers open (only if needed) |
+| v0.7.0 | Continuous control: SAC | open: second continuous environment, parallel environments |
+| v0.8.0 | Interop and tooling | open: policy-gradient training command, ONNX reader |
+| v0.9.0 | Developer experience | in progress: examples and use cases done, guides open |
 | v1.0.0 | Stable API | planned |
 
 ## v0.1.0 — Environments, rewards and transitions
@@ -57,7 +57,7 @@ Goal: actions that also change the future. A policy network (softmax for discret
 - **Done:** rollout buffer with generalized advantage estimation (GAE) in `rollout`.
 - **Done:** advantage actor-critic (A2C) and PPO in `pg` with the clipped objective, normalized advantages, an entropy bonus with a linear schedule, gradient clipping and an early stop when the KL divergence grows too large.
 - **Done:** cart-pole is solved (mean return of 500 over 100 episodes) by PPO with seed 1 in 100,000 steps, in a test. The same holds for seeds 2 and 3.
-- **Open:** a Gaussian policy with a learned standard deviation for continuous actions. It needs a continuous environment to test it; that comes with the continuous control work of v0.7.
+- **Open:** a Gaussian policy with a learned standard deviation for continuous actions. The pendulum of v0.7 is the continuous environment to test it on.
 
 Prerequisite in gopher-learn: training an `nn.Network` with a gradient at its outputs that the caller computes, instead of a fixed loss against a target. It is in gopher-learn master since v0.15 (`nn.Network.TrainBatchGradient`, `nn.Gradient`); gopher-reward depends on master until gopher-learn v0.15.0 is tagged. The losses of PPO, actor-critic, DQN (v0.4) and SAC (v0.7) are written here and handed to gopher-learn as that gradient; batched training on all cores, the optimizers and the persistence of the networks stay in gopher-learn.
 
@@ -67,8 +67,8 @@ Goal: reuse of old experience for discrete actions. PPO is on-policy and throws 
 
 - **Done:** DQN and Double DQN with a target network (hard copy or soft update) and a replay buffer.
 - **Done:** the replay buffer builds on the log of transitions of v0.1 and is safe for concurrent use: the service appends while training samples batches.
-- **Open:** robustness. The default is now the squared error, which solves cart-pole for about half of the 16 seeds tested (the old Huber default for 2 of 16). The quality test checks seed 1 with threshold 200. Before v0.4 is released, a setting that solves it for several seeds is needed.
-- **Open:** prioritized replay, which the roadmap lists as optional.
+- **Done:** robustness. The default is the squared error, and `KeepBest` keeps the checkpoint with the best return on separate check episodes. On fresh seeds 61 to 84 cart-pole is solved in 24 of 24 runs, against 16 of 24 without it. See [docs/dqn.md](docs/dqn.md).
+- **Open (optional):** prioritized replay.
 
 ## v0.5.0 — Agents in production
 
@@ -102,12 +102,13 @@ Goal: an off-policy algorithm for continuous actions. Soft actor-critic with two
 - **Done:** the `gopher-reward` command: `eval` (offline estimates of a saved bandit policy on a CSV log), `serve` (an agent over HTTP, with its state saved on shutdown) and `train` (DQN on cart-pole, SAC on the pendulum, network written in the gopher-learn format and optionally as ONNX). See [docs/tooling.md](docs/tooling.md).
 - **Open:** training of policy gradients from the command, and a reader for the ONNX files.
 
-- ONNX export of policies (through gopher-learn's export for dense networks).
-- A `gopher-reward` command: train an agent on a built-in environment, evaluate a policy offline on a log of transitions, serve an agent over HTTP.
-
 ## v0.9.0 — Developer experience
 
 Guides for every algorithm, runnable examples with their output, error messages that say what to do. Comes after the technical work.
+
+- **Done:** runnable examples with their output for DQN, SAC, the agent, bandits, policy gradients, rewards and cart-pole (`examples/`, expected outputs in gopher-reward-data).
+- **Done:** five use cases with known truths (pricing, churn, inventory, maintenance, HVAC): simulators, data sets, examples and measurements over several seeds in [docs/usecases.md](docs/usecases.md). They show where the methods work and where they fail.
+- **Open:** guides for policy gradients and for the use cases' lessons are partly written; error messages that say what to do are not reviewed yet.
 
 ## v1.0.0 — Stable API
 

@@ -74,7 +74,26 @@ The `envs` package provides environments whose best policy is known. They are se
 | Drifting bandit | `envs.NewDriftingBandit(before, after, changeAt, r)` | constant | one arm each | the best arm changes after `changeAt` pulls |
 | Contextual bandit | `envs.NewContextualBandit(weights, noise, r)` | context in `[-1, 1]^d` | one action each | `w[k]·x` is largest: `BestAction(x)` |
 | Chain with delayed reward | `envs.NewChain(n, r)` | state index | left, right | move right: the goal is reached in `n-1` steps |
+| Pendulum (continuous) | `envs.NewPendulum(r)` | cos θ, sin θ, θ̇ | torque in [−2, 2] | keep the rod upright with little torque: about 0 per step |
+| Mountain car (continuous) | `envs.NewMountainCar(r)` | position, velocity | engine force in [−1, 1] | reach the flag at 0.45 by swinging: +100 minus the force cost |
 
 The default rewards are: cart-pole 1 per step; bandits the drawn value; chain 1 for reaching the goal, 0 otherwise. Bandits and the contextual bandit put the drawn value into `reward.Context.Outcome["draw"]`, so a custom reward can use it.
 
+The pendulum's default reward is the Gym cost, negated, so it is between about −16 and 0 per step and the returns are in the thousands. Scale it with `env.ScaleReward` (0.1 works) before policy gradient training; see [policy gradients](policy-gradients.md#continuous-actions). The mountain car's reward is −0.1 per squared unit of force and +100 at the flag. Its goal is sparse, so exploration decides the outcome: with the reward scaled by 0.1, PPO reaches the flag in all 20 evaluation episodes on seed 2 after 300,000 steps, but not on seed 1; SAC with 100,000 steps reached it on neither seed.
+
 The cart-pole example in [examples/cartpole](../examples/cartpole) shows the balancing policy with a mean return of 500 over 100 episodes, which the tests require at least 475.
+
+## Running several environments at once
+
+`env.Pool` steps several independent environments side by side, one goroutine per environment for each `Reset` and `Step`. Each environment has its own random source, so a pool is as reproducible as the environments in it. An error of one environment is reported with its index, and the other environments still take their step.
+
+```go
+pool, err := env.NewPool(envA, envB, envC, envD)
+obs, err := pool.Reset([]*rand.Rand{rngA, rngB, rngC, rngD})
+steps, err := pool.Step([][]float64{actA, actB, actC, actD})
+```
+
+The benchmarks in `envs` (`go test -bench Pool ./envs`) show when it pays off. On an Apple M6 with 12 cores, a step that costs about 15 µs takes 78 µs for eight environments in the pool, against 123 µs one after another. A cheap step (the pendulum, 130 ns) is slower in the pool: 2.9 µs for eight, because each step starts goroutines. Use the pool for environments whose step costs several microseconds, such as a simulator.
+
+`pg` and `dqn` do not use the pool yet; they step one environment.
+

@@ -1,6 +1,6 @@
 # Policy gradients
 
-Policy gradients learn a policy directly: a network maps the observation to the probabilities of the actions, and the actions that turned out better than the critic expected become more likely. Two methods are implemented, both for discrete actions:
+Policy gradients learn a policy directly: a network maps the observation to the probabilities of the actions, and the actions that turned out better than the critic expected become more likely. Two methods are implemented. For discrete actions the policy is a softmax over the actions; for a `space.Box` action space it is a Gaussian whose mean and log standard deviation are the two halves of the network's output (see [Continuous actions](#continuous-actions)):
 
 | Method | Update | Use it when |
 | --- | --- | --- |
@@ -44,11 +44,40 @@ Zero values take the defaults:
 
 `Config.TotalSteps` is required. Everything else can be left out.
 
+## Continuous actions
+
+With a `space.Box` action space, `pg.Train` learns a Gaussian policy: the network outputs the mean and the log standard deviation of each action dimension, the action is sampled from that Gaussian, and the value sent to the environment is clipped to the bounds of the Box. The log-probability and the gradient use the sampled action before clipping, so the clipping does not bias the update. The log standard deviation is kept in [−5, 2]; outside that range its gradient is zero.
+
+```go
+e, _ := envs.NewPendulum(nil)
+scaled, _ := env.ScaleReward(e, 0.1) // see below
+res, err := pg.Train(ctx, scaled, pg.Config{Method: pg.PPO, TotalSteps: 1_000_000, Seed: 1, Rollout: 2048}, nil)
+if err != nil {
+	log.Fatal(err)
+}
+test, _ := envs.NewPendulum(nil)
+sum, _ := eval.Run(ctx, test, pg.Mean(res.Actor, test.ActionSpace().(space.Box)), eval.Config{Episodes: 20, Seed: 99})
+fmt.Println(sum.MeanReturn) // about −150 to −180
+```
+
+`pg.Mean` is the deterministic policy to evaluate: the mean action, clipped to the bounds.
+
+**Reward scale matters.** The pendulum's rewards go down to −16 a step, so the returns are in the thousands and the critic and the advantages are poorly scaled. Measured on the pendulum with seeds 1 and 2:
+
+| Reward | Method | Steps | Mean return over 20 episodes |
+| --- | --- | --- | --- |
+| unscaled | PPO | 1,000,000 | −1154 and −1254 (random play is about −1200) |
+| scaled 0.1 | PPO | 300,000 | −180 and −871 |
+| scaled 0.1 | PPO | 1,000,000 | −151 and −177 |
+| scaled 0.1 | A2C | 1,000,000 | −1064 and −1169 (A2C was not run unscaled) |
+
+Use `env.ScaleReward` for continuous control with PPO. A2C has no clipping and one update per rollout; on the pendulum it does not learn even with the scale. The quality test checks PPO on seed 1 with the scale and a million steps.
+
 ## How it works
 
 The rollout buffer (package `rollout`) stores each step with the log-probability of the action, the value of the state and the value of the state after it. It computes the advantages with generalized advantage estimation (GAE). An episode that a time limit cuts short is bootstrapped from the value of its last state; only a real termination ends the value. The advantages are normalized per rollout.
 
-The policy is trained with `nn.Network.TrainBatchGradient` from gopher-learn: the gradient with respect to the logits of the softmax output is written in `pg/network.go`. For A2C it is `−A·(onehot(a) − π)`. For PPO the ratio r = π/π_old multiplies it, and it is zero where the clipped term is the smaller one. The entropy bonus adds `β·π·(log π + H)`. Every formula is checked against a numerical derivative in the tests.
+The policy is trained with `nn.Network.TrainBatchGradient` from gopher-learn. The losses and their gradients with respect to the network's output are in `pg/head.go`. For a softmax output and A2C the gradient is `−A·(onehot(a) − π)`; for PPO the ratio r = π/π_old multiplies it, and it is zero where the clipped term is the smaller one. The entropy bonus adds `β·π·(log π + H)`. For a Gaussian with z = (a − μ)/σ the gradients are `z/σ` for the mean and `z² − 1` for the log standard deviation, and the entropy adds `β` to the log standard deviation. Every formula is checked against a numerical derivative in the tests.
 
 The critic is trained with the squared error to the return, through `nn.Network.TrainBatchWith`.
 
@@ -65,7 +94,6 @@ PPO solves cart-pole with seeds 1, 2 and 3 in 100,000 steps (500 each). A2C is w
 
 ## Not yet
 
-- Continuous actions with a Gaussian policy with a learned standard deviation. The roadmap asks for it; it comes with the first continuous environment, which is needed to test it.
-- Several environments in parallel.
+- A2C does not learn continuous control here; PPO does. A2C with a Gaussian policy would need its own step size or normalization; not attempted.
 
 See [the roadmap](../ROADMAP.md#v030--policy-gradients-actor-critic-and-ppo) and [the changelog](../CHANGELOG.md).

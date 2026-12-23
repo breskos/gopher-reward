@@ -16,7 +16,7 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | --- | --- | --- |
 | v0.1.0 | Environments, rewards and transitions | done |
 | v0.2.0 | Contextual bandits and off-policy evaluation | done |
-| v0.3.0 | Policy gradients: actor-critic and PPO | open: Gaussian policy |
+| v0.3.0 | Policy gradients: actor-critic and PPO | done |
 | v0.4.0 | Value-based learning: DQN with a replay buffer | done; prioritized replay open (optional) |
 | v0.5.0 | Agents in production | done |
 | v0.6.0 | Temporal context: stacked states and recurrent policies | done; recurrent layers open (only if needed) |
@@ -57,7 +57,7 @@ Goal: actions that also change the future. A policy network (softmax for discret
 - **Done:** rollout buffer with generalized advantage estimation (GAE) in `rollout`.
 - **Done:** advantage actor-critic (A2C) and PPO in `pg` with the clipped objective, normalized advantages, an entropy bonus with a linear schedule, gradient clipping and an early stop when the KL divergence grows too large.
 - **Done:** cart-pole is solved (mean return of 500 over 100 episodes) by PPO with seed 1 in 100,000 steps, in a test. The same holds for seeds 2 and 3.
-- **Open:** a Gaussian policy with a learned standard deviation for continuous actions. The pendulum of v0.7 is the continuous environment to test it on.
+- **Done:** a Gaussian policy with a learned standard deviation for continuous actions (`pg.Train` on a `space.Box`, `pg.Mean` for evaluation). PPO solves the pendulum with the reward scaled by 0.1 (−151 on seed 1 after a million steps). See [docs/policy-gradients.md](docs/policy-gradients.md#continuous-actions).
 
 Prerequisite in gopher-learn: training an `nn.Network` with a gradient at its outputs that the caller computes, instead of a fixed loss against a target. It is in gopher-learn master since v0.15 (`nn.Network.TrainBatchGradient`, `nn.Gradient`); gopher-reward depends on master until gopher-learn v0.15.0 is tagged. The losses of PPO, actor-critic, DQN (v0.4) and SAC (v0.7) are written here and handed to gopher-learn as that gradient; batched training on all cores, the optimizers and the persistence of the networks stay in gopher-learn.
 

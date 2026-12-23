@@ -1,8 +1,10 @@
-// Package pg trains a discrete policy with policy gradients: advantage
-// actor-critic (A2C) and proximal policy optimization (PPO).
+// Package pg trains a policy with policy gradients: advantage actor-critic
+// (A2C) and proximal policy optimization (PPO).
 //
-// The policy is a softmax network over the actions, the critic a network that
-// estimates the value of an observation. Both are trained with gopher-learn:
+// For discrete actions the policy is a softmax network over the actions; for a
+// Box action space it is a Gaussian whose mean and log standard deviation are
+// the outputs of the network. The critic is a network that estimates the value
+// of an observation. Both are trained with gopher-learn:
 // the policy with its gradient at the logits (nn.Network.TrainBatchGradient),
 // the critic with the squared error to the returns. A run is a pure function of
 // its seed: the same configuration gives the same networks.
@@ -123,12 +125,26 @@ type Result struct {
 }
 
 // Train runs the configured algorithm on e and returns the trained networks.
-// progress, when not nil, is called after every update. The environment must
-// have a discrete action space; ctx is checked before every rollout.
+// progress, when not nil, is called after every update. The action space is
+// either discrete, with a softmax policy over the actions, or a Box, with a
+// Gaussian policy whose mean and log standard deviation are learned; the
+// sampled actions are clipped to the bounds of the Box before they are given to
+// the environment. ctx is checked before every rollout.
 func Train(ctx context.Context, e env.Env, cfg Config, progress func(Iteration)) (*Result, error) {
-	d, ok := e.ActionSpace().(space.Discrete)
-	if !ok {
-		return nil, errors.New("pg: the action space must be discrete")
+	var (
+		nActs int // number of discrete actions; 0 for a Box
+		dim   int // dimension of a Box action; 0 for a discrete one
+		lo    []float64
+		hi    []float64
+	)
+	switch sp := e.ActionSpace().(type) {
+	case space.Discrete:
+		nActs = sp.N()
+	case space.Box:
+		dim = sp.Dim()
+		lo, hi = sp.Low(), sp.High()
+	default:
+		return nil, errors.New("pg: the action space must be discrete or a Box")
 	}
 	cfg, err := cfg.withDefaults()
 	if err != nil {
@@ -143,7 +159,12 @@ func Train(ctx context.Context, e env.Env, cfg Config, progress func(Iteration))
 	if err != nil {
 		return nil, fmt.Errorf("pg: reset: %w", err)
 	}
-	actor, err := newActor(len(obs), d.N(), cfg.Hidden, netRng)
+	var actor *nn.Network
+	if dim == 0 {
+		actor, err = newActor(len(obs), nActs, cfg.Hidden, netRng)
+	} else {
+		actor, err = newGaussianActor(len(obs), dim, cfg.Hidden, netRng)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("pg: policy: %w", err)
 	}
@@ -174,16 +195,32 @@ func Train(ctx context.Context, e env.Env, cfg Config, progress func(Iteration))
 		buf.Reset()
 		var finished []float64
 		for buf.Len() < cfg.Rollout && res.Steps < cfg.TotalSteps {
-			probs, err := actor.Predict(obs)
+			y, err := actor.Predict(obs)
 			if err != nil {
 				return res, err
 			}
-			a := sample(envRng, probs)
 			value, err := critic.Predict(obs)
 			if err != nil {
 				return res, err
 			}
-			st, err := e.Step([]float64{float64(a)})
+			step := rollout.Step{Obs: obs}
+			var envAction []float64
+			if dim == 0 {
+				a := sample(envRng, y)
+				step.Action = a
+				step.LogProb = logp(y, a)
+				envAction = []float64{float64(a)}
+			} else {
+				v := make([]float64, dim)
+				envAction = make([]float64, dim)
+				for j := range dim {
+					v[j] = y[j] + math.Exp(clampLogStd(y[dim+j]))*envRng.NormFloat64()
+					envAction[j] = math.Min(math.Max(v[j], lo[j]), hi[j])
+				}
+				step.Vector = v
+				step.LogProb = gaussianLogp(y, v, dim)
+			}
+			st, err := e.Step(envAction)
 			if err != nil {
 				return res, fmt.Errorf("pg: step: %w", err)
 			}
@@ -198,15 +235,11 @@ func Train(ctx context.Context, e env.Env, cfg Config, progress func(Iteration))
 				}
 				nextValue = next[0]
 			}
-			if err := buf.Add(rollout.Step{
-				Obs:       obs,
-				Action:    a,
-				LogProb:   logp(probs, a),
-				Reward:    st.Reward,
-				Value:     value[0],
-				NextValue: nextValue,
-				Done:      st.Done(),
-			}); err != nil {
+			step.Reward = st.Reward
+			step.Value = value[0]
+			step.NextValue = nextValue
+			step.Done = st.Done()
+			if err := buf.Add(step); err != nil {
 				return res, err
 			}
 			if st.Done() {
@@ -228,7 +261,8 @@ func Train(ctx context.Context, e env.Env, cfg Config, progress func(Iteration))
 		}
 		rollout.Normalize(adv.Advantage)
 		beta := cfg.entropyAt(res.Steps)
-		entropyMean, kl, epochs, err := optimize(cfg, beta, &buf, adv, actor, critic, actorStep, criticStep, batchRng)
+		h := &polHead{steps: buf.Steps(), adv: adv.Advantage, method: cfg.Method, eps: cfg.ClipEpsilon, dim: dim}
+		entropyMean, kl, epochs, err := optimize(cfg, beta, h, adv.Return, actor, critic, actorStep, criticStep, batchRng)
 		if err != nil {
 			return res, err
 		}

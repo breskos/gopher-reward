@@ -25,7 +25,7 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | v0.9.0 | Developer experience | in progress: examples and use cases done, guides open |
 | v0.10.0 | DQN building blocks: dueling, n-step, noisy nets, distributional QR-DQN | done (cart-pole: noisy 500, n-step 499, dueling 425, quantiles 174 after 40,000 steps) |
 | v0.11.0 | Continuous control complete: TD3 (with DDPG as a preset), recurrent PPO for continuous actions | done (pendulum: TD3 −181, DDPG −178; recurrent PPO answers the cue exactly) |
-| v0.12.0 | Offline learning and imitation: behaviour cloning, CQL, IQL, BCQ, TD3+BC | planned |
+| v0.12.0 | Offline learning: behaviour cloning, CQL, IQL, BCQ, TD3+BC, continuous IQL | done |
 | v0.13.0 | Action masks for PPO, DQN and SAC | planned |
 | v0.14.0 | Export complete: recurrent layers in ONNX | planned |
 | v0.15.0 | Performance: benchmarks, allocation budget, measured comparison | planned |
@@ -144,15 +144,15 @@ Goal: every combination of discrete or continuous actions, with or without memor
 - **Done:** recurrent PPO for continuous actions: `recurrent.Train` on a `space.Box` uses a Gaussian policy with one learned log deviation per action dimension, on top of the GRU or LSTM. `envs.NewDelayedTarget` is the continuous memory task; the recurrent policy answers the cue exactly after 150,000 steps (delay 5), the blind answer would score −1.
 - **Gate met:** the Gaussian gradients are checked against finite differences; TD3 and DDPG swing the pendulum up with fixed seeds; the recurrent Gaussian policy solves the delayed target.
 
-## v0.12.0 — Offline learning and imitation
+## v0.12.0 — Offline learning
 
-Goal: learn from logs, the transitions the service already recorded, and check the result with the guardrail before it goes live.
+Goal: learn from logs, the transitions the service already recorded, and check the result with the estimator before it goes live.
 
-- **Planned:** behaviour cloning (`offline.BehaviourCloning`) as the first and cheapest baseline; it covers discrete and continuous actions.
-- **Planned:** CQL (conservative Q-learning) for discrete and continuous actions.
-- **Planned:** IQL (implicit Q-learning), which does not query actions outside the data.
-- **Planned:** BCQ for discrete actions, and TD3+BC for continuous actions (on top of v0.11).
-- **Gate:** on the synthetic use cases with known truth, an offline policy beats behaviour cloning on the data it was learned from, and its estimate by off-policy evaluation agrees with the truth on held-out logs.
+- **Done:** behaviour cloning (`offline.BehaviourCloning`) for discrete and continuous actions, the baseline.
+- **Done:** CQL (`offline.TrainDiscrete`, `offline.CQL`) and IQL (`offline.IQL`) for discrete actions; BCQ (`offline.BCQ`) for discrete actions.
+- **Done:** continuous IQL (`offline.TrainContinuousIQL`), TD3+BC (`td3.TrainOffline` with `BehaviourWeight`) and the conservative critic penalty for continuous actions (`ConservativeWeight`).
+- **Gate, met:** on a log of random cart-pole play, CQL, IQL and BCQ reach 160, 499 and 296 against 21 for behaviour cloning; on a pendulum log, TD3+BC, the conservative variant and continuous IQL keep the rod up (−182, −184, −191) without environment steps during learning; the doubly robust estimate agrees with the truth within 0.03 on a held-out contextual bandit log. See [docs/offline.md](docs/offline.md).
+- **Not in v0.12:** GAIL and other imitation from demonstrations without rewards (v0.18); recurrent offline learning.
 
 ## v0.13.0 — Action masks
 

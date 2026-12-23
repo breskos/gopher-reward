@@ -57,7 +57,12 @@ type Result struct {
 	Steps int
 	// Returns holds the return of every episode, in order.
 	Returns []float64
-	// net is the policy's cell, for Save.
+	// LogStd holds the log standard deviations of a Gaussian policy, one per action
+	// dimension; it is nil for discrete actions. Low and High are the action box
+	// of a Gaussian policy, and the means of Policy are clipped to it.
+	LogStd    []float64
+	Low, High []float64
+	// net is the policy's cell.
 	net cell
 }
 
@@ -150,19 +155,23 @@ func rollout(e env.Env, pol cell, rng *rand.Rand) ([]step, error) {
 	}
 }
 
-// Train trains a recurrent policy with PPO on a discrete-action environment.
+// Train trains a recurrent policy with PPO. The action space is discrete (a
+// softmax policy) or a Box (a Gaussian policy with a learned standard deviation).
 // Each update collects EpisodesPerUpdate episodes with the current policy, computes
 // advantages with GAE from a recurrent critic, and then makes Epochs passes of
 // clipped policy-gradient and value steps over minibatches of whole episodes,
 // back-propagated through time.
 func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
-	d, ok := e.ActionSpace().(space.Discrete)
-	if !ok {
-		return nil, errors.New("recurrent: the action space must be discrete")
-	}
 	cfg, err := cfg.withDefaults()
 	if err != nil {
 		return nil, err
+	}
+	if box, ok := e.ActionSpace().(space.Box); ok {
+		return trainBox(ctx, e, box, cfg)
+	}
+	d, ok := e.ActionSpace().(space.Discrete)
+	if !ok {
+		return nil, errors.New("recurrent: the action space must be discrete or a Box")
 	}
 	rng := rand.New(rand.NewPCG(cfg.Seed, 11))
 	obs0, err := e.Reset(rng)
@@ -341,10 +350,13 @@ func ppoGrad(p []float64, a int, adv, r, eps, beta float64) []float64 {
 	return dz
 }
 
-// Evaluate plays episodes with the greedy policy (the most probable action) and
-// returns the mean return.
+// Evaluate plays episodes with the greedy policy (the most probable action, or the
+// mean action clipped to the box) and returns the mean return.
 func Evaluate(e env.Env, pol Policy, episodes int, seed uint64) (float64, error) {
 	rng := rand.New(rand.NewPCG(seed, 13))
+	if box, ok := e.ActionSpace().(space.Box); ok {
+		return evaluateBox(e, pol, box, episodes, rng)
+	}
 	total := 0.0
 	for range episodes {
 		obs, err := e.Reset(rng)

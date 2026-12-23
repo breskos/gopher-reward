@@ -19,6 +19,7 @@ import (
 
 	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/env"
+	"github.com/breskos/gopher-reward/internal/mask"
 	"github.com/breskos/gopher-reward/rollout"
 	"github.com/breskos/gopher-reward/space"
 )
@@ -86,6 +87,13 @@ type Config struct {
 	EntropyCoefEnd float64
 	// MaxGradNorm clips the overall gradient norm of each update. Default 0.5.
 	MaxGradNorm float64
+	// ActionMask, for a discrete action space, returns for an observation which
+	// actions are allowed: true for each allowed action. The policy is the
+	// softmax restricted to the allowed actions, in the sampling, in the loss and
+	// in the entropy bonus, so a forbidden action is never taken and gets no
+	// gradient. Nil allows every action. Evaluate the trained actor with
+	// MaskedGreedy and the same mask.
+	ActionMask func(obs []float64) []bool
 	// Seed drives the environment resets, the action sampling, the weight
 	// initialization and the minibatch order.
 	Seed uint64
@@ -150,6 +158,9 @@ func Train(ctx context.Context, e env.Env, cfg Config, progress func(Iteration))
 	if err != nil {
 		return nil, err
 	}
+	if cfg.ActionMask != nil && dim != 0 {
+		return nil, errors.New("pg: ActionMask needs a discrete action space")
+	}
 
 	envRng := rand.New(rand.NewPCG(cfg.Seed, 101))
 	netRng := rand.New(rand.NewPCG(cfg.Seed, 202))
@@ -187,12 +198,14 @@ func Train(ctx context.Context, e env.Env, cfg Config, progress func(Iteration))
 
 	res := &Result{Actor: actor, Critic: critic}
 	var buf rollout.Buffer
+	var masks [][]bool // the mask of each step of the rollout; nil without ActionMask
 	episodeReturn := 0.0
 	for update := 1; res.Steps < cfg.TotalSteps; update++ {
 		if err := ctx.Err(); err != nil {
 			return res, err
 		}
 		buf.Reset()
+		masks = masks[:0]
 		var finished []float64
 		for buf.Len() < cfg.Rollout && res.Steps < cfg.TotalSteps {
 			y, err := actor.Predict(obs)
@@ -205,10 +218,19 @@ func Train(ctx context.Context, e env.Env, cfg Config, progress func(Iteration))
 			}
 			step := rollout.Step{Obs: obs}
 			var envAction []float64
+			var m []bool
 			if dim == 0 {
-				a := sample(envRng, y)
+				probs := y
+				if cfg.ActionMask != nil {
+					m = cfg.ActionMask(obs)
+					if err := mask.Check(m, nActs); err != nil {
+						return res, fmt.Errorf("pg: %w", err)
+					}
+					probs = mask.Renormalize(y, m)
+				}
+				a := sample(envRng, probs)
 				step.Action = a
-				step.LogProb = logp(y, a)
+				step.LogProb = logp(probs, a)
 				envAction = []float64{float64(a)}
 			} else {
 				v := make([]float64, dim)
@@ -242,6 +264,9 @@ func Train(ctx context.Context, e env.Env, cfg Config, progress func(Iteration))
 			if err := buf.Add(step); err != nil {
 				return res, err
 			}
+			if cfg.ActionMask != nil {
+				masks = append(masks, m)
+			}
 			if st.Done() {
 				res.Returns = append(res.Returns, episodeReturn)
 				finished = append(finished, episodeReturn)
@@ -261,7 +286,7 @@ func Train(ctx context.Context, e env.Env, cfg Config, progress func(Iteration))
 		}
 		rollout.Normalize(adv.Advantage)
 		beta := cfg.entropyAt(res.Steps)
-		h := &polHead{steps: buf.Steps(), adv: adv.Advantage, method: cfg.Method, eps: cfg.ClipEpsilon, dim: dim}
+		h := &polHead{steps: buf.Steps(), adv: adv.Advantage, method: cfg.Method, eps: cfg.ClipEpsilon, dim: dim, masks: masks}
 		entropyMean, kl, epochs, err := optimize(cfg, beta, h, adv.Return, actor, critic, actorStep, criticStep, batchRng)
 		if err != nil {
 			return res, err

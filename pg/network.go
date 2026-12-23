@@ -5,6 +5,7 @@ import (
 	"math/rand/v2"
 
 	"github.com/breskos/gopher-learn/nn"
+	"github.com/breskos/gopher-reward/internal/mask"
 	"github.com/breskos/gopher-reward/space"
 )
 
@@ -76,6 +77,22 @@ func Greedy(actor *nn.Network) func(obs []float64) []float64 {
 			return []float64{0}
 		}
 		return []float64{float64(nn.ArgMax(p))}
+	}
+}
+
+// MaskedGreedy is Greedy restricted to the allowed actions of mask. It is the
+// policy to evaluate after training with Config.ActionMask.
+func MaskedGreedy(actor *nn.Network, allowed func(obs []float64) []bool) func(obs []float64) []float64 {
+	return func(obs []float64) []float64 {
+		p, err := actor.Predict(obs)
+		if err != nil {
+			return []float64{0}
+		}
+		m := allowed(obs)
+		if mask.Check(m, len(p)) != nil {
+			return []float64{0}
+		}
+		return []float64{float64(mask.Greedy(p, m))}
 	}
 }
 

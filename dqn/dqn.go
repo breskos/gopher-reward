@@ -27,6 +27,7 @@ import (
 	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/env"
 	"github.com/breskos/gopher-reward/eval"
+	"github.com/breskos/gopher-reward/internal/mask"
 	"github.com/breskos/gopher-reward/space"
 	"github.com/breskos/gopher-reward/transition"
 )
@@ -121,6 +122,12 @@ type Config struct {
 	// It must be a fresh environment, not the one being trained, which the
 	// checks would otherwise reset.
 	CheckEnv func() env.Env
+	// ActionMask returns for an observation which actions are allowed: true for
+	// each allowed action. Forbidden actions are never played, neither by
+	// exploration nor by the greedy choice, and they are excluded from the
+	// maximum over the next state's actions. Nil allows every action. Evaluate
+	// the trained network with MaskedGreedy and the same mask.
+	ActionMask func(obs []float64) []bool
 	// Seed drives the environment, the exploration, the initialization and the
 	// sampling of the replay buffer.
 	Seed uint64
@@ -194,6 +201,13 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 	bestScore := math.Inf(-1)
 	episodeReturn := 0.0
 	var window []pending
+	allowed := func(obs []float64) ([]bool, error) {
+		if cfg.ActionMask == nil {
+			return nil, nil
+		}
+		m := cfg.ActionMask(obs)
+		return m, mask.Check(m, d.N())
+	}
 	finish := func(err error) (*Result, error) {
 		if cfg.KeepBest && best == nil {
 			// No check ran: the run is shorter than CheckEvery after warm-up.
@@ -215,18 +229,22 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 		if err := ctx.Err(); err != nil {
 			return finish(err)
 		}
+		m, err := allowed(obs)
+		if err != nil {
+			return finish(err)
+		}
 		var a int
 		if cfg.Noisy {
-			a, err = q.noisyAct(obs, exploreRng)
+			a, err = q.noisyAct(obs, m, exploreRng)
 			if err != nil {
 				return finish(err)
 			}
 		} else {
 			eps := cfg.epsilon(res.Steps)
 			if exploreRng.Float64() < eps {
-				a = exploreRng.IntN(d.N())
+				a = mask.Random(exploreRng, m, d.N())
 			} else {
-				a, err = q.greedy(obs)
+				a, err = q.greedy(obs, m)
 				if err != nil {
 					return finish(err)
 				}
@@ -264,6 +282,7 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 		}
 		errs, err := q.learn(batch, weights, target, learnParams{
 			gamma: gammaN, step: step, rng: batchRng, double: cfg.Double, huber: cfg.Huber,
+			mask: cfg.ActionMask,
 		})
 		if err != nil {
 			return finish(err)
@@ -347,7 +366,11 @@ func returnTransition(window []pending, gamma float64, next []float64, done bool
 // episodes. The check seed is fixed, so every check starts from the same states.
 func checkScore(ctx context.Context, q learner, cfg Config) (float64, error) {
 	policy := func(obs []float64) []float64 {
-		a, err := q.greedy(obs)
+		var m []bool
+		if cfg.ActionMask != nil {
+			m = cfg.ActionMask(obs)
+		}
+		a, err := q.greedy(obs, m)
 		if err != nil {
 			return []float64{0}
 		}

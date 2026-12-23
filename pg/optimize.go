@@ -18,12 +18,12 @@ func optimize(cfg Config, beta float64, h *polHead, returns []float64,
 	}
 
 	entropyMean := 0.0
-	for _, x := range xs {
+	for i, x := range xs {
 		y, err := actor.Predict(x)
 		if err != nil {
 			return 0, 0, 0, err
 		}
-		entropyMean += h.entropy(y)
+		entropyMean += h.entropy(i, y)
 	}
 	entropyMean /= float64(n)
 

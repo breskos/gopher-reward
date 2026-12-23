@@ -9,6 +9,7 @@ import (
 
 	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/env"
+	"github.com/breskos/gopher-reward/internal/infer"
 	"github.com/breskos/gopher-reward/internal/mask"
 	"github.com/breskos/gopher-reward/space"
 	"github.com/breskos/gopher-reward/transition"
@@ -86,6 +87,7 @@ func TrainDiscrete(ctx context.Context, e env.Env, cfg DiscreteConfig) (*Discret
 	envRng := rand.New(rand.NewPCG(cfg.Seed, 11))
 	exploreRng := rand.New(rand.NewPCG(cfg.Seed, 33))
 	batchRng := rand.New(rand.NewPCG(cfg.Seed, 44))
+	var batchBuf []transition.Transition // reused by every update
 
 	obs, err := e.Reset(envRng)
 	if err != nil {
@@ -114,7 +116,7 @@ func TrainDiscrete(ctx context.Context, e env.Env, cfg DiscreteConfig) (*Discret
 		if res.Steps < cfg.Warmup {
 			a = mask.Random(exploreRng, m, n)
 		} else {
-			p, err := dl.actor.Predict(obs)
+			p, err := dl.pred.Predict(dl.actor, obs)
 			if err != nil {
 				return res, fmt.Errorf("sac: act: %w", err)
 			}
@@ -147,10 +149,11 @@ func TrainDiscrete(ctx context.Context, e env.Env, cfg DiscreteConfig) (*Discret
 		if res.Steps < cfg.Warmup || buffer.Len() < cfg.BatchSize {
 			continue
 		}
-		batch, err := buffer.Sample(batchRng, cfg.BatchSize)
+		batch, err := buffer.SampleInto(batchRng, batchBuf, cfg.BatchSize)
 		if err != nil {
 			return res, fmt.Errorf("sac: sample: %w", err)
 		}
+		batchBuf = batch
 		if err := dl.update(batch); err != nil {
 			return res, err
 		}
@@ -185,6 +188,7 @@ func GreedyDiscrete(actor *nn.Network, allowed func(obs []float64) []bool) func(
 type discreteLearner struct {
 	cfg     DiscreteConfig
 	n       int
+	pred    *infer.Cache // single-observation predictions, without allocating
 	actor   *nn.Network
 	critics [2]*nn.Network
 	targets [2]*nn.Network
@@ -202,7 +206,7 @@ func newDiscreteLearner(cfg DiscreteConfig, inputs, n int, rng *rand.Rand) (*dis
 	if err != nil {
 		return nil, fmt.Errorf("sac: actor: %w", err)
 	}
-	dl := &discreteLearner{cfg: cfg, n: n, actor: actor}
+	dl := &discreteLearner{cfg: cfg, n: n, pred: infer.NewCache(), actor: actor}
 	for i := range dl.critics {
 		dl.critics[i], err = nn.New(nn.Config{
 			Inputs: inputs, Hidden: cfg.Hidden, Outputs: n,
@@ -266,16 +270,16 @@ func (dl *discreteLearner) update(batch []transition.Transition) error {
 		if err != nil {
 			return err
 		}
-		p, err := dl.actor.Predict(t.NextState)
+		p, err := dl.pred.Predict(dl.actor, t.NextState)
 		if err != nil {
 			return err
 		}
 		q := restrict(p, m)
-		q1, err := dl.targets[0].Predict(t.NextState)
+		q1, err := dl.pred.Predict(dl.targets[0], t.NextState)
 		if err != nil {
 			return err
 		}
-		q2, err := dl.targets[1].Predict(t.NextState)
+		q2, err := dl.pred.Predict(dl.targets[1], t.NextState)
 		if err != nil {
 			return err
 		}
@@ -311,11 +315,11 @@ func (dl *discreteLearner) update(batch []transition.Transition) error {
 			return err
 		}
 		masks[i] = m
-		q1, err := dl.critics[0].Predict(s)
+		q1, err := dl.pred.Predict(dl.critics[0], s)
 		if err != nil {
 			return err
 		}
-		q2, err := dl.critics[1].Predict(s)
+		q2, err := dl.pred.Predict(dl.critics[1], s)
 		if err != nil {
 			return err
 		}

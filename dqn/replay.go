@@ -18,6 +18,8 @@ import (
 // that sampling with importance weights (Schaul et al., 2016).
 type replay struct {
 	log *transition.Log
+	// batch is the batch of the last sample from log, reused by the next one.
+	batch []transition.Transition
 
 	ring    []transition.Transition
 	tree    *sumtree.Tree
@@ -81,10 +83,11 @@ func (r *replay) append(t transition.Transition) error {
 // weights are all one.
 func (r *replay) sample(rng *rand.Rand, n int, beta float64) ([]transition.Transition, []int, []float64, error) {
 	if r.log != nil {
-		batch, err := r.log.Sample(rng, n)
+		batch, err := r.log.SampleInto(rng, r.batch, n)
 		if err != nil {
 			return nil, nil, nil, err
 		}
+		r.batch = batch
 		w := make([]float64, len(batch))
 		for i := range w {
 			w[i] = 1

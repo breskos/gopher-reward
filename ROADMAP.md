@@ -28,7 +28,7 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | v0.12.0 | Offline learning: behaviour cloning, CQL, IQL, BCQ, TD3+BC, continuous IQL | done |
 | v0.13.0 | Action masks for PPO, DQN and discrete SAC | done |
 | v0.14.0 | Export complete: recurrent layers in ONNX | done (GRU and LSTM round trip, checked by ONNX Runtime 1.19) |
-| v0.15.0 | Performance: benchmarks, allocation budget, measured comparison | planned |
+| v0.15.0 | Performance: benchmarks, allocation budget, profiles | done (allocations per step down 62–74 % for SAC, TD3, DQN; the comparison with other frameworks is kept outside the repository) |
 | v0.16.0 | Sample-efficient SAC variants: TQC and CrossQ | planned |
 | v0.17.0 | Trust region and gradient-free: TRPO and ARS | planned |
 | v0.18.0 | Imitation with demonstrations: GAIL | planned |
@@ -171,11 +171,12 @@ Goal: an agent in a service must not choose an action that is not allowed (a pri
 
 Goal: measured efficiency, not claims. The numbers go into the documentation and every later version is compared with them.
 
-- **Planned:** benchmarks for steps per second, allocations per step and memory per replay buffer for every algorithm (`bench_test.go` per package).
-- **Planned:** an allocation budget that fails the test when a step allocates more than its budget.
-- **Planned:** profiles (pprof) of the hot paths, with the findings in `docs/performance.md`.
-- **Planned:** a comparison on the same machine and seeds with a reference implementation; the comparison is documented, not part of CI.
-- **Gate:** no regression against the benchmark baseline in later versions beyond an agreed tolerance.
+- **Done:** benchmarks for steps per second and allocations of every algorithm, the replay log and the environments (`bench_test.go` per package).
+- **Done:** allocation budgets (`budget_test.go`) for DQN, TD3, SAC, PPO and recurrent PPO, and for an environment step. The counts are taken on one processor, so they do not depend on the machine.
+- **Done:** profiles (pprof) of the hot paths, with the findings in [docs/performance.md](docs/performance.md). The largest cost in the training loops is the goroutine hand-off in `gopher-learn/nn`, which the parallel batch arithmetic pays for.
+- **Done, changed:** the replay sampling (`transition.Log.SampleInto`), the per-sample predictions (`internal/infer`), the SAC and TD3 update buffers and the recurrent cells no longer allocate per sample or per step. Every change left the seeded training results bit for bit unchanged.
+- **Changed:** the comparison with another framework is not in the repository, by the maintainer's decision. The repository reports its own numbers in `docs/performance.md`.
+- **Gate:** no regression against the benchmark numbers of the documentation beyond an agreed tolerance; the allocation budgets are enforced by the tests.
 
 ## v0.16.0 — Sample-efficient SAC variants
 

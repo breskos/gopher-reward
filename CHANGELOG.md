@@ -1,6 +1,19 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [Unreleased] Performance
+
+### Added
+- Benchmarks (`bench_test.go`) for the environment steps, the replay log, the sum tree and the training of every algorithm.
+- Allocation budgets (`budget_test.go`) for DQN, TD3, SAC, PPO and recurrent PPO, and for an environment step. The counts are taken on one processor (`internal/budget`).
+- **`transition.Log.SampleInto`:** samples into a batch that the caller reuses; it allocates nothing once the batch is large enough.
+- `docs/performance.md`: the measurements, the profile findings, and what is not done yet.
+
+### Changed
+- Training allocates far less: per environment step, DQN 273 → 70, SAC 2,070 → 530, TD3 1,043 → 400, PPO 47 → 33, recurrent PPO 88 → 33 (all processors). The seeded results are bit for bit unchanged.
+- SAC, discrete SAC, TD3, DQN and PPO evaluate the networks of a batch through `internal/infer`, which keeps one predictor per network, and SAC and TD3 reuse their update buffers.
+- The GRU and LSTM keep the gates of an episode in one buffer and reuse their backward-pass vectors.
+
 ## [Unreleased] ONNX export of recurrent layers
 
 ### Added

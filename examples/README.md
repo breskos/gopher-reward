@@ -1,6 +1,6 @@
 # Examples for gopher-reward
 
-The examples need no data files: the environments are part of the module.
+The examples need no data files: the environments are part of the module. The example sets of gopher-reward-data hold the output of each example with its flags; `go run ./internal/cmd/examplesets -check -out ../gopher-reward-data/examples` runs them all again and compares.
 
 ## Cart-pole (environments and evaluation)
 
@@ -38,6 +38,18 @@ Output (seed 1):
 ```text
 updates 14001, learned temperature 0.025
 deterministic policy, 20 episodes: mean return -177.4 (random play is about -1200)
+```
+
+## Recurrent policies (memory)
+
+A cue is shown once and must be answered 30 steps later. A GRU and an LSTM, each trained with recurrent PPO without stacked observations, reach an accuracy of 1.000; a random answer scores 0.5. See [recurrent](recurrent) and [docs/temporal.md](../docs/temporal.md).
+
+Output (seed 1, 400,000 steps per cell, about 50 seconds):
+
+```text
+delayed cue, delay 30: a random answer scores 0.5, the best answer 1.0
+gru  after 400272 steps: greedy accuracy 1.000 over 500 episodes
+lstm after 400272 steps: greedy accuracy 1.000 over 500 episodes
 ```
 
 ## Agents in production (drift and guarded retraining)

@@ -67,9 +67,19 @@ What the outputs mean depends on the algorithm:
 
 The export is checked for determinism (the same network gives the same bytes). It is not checked by an ONNX runtime in this repository.
 
+### Reading ONNX back
+
+`export.ReadNetwork` and `export.LoadNetwork` read a network written by `export.Network` back into a gopher-learn `nn.Network`, with a small protobuf decoder in the package (no dependency). They accept the dense networks the writer produces: Gemm layers, with optional layer normalization and an activation, the output named `output`, and the labels of a classifier. Any other operator is an error. The weights are float32 in the format, so a read network predicts the same outputs to about 1e-6.
+
+```go
+n, err := export.LoadNetwork("net.onnx")
+y, err := n.Predict(x)
+```
+
+The reader is limited to `export.MaxModelBytes` (256 MiB), and every truncation or corruption of a file gives an error, never a panic (tests check both).
+
 ## Not yet
 
 - Training of bandits and agents from the command (the examples under `examples/` show them with the Go API).
-- A reader for the exported ONNX files. The export is written by gopher-learn; reading it back needs a protobuf decoder and the rebuilding of the network from the graph, which is not written yet.
 
 See [the roadmap](../ROADMAP.md#v080--interop-and-tooling).

@@ -33,6 +33,9 @@ const (
 
 // writeCSV writes header and rows to path, and reports the first error of the file.
 func writeCSV(path string, header []string, rows [][]string) (err error) {
+	if err := mkdir(filepath.Dir(path)); err != nil {
+		return err
+	}
 	f, err := os.Create(path)
 	if err != nil {
 		return err

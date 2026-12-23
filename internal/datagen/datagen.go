@@ -58,6 +58,7 @@ func Write(out string) error {
 		func() error { return writeDrift(filepath.Join(out, "bandit", "drift")) },
 		func() error { return writeCartPole(filepath.Join(out, "cartpole")) },
 		func() error { return writeShop(filepath.Join(out, "reward")) },
+		func() error { return writeBuilt(out) },
 		func() error { return writeBanditExample(filepath.Join(out, "examples", "bandit-ope")) },
 		func() error { return writePricing(filepath.Join(out, "pricing")) },
 		func() error { return writeChurn(filepath.Join(out, "churn")) },
@@ -392,6 +393,9 @@ func sampleIndex(rng *rand.Rand, p []float64) int {
 func ftoa(v float64) string { return strconv.FormatFloat(v, 'g', -1, 64) }
 
 func writeJSON(path string, v any) error {
+	if err := mkdir(filepath.Dir(path)); err != nil {
+		return err
+	}
 	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err

@@ -17,7 +17,7 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | v0.1.0 | Environments, rewards and transitions | done |
 | v0.2.0 | Contextual bandits and off-policy evaluation | done |
 | v0.3.0 | Policy gradients: actor-critic and PPO | done |
-| v0.4.0 | Value-based learning: DQN with a replay buffer | done; prioritized replay open (optional) |
+| v0.4.0 | Value-based learning: DQN with a replay buffer | done |
 | v0.5.0 | Agents in production | done |
 | v0.6.0 | Temporal context: stacked states and recurrent policies | done; recurrent layers open (only if needed) |
 | v0.7.0 | Continuous control: SAC | done |
@@ -68,7 +68,7 @@ Goal: reuse of old experience for discrete actions. PPO is on-policy and throws 
 - **Done:** DQN and Double DQN with a target network (hard copy or soft update) and a replay buffer.
 - **Done:** the replay buffer builds on the log of transitions of v0.1 and is safe for concurrent use: the service appends while training samples batches.
 - **Done:** robustness. The default is the squared error, and `KeepBest` keeps the checkpoint with the best return on separate check episodes. On fresh seeds 61 to 84 cart-pole is solved in 24 of 24 runs, against 16 of 24 without it. See [docs/dqn.md](docs/dqn.md).
-- **Open (optional):** prioritized replay.
+- **Done (optional):** prioritized replay, `Config.Prioritized`, with a sum tree and importance weights. Off by default; on cart-pole it solves 8 of 8 seeds against 7 of 8 uniform, which is not significant. See [docs/dqn.md](docs/dqn.md#prioritized-replay).
 
 ## v0.5.0 — Agents in production
 

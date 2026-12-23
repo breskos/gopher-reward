@@ -19,6 +19,7 @@ import (
 
 	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/env"
+	"github.com/breskos/gopher-reward/internal/infer"
 	"github.com/breskos/gopher-reward/space"
 	"github.com/breskos/gopher-reward/transition"
 )
@@ -118,6 +119,7 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 	}
 	envRng := rand.New(rand.NewPCG(cfg.Seed, 11))
 	batchRng := rand.New(rand.NewPCG(cfg.Seed, 44))
+	var batchBuf []transition.Transition // reused by every update
 	obs, err := e.Reset(envRng)
 	if err != nil {
 		return nil, fmt.Errorf("td3: reset: %w", err)
@@ -180,10 +182,11 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 		if res.Steps < cfg.Warmup || buffer.Len() < cfg.BatchSize {
 			continue
 		}
-		batch, err := buffer.Sample(batchRng, cfg.BatchSize)
+		batch, err := buffer.SampleInto(batchRng, batchBuf, cfg.BatchSize)
 		if err != nil {
 			return res, fmt.Errorf("td3: sample: %w", err)
 		}
+		batchBuf = batch
 		if err := u.update(batch); err != nil {
 			return res, err
 		}
@@ -276,6 +279,7 @@ func newUpdater(cfg Config, box space.Box, d int) (*updater, error) {
 		criticSteps[i] = stepOf(cfg, netRng)
 	}
 	return &updater{
+		pred:  infer.NewCache(),
 		actor: actor, critics: critics, targetActor: actor.Clone(), targetCritics: targetCritics,
 		criticSteps: criticSteps, actorStep: stepOf(cfg, netRng),
 		center: center, scale: scale, low: low, high: high,
@@ -285,6 +289,7 @@ func newUpdater(cfg Config, box space.Box, d int) (*updater, error) {
 
 // updater holds the networks and the settings of the updates.
 type updater struct {
+	pred               *infer.Cache // single-observation predictions, without allocating
 	actor, targetActor *nn.Network
 	critics            []*nn.Network
 	targetCritics      []*nn.Network
@@ -299,7 +304,7 @@ type updater struct {
 
 // explore returns the action for obs with exploration noise, clipped to the box.
 func (u *updater) explore(obs []float64) ([]float64, error) {
-	y, err := u.actor.Predict(obs)
+	y, err := u.pred.Predict(u.actor, obs)
 	if err != nil {
 		return nil, fmt.Errorf("td3: act: %w", err)
 	}
@@ -320,6 +325,7 @@ func (u *updater) update(batch []transition.Transition) error {
 	// Targets: the reward plus the discounted smaller of the target critics at the
 	// smoothed target action of the next state.
 	ys := make([]float64, n)
+	x := make([]float64, len(batch[0].NextState)+dim) // scratch: next state and action
 	for i, t := range batch {
 		ys[i] = t.Reward
 		if t.Done {
@@ -329,10 +335,11 @@ func (u *updater) update(batch []transition.Transition) error {
 		if err != nil {
 			return err
 		}
-		x := concat(t.NextState, a)
+		copy(x, t.NextState)
+		copy(x[len(t.NextState):], a)
 		best := math.Inf(1)
 		for _, c := range u.targetCritics {
-			q, err := c.Predict(x)
+			q, err := u.pred.Predict(c, x)
 			if err != nil {
 				return err
 			}
@@ -342,8 +349,12 @@ func (u *updater) update(batch []transition.Transition) error {
 	}
 
 	xs := make([][]float64, n)
+	width := len(batch[0].State) + len(batch[0].Action)
+	xsFlat := make([]float64, n*width)
 	for i, t := range batch {
-		xs[i] = concat(t.State, t.Action)
+		xs[i] = xsFlat[i*width : (i+1)*width]
+		copy(xs[i], t.State)
+		copy(xs[i][len(t.State):], t.Action)
 	}
 	if u.cfg.ConservativeWeight > 0 {
 		if err := u.conservativeCriticStep(batch, xs, ys); err != nil {
@@ -373,7 +384,7 @@ func (u *updater) update(batch []transition.Transition) error {
 	acts := make([][]float64, n)
 	for i, t := range batch {
 		states[i] = t.State
-		y, err := u.actor.Predict(t.State)
+		y, err := u.pred.Predict(u.actor, t.State)
 		if err != nil {
 			return err
 		}
@@ -387,7 +398,7 @@ func (u *updater) update(batch []transition.Transition) error {
 	if u.cfg.BehaviourWeight > 0 {
 		var mag float64
 		for i := range batch {
-			q, err := u.critics[0].Predict(concat(states[i], acts[i]))
+			q, err := u.pred.Predict(u.critics[0], concat(states[i], acts[i]))
 			if err != nil {
 				return err
 			}
@@ -445,7 +456,7 @@ func (u *updater) conservativeCriticStep(batch []transition.Transition, xs [][]f
 			}
 			rows = append(rows, concat(t.State, a))
 		}
-		y, err := u.actor.Predict(t.State)
+		y, err := u.pred.Predict(u.actor, t.State)
 		if err != nil {
 			return err
 		}
@@ -458,7 +469,7 @@ func (u *updater) conservativeCriticStep(batch []transition.Transition, xs [][]f
 	for ci, c := range u.critics {
 		q := make([]float64, len(rows))
 		for r := range rows {
-			out, err := c.Predict(rows[r])
+			out, err := u.pred.Predict(c, rows[r])
 			if err != nil {
 				return err
 			}
@@ -499,7 +510,7 @@ func (u *updater) conservativeCriticStep(batch []transition.Transition, xs [][]f
 // smoothedTargetAction returns the target policy's action in the next state with
 // clipped Gaussian noise, clipped to the box.
 func (u *updater) smoothedTargetAction(next []float64) ([]float64, error) {
-	y, err := u.targetActor.Predict(next)
+	y, err := u.pred.Predict(u.targetActor, next)
 	if err != nil {
 		return nil, err
 	}

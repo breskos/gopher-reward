@@ -19,6 +19,7 @@ import (
 
 	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/env"
+	"github.com/breskos/gopher-reward/internal/infer"
 	"github.com/breskos/gopher-reward/internal/mask"
 	"github.com/breskos/gopher-reward/rollout"
 	"github.com/breskos/gopher-reward/space"
@@ -198,7 +199,8 @@ func Train(ctx context.Context, e env.Env, cfg Config, progress func(Iteration))
 
 	res := &Result{Actor: actor, Critic: critic}
 	var buf rollout.Buffer
-	var masks [][]bool // the mask of each step of the rollout; nil without ActionMask
+	var masks [][]bool       // the mask of each step of the rollout; nil without ActionMask
+	pred := infer.NewCache() // the rollout's predictions, without allocating
 	episodeReturn := 0.0
 	for update := 1; res.Steps < cfg.TotalSteps; update++ {
 		if err := ctx.Err(); err != nil {
@@ -208,14 +210,15 @@ func Train(ctx context.Context, e env.Env, cfg Config, progress func(Iteration))
 		masks = masks[:0]
 		var finished []float64
 		for buf.Len() < cfg.Rollout && res.Steps < cfg.TotalSteps {
-			y, err := actor.Predict(obs)
+			y, err := pred.Predict(actor, obs)
 			if err != nil {
 				return res, err
 			}
-			value, err := critic.Predict(obs)
+			valueOut, err := pred.Predict(critic, obs)
 			if err != nil {
 				return res, err
 			}
+			value := valueOut[0] // read now: the next critic call reuses the buffer
 			step := rollout.Step{Obs: obs}
 			var envAction []float64
 			var m []bool
@@ -251,14 +254,14 @@ func Train(ctx context.Context, e env.Env, cfg Config, progress func(Iteration))
 
 			nextValue := 0.0
 			if !st.Terminated {
-				next, err := critic.Predict(st.Observation)
+				next, err := pred.Predict(critic, st.Observation)
 				if err != nil {
 					return res, err
 				}
 				nextValue = next[0]
 			}
 			step.Reward = st.Reward
-			step.Value = value[0]
+			step.Value = value
 			step.NextValue = nextValue
 			step.Done = st.Done()
 			if err := buf.Add(step); err != nil {

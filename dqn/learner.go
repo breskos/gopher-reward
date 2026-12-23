@@ -6,6 +6,7 @@ import (
 	"math/rand/v2"
 
 	"github.com/breskos/gopher-learn/nn"
+	"github.com/breskos/gopher-reward/internal/infer"
 	"github.com/breskos/gopher-reward/internal/mask"
 	"github.com/breskos/gopher-reward/transition"
 )
@@ -59,16 +60,17 @@ func newLearner(cfg Config, inputs, actions int, rng *rand.Rand) (learner, error
 	if err != nil {
 		return nil, fmt.Errorf("dqn: network: %w", err)
 	}
-	return &plainLearner{q: q}, nil
+	return &plainLearner{q: q, pred: infer.NewCache()}, nil
 }
 
 // plainLearner is the standard DQN: one network with one output per action.
 type plainLearner struct {
-	q *nn.Network
+	q    *nn.Network
+	pred *infer.Cache // single-observation predictions, without allocating
 }
 
 func (p *plainLearner) greedy(obs []float64, m []bool) (int, error) {
-	qs, err := p.q.Predict(obs)
+	qs, err := p.pred.Predict(p.q, obs)
 	if err != nil {
 		return 0, err
 	}
@@ -81,7 +83,7 @@ func (p *plainLearner) noisyAct(obs []float64, m []bool, _ *rand.Rand) (int, err
 }
 
 func (p *plainLearner) clone() learner {
-	return &plainLearner{q: p.q.Clone()}
+	return &plainLearner{q: p.q.Clone(), pred: infer.NewCache()}
 }
 
 func (p *plainLearner) blend(src learner, tau float64) error {
@@ -118,7 +120,7 @@ func (p *plainLearner) learn(batch []transition.Transition, weights []float64, t
 			nextMask = lp.mask(tr.NextState)
 		}
 		if lp.double && !tr.Done {
-			qNextOnline, err = p.q.Predict(tr.NextState)
+			qNextOnline, err = p.pred.Predict(p.q, tr.NextState)
 			if err != nil {
 				return nil, err
 			}
@@ -126,7 +128,7 @@ func (p *plainLearner) learn(batch []transition.Transition, weights []float64, t
 		}
 		var qNextTarget []float64
 		if !tr.Done {
-			qNextTarget, err = t.q.Predict(tr.NextState)
+			qNextTarget, err = p.pred.Predict(t.q, tr.NextState)
 			if err != nil {
 				return nil, err
 			}

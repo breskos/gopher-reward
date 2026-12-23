@@ -122,6 +122,39 @@ func (l *Log) Sample(rng *rand.Rand, n int) ([]Transition, error) {
 	return out, nil
 }
 
+// SampleInto draws n transitions like Sample, into dst. The slices of dst that
+// have room are reused, so a loop that samples the same batch size every step
+// allocates nothing after the first call. It returns the batch: dst, grown when
+// its capacity is too small. The batch shares no memory with the log.
+func (l *Log) SampleInto(rng *rand.Rand, dst []Transition, n int) ([]Transition, error) {
+	if n < 1 {
+		return nil, fmt.Errorf("transition: Sample needs n >= 1, got %d", n)
+	}
+	if rng == nil {
+		return nil, errors.New("transition: Sample needs a random source")
+	}
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	if len(l.buf) == 0 {
+		return nil, errors.New("transition: Sample on an empty log")
+	}
+	out := dst
+	if cap(out) < n {
+		out = make([]Transition, n)
+	} else {
+		out = out[:n]
+	}
+	for i := range out {
+		src := &l.buf[rng.IntN(len(l.buf))]
+		t := *src
+		t.State = append(out[i].State[:0], src.State...)
+		t.Action = append(out[i].Action[:0], src.Action...)
+		t.NextState = append(out[i].NextState[:0], src.NextState...)
+		out[i] = t
+	}
+	return out, nil
+}
+
 // validate checks the values of t without touching the log.
 func (l *Log) validate(t Transition) error {
 	if len(t.State) == 0 || len(t.NextState) != len(t.State) {

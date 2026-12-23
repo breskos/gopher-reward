@@ -15,6 +15,7 @@ import (
 
 	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/env"
+	"github.com/breskos/gopher-reward/internal/infer"
 	"github.com/breskos/gopher-reward/space"
 	"github.com/breskos/gopher-reward/transition"
 )
@@ -96,6 +97,7 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 	netRng := rand.New(rand.NewPCG(cfg.Seed, 22))
 	exploreRng := rand.New(rand.NewPCG(cfg.Seed, 33))
 	batchRng := rand.New(rand.NewPCG(cfg.Seed, 44))
+	var batchBuf []transition.Transition // reused by every update
 
 	obs, err := e.Reset(envRng)
 	if err != nil {
@@ -140,6 +142,7 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 	var alphaOpt scalarAdam
 	learnAlpha := cfg.Alpha == 0
 
+	pred := infer.NewCache()
 	res := &Result{Actor: actor, Center: center, Scale: scale}
 	episode := 0.0
 	for res.Steps < cfg.TotalSteps {
@@ -154,7 +157,7 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 				action[j] = low[j] + exploreRng.Float64()*(high[j]-low[j])
 			}
 		} else {
-			action, _, err = sampleAction(actor, obs, exploreRng, center, scale)
+			action, _, err = sampleAction(pred, actor, obs, exploreRng, center, scale)
 			if err != nil {
 				return res, err
 			}
@@ -189,12 +192,13 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 			continue
 		}
 		alpha := math.Exp(logAlpha)
-		batch, err := buffer.Sample(batchRng, cfg.BatchSize)
+		batch, err := buffer.SampleInto(batchRng, batchBuf, cfg.BatchSize)
 		if err != nil {
 			return res, fmt.Errorf("sac: sample: %w", err)
 		}
+		batchBuf = batch
 		g, err := update(batch, update3{
-			actor: actor, c1: c1, c2: c2, t1: t1, t2: t2,
+			pred: pred, actor: actor, c1: c1, c2: c2, t1: t1, t2: t2,
 			step1: step1, step2: step2, actorStep: actorStep,
 			center: center, scale: scale, alpha: alpha, cfg: cfg, rng: exploreRng,
 		})
@@ -237,8 +241,8 @@ func Deterministic(r *Result) func(obs []float64) []float64 {
 
 // sampleAction draws an action from the policy in the observation and returns
 // it with its log density.
-func sampleAction(actor *nn.Network, obs []float64, rng *rand.Rand, center, scale []float64) ([]float64, float64, error) {
-	y, err := actor.Predict(obs)
+func sampleAction(pred *infer.Cache, actor *nn.Network, obs []float64, rng *rand.Rand, center, scale []float64) ([]float64, float64, error) {
+	y, err := pred.Predict(actor, obs)
 	if err != nil {
 		return nil, 0, fmt.Errorf("sac: act: %w", err)
 	}
@@ -249,14 +253,20 @@ func sampleAction(actor *nn.Network, obs []float64, rng *rand.Rand, center, scal
 
 func normal(rng *rand.Rand, n int) []float64 {
 	eps := make([]float64, n)
-	for j := range eps {
-		eps[j] = rng.NormFloat64()
-	}
+	normalInto(rng, eps)
 	return eps
+}
+
+// normalInto fills dst with standard normal draws, in the order normal uses.
+func normalInto(rng *rand.Rand, dst []float64) {
+	for j := range dst {
+		dst[j] = rng.NormFloat64()
+	}
 }
 
 // update3 bundles the networks and settings of one update.
 type update3 struct {
+	pred           *infer.Cache
 	actor          *nn.Network
 	c1, c2, t1, t2 *nn.Network
 	step1, step2   nn.Step
@@ -271,32 +281,41 @@ type updateStats struct {
 	dLogAlpha float64
 }
 
-// update makes one gradient step on the critics and the actor for a batch.
+// update makes one gradient step on the critics and the actor for a batch. Its
+// buffers are allocated once per update, not per sample; the random draws and the
+// arithmetic are those of sampleAction, so the results do not change.
 func update(batch []transition.Transition, u update3) (updateStats, error) {
 	n := len(batch)
 	dim := len(u.scale)
 	var stats updateStats
+	a := make([]float64, dim) // scratch: a sampled action
+	scratchU := make([]float64, dim)
 
 	// Targets: the reward plus the discounted soft value of the next state,
 	// with the next action drawn from the current policy.
 	ys := make([]float64, n)
 	states := make([][]float64, n)
+	x := make([]float64, len(batch[0].NextState)+dim) // scratch: next state and action
+	teps := make([]float64, dim)                      // scratch: noise of the target
 	for i, t := range batch {
 		states[i] = t.State
 		ys[i] = t.Reward
 		if t.Done {
 			continue
 		}
-		a, logp, err := sampleAction(u.actor, t.NextState, u.rng, u.center, u.scale)
+		y, err := u.pred.Predict(u.actor, t.NextState)
+		if err != nil {
+			return stats, fmt.Errorf("sac: act: %w", err)
+		}
+		normalInto(u.rng, teps)
+		logp := squashInto(a, scratchU, y, teps, u.center, u.scale)
+		copy(x, t.NextState)
+		copy(x[len(t.NextState):], a)
+		q1, err := u.pred.Predict(u.t1, x)
 		if err != nil {
 			return stats, err
 		}
-		x := concat(t.NextState, a)
-		q1, err := u.t1.Predict(x)
-		if err != nil {
-			return stats, err
-		}
-		q2, err := u.t2.Predict(x)
+		q2, err := u.pred.Predict(u.t2, x)
 		if err != nil {
 			return stats, err
 		}
@@ -305,8 +324,12 @@ func update(batch []transition.Transition, u update3) (updateStats, error) {
 
 	// Critics: squared error on the target, for each critic.
 	xs := make([][]float64, n)
+	width := len(batch[0].State) + len(batch[0].Action)
+	xsFlat := make([]float64, n*width)
 	for i, t := range batch {
-		xs[i] = concat(t.State, t.Action)
+		xs[i] = xsFlat[i*width : (i+1)*width]
+		copy(xs[i], t.State)
+		copy(xs[i][len(t.State):], t.Action)
 	}
 	grad := func(i int, y, dz []float64) float64 {
 		e := y[0] - ys[i]
@@ -323,16 +346,27 @@ func update(batch []transition.Transition, u update3) (updateStats, error) {
 	// Actor: the policy follows the reparameterized gradient through the critic
 	// that is lower at the sampled action.
 	eps := make([][]float64, n)
+	epsFlat := make([]float64, n*dim)
 	ys2 := make([][]float64, n) // actor outputs for the states
-	ax := make([][]float64, n)  // critic inputs (state, sampled action)
+	od := u.actor.OutputSize()
+	ys2flat := make([]float64, n*od)
+	ax := make([][]float64, n) // critic inputs (state, sampled action)
+	sw := len(states[0]) + dim
+	axFlat := make([]float64, n*sw)
 	for i := range batch {
-		e := normal(u.rng, dim)
-		y, err := u.actor.Predict(states[i])
+		e := epsFlat[i*dim : (i+1)*dim]
+		normalInto(u.rng, e)
+		y, err := u.pred.Predict(u.actor, states[i])
 		if err != nil {
 			return stats, err
 		}
-		a, _, _ := squash(y, e, u.center, u.scale)
-		eps[i], ys2[i], ax[i] = e, y, concat(states[i], a)
+		squashInto(a, scratchU, y, e, u.center, u.scale)
+		ys2[i] = ys2flat[i*od : (i+1)*od]
+		copy(ys2[i], y)
+		eps[i] = e
+		ax[i] = axFlat[i*sw : (i+1)*sw]
+		copy(ax[i], states[i])
+		copy(ax[i][len(states[i]):], a)
 	}
 	dq1, err := inputActionGradients(u.c1, ax, dim)
 	if err != nil {
@@ -345,11 +379,11 @@ func update(batch []transition.Transition, u update3) (updateStats, error) {
 	dq := make([][]float64, n)
 	logps := make([]float64, n)
 	for i := range batch {
-		q1, err := u.c1.Predict(ax[i])
+		q1, err := u.pred.Predict(u.c1, ax[i])
 		if err != nil {
 			return stats, err
 		}
-		q2, err := u.c2.Predict(ax[i])
+		q2, err := u.pred.Predict(u.c2, ax[i])
 		if err != nil {
 			return stats, err
 		}
@@ -358,7 +392,7 @@ func update(batch []transition.Transition, u update3) (updateStats, error) {
 		} else {
 			dq[i] = dq2[i]
 		}
-		_, _, logps[i] = squash(ys2[i], eps[i], u.center, u.scale)
+		logps[i] = squashInto(a, scratchU, ys2[i], eps[i], u.center, u.scale)
 	}
 	actorGradFn := func(i int, y, dz []float64) float64 {
 		actorGrad(y, eps[i], dq[i], u.scale, u.alpha, dz)
@@ -395,12 +429,6 @@ func inputActionGradients(c *nn.Network, xs [][]float64, dim int) ([][]float64, 
 		out[i] = g[len(g)-dim:]
 	}
 	return out, nil
-}
-
-func concat(a, b []float64) []float64 {
-	out := make([]float64, 0, len(a)+len(b))
-	out = append(out, a...)
-	return append(out, b...)
 }
 
 func (c Config) withDefaults(dim int) (Config, error) {

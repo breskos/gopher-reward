@@ -41,6 +41,18 @@ type Config struct {
 	BufferSize int
 	// BatchSize is the number of transitions per update. Default 64.
 	BatchSize int
+	// Prioritized samples the replay buffer in proportion to the size of the
+	// TD errors, so that the transitions the network gets wrong are replayed
+	// more often, and corrects the bias with importance weights. The
+	// importance weights are annealed from PriorityBeta to 1 over TotalSteps.
+	Prioritized bool
+	// PriorityAlpha sets how strongly the priorities follow the errors: zero
+	// is uniform sampling, one is proportional. Default 0.6. It is used only
+	// with Prioritized.
+	PriorityAlpha float64
+	// PriorityBeta is the importance-weight exponent at the start of training.
+	// Default 0.4. It is used only with Prioritized.
+	PriorityBeta float64
 	// Warmup is the number of steps before the first update. Default 1000.
 	Warmup int
 	// TargetEvery copies the online network into the target network every
@@ -132,7 +144,7 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 		return nil, fmt.Errorf("dqn: network: %w", err)
 	}
 	target := q.Clone()
-	buffer, err := transition.NewLog(cfg.BufferSize)
+	buffer, err := newReplay(cfg.BufferSize, cfg.Prioritized, cfg.PriorityAlpha)
 	if err != nil {
 		return nil, err
 	}
@@ -171,7 +183,7 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 		episodeReturn += st.Reward
 		// Done means termination only: a truncated episode is bootstrapped from
 		// its last observation, which is stored as NextState.
-		if err := buffer.Append(transition.Transition{
+		if err := buffer.append(transition.Transition{
 			State:       obs,
 			Action:      []float64{float64(a)},
 			Reward:      st.Reward,
@@ -196,7 +208,7 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 		if res.Steps < cfg.Warmup || buffer.Len() < cfg.BatchSize {
 			continue
 		}
-		if err := update(q, target, buffer, cfg, step, batchRng); err != nil {
+		if err := update(q, target, buffer, cfg, step, batchRng, cfg.priorityBeta(res.Steps)); err != nil {
 			return res, err
 		}
 		res.Updates++
@@ -238,9 +250,11 @@ func checkScore(ctx context.Context, q *nn.Network, cfg Config) (float64, error)
 	return sum.MeanReturn, nil
 }
 
-// update makes one gradient step on a batch of the replay buffer.
-func update(q, target *nn.Network, buffer *transition.Log, cfg Config, step nn.Step, rng *rand.Rand) error {
-	batch, err := buffer.Sample(rng, cfg.BatchSize)
+// update makes one gradient step on a batch of the replay buffer. With
+// priorities, each transition's loss is weighted by its importance weight, and
+// its TD error sets its new priority.
+func update(q, target *nn.Network, buffer *replay, cfg Config, step nn.Step, rng *rand.Rand, beta float64) error {
+	batch, slots, weights, err := buffer.sample(rng, cfg.BatchSize, beta)
 	if err != nil {
 		return fmt.Errorf("dqn: sample: %w", err)
 	}
@@ -268,16 +282,29 @@ func update(q, target *nn.Network, buffer *transition.Log, cfg Config, step nn.S
 		targets[i] = Targets(t.Reward, t.Done, cfg.Gamma, qNextOnline, qNextTarget, cfg.Double)
 	}
 
+	errs := make([]float64, n)
 	grad := func(k int, y, dz []float64) float64 {
-		g, loss := HuberGradient(y[acts[k]]-targets[k], cfg.Huber)
+		e := y[acts[k]] - targets[k]
+		errs[k] = e
+		g, loss := HuberGradient(e, cfg.Huber)
 		// Only the Q-value of the action taken has an error; the others get no gradient.
-		dz[acts[k]] = g
-		return loss
+		dz[acts[k]] = weights[k] * g
+		return weights[k] * loss
 	}
 	if _, err := q.TrainBatchGradient(xs, grad, step); err != nil {
 		return fmt.Errorf("dqn: update: %w", err)
 	}
-	return nil
+	return buffer.updatePriorities(slots, errs)
+}
+
+// priorityBeta returns the importance-weight exponent after the given number
+// of steps: PriorityBeta at the start, 1 at TotalSteps.
+func (c Config) priorityBeta(steps int) float64 {
+	if !c.Prioritized {
+		return 1
+	}
+	frac := math.Min(1, float64(steps)/float64(c.TotalSteps))
+	return c.PriorityBeta + frac*(1-c.PriorityBeta)
 }
 
 // epsilon returns the exploration rate after the given number of steps.
@@ -325,6 +352,17 @@ func (c Config) withDefaults() (Config, error) {
 	}
 	if c.BufferSize < c.BatchSize || c.BatchSize < 1 {
 		return c, errors.New("dqn: BufferSize must be at least BatchSize, and BatchSize positive")
+	}
+	if c.Prioritized {
+		if c.PriorityAlpha == 0 {
+			c.PriorityAlpha = 0.6
+		}
+		if c.PriorityBeta == 0 {
+			c.PriorityBeta = 0.4
+		}
+		if !(c.PriorityAlpha > 0 && c.PriorityAlpha <= 1) || !(c.PriorityBeta >= 0 && c.PriorityBeta <= 1) {
+			return c, errors.New("dqn: PriorityAlpha must be in (0, 1] and PriorityBeta in [0, 1]")
+		}
 	}
 	if c.KeepBest {
 		if c.CheckEnv == nil {

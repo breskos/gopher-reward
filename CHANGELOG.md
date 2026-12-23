@@ -8,6 +8,11 @@ All notable changes to this project will be documented in this file.
 - **`envs.NewMountainCar`:** the continuous mountain car with a sparse goal, tested for its reward, goal, limit and reproducibility.
 - **`env.Pool`:** several independent environments stepped in parallel, with per-environment random sources and error reporting. Benchmarks in `envs` show when it pays off.
 
+## [Unreleased] Prioritized replay
+
+### Added
+- **`dqn.Config.Prioritized`:** prioritized replay with importance weights, `PriorityAlpha` and `PriorityBeta`. Off by default, so the uniform results are unchanged. The sum tree is `internal/sumtree`.
+
 ## [Unreleased] Continuous policy gradients
 
 ### Added

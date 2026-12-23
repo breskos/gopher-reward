@@ -93,9 +93,23 @@ Seeds 61 to 84, never used before (24 runs, greedy mean over 20 episodes):
 
 The quality test checks seed 1 with the default setting and the threshold 200. The regression test `TestKeepBestAvoidsCollapse` checks seeds 61 and 62 with `KeepBest` and the threshold 200; it is skipped in short mode.
 
+## Prioritized replay
+
+`Prioritized: true` samples the replay buffer in proportion to the size of the TD errors, raised to `PriorityAlpha` (default 0.6). A transition is drawn with probability p_i^α / Σ p_j^α, where p_i = |δ_i| + 10⁻⁶. The sampling is stratified: a batch is drawn from equal parts of the total priority. Because replayed transitions are no longer a uniform sample, each loss is weighted by an importance weight (N·P(i))^(−β), normalized so that the largest weight in a batch is one. β starts at `PriorityBeta` (default 0.4) and rises linearly to 1 over `TotalSteps`. A new transition gets the largest priority seen, so it is replayed at least once.
+
+The sum tree (`internal/sumtree`) keeps the priorities, so a draw and an update both take O(log n) time. The default is uniform sampling, which keeps the old results unchanged; `Prioritized` is off.
+
+Cart-pole, 80,000 steps, Double, τ 0.01, eight seeds (1 to 8), 50 evaluation episodes, solved means 200 or more:
+
+| Replay | Solved | Mean return over the eight seeds |
+| --- | --- | --- |
+| uniform | 7 of 8 | 412 |
+| prioritized | 8 of 8 | 439 |
+
+With eight seeds the difference is not significant. Prioritized replay is in the library because it is the standard improvement and the sum tree is what it needs; it is not switched on by default. The tests check the sampling frequencies against the priorities, the weights and the rejection of bad transitions.
+
 ## Not yet
 
-- Prioritized replay (the roadmap lists it as optional).
 - Stability without checkpoint selection: the learning itself still collapses on about a third of seeds. `KeepBest` hides that from the final result; it does not remove it.
 - Results on other environments: all numbers here are cart-pole.
 

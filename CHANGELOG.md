@@ -1,6 +1,13 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [Unreleased] ONNX export of recurrent layers
+
+### Added
+- **`export.SaveGRU`, `export.SaveLSTM`, `export.GRU`, `export.LSTM`:** write the GRU and the LSTM as ONNX, with their states as inputs and outputs. The GRU and the LSTM gates are converted to the ONNX conventions.
+- **`export.LoadGRU`, `export.ReadGRU`, `export.LoadLSTM`, `export.ReadLSTM`:** read them back; the round trip reproduces the steps to float32 precision.
+- The ONNX Runtime check: the models in `gopher-reward-data/export/recurrent` run in ONNX Runtime 1.19 with a largest difference of about 1e-7 (`verify_onnxruntime.py`).
+
 ## [Unreleased] Action masks
 
 ### Added

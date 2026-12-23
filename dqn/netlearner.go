@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/breskos/gopher-learn/nn"
+	"github.com/breskos/gopher-reward/internal/mask"
 	"github.com/breskos/gopher-reward/transition"
 )
 
@@ -88,10 +89,12 @@ func (s netShape) qFromZ(z, q []float64) {
 	}
 }
 
-// best returns the action with the highest value for the quantile values z.
-func (s netShape) best(z []float64) int {
+// best returns the allowed action with the highest value for the quantile values
+// z; a nil mask allows every action.
+func (s netShape) best(z []float64, m []bool) int {
 	q := make([]float64, s.actions)
 	s.qFromZ(z, q)
+	mask.Apply(q, m)
 	return argmax(q)
 }
 
@@ -222,7 +225,7 @@ func (n *netLearner) zValues(h []float64, noise bool) ([]float64, error) {
 	return z, nil
 }
 
-func (n *netLearner) greedy(obs []float64) (int, error) {
+func (n *netLearner) greedy(obs []float64, m []bool) (int, error) {
 	h, err := n.trunk.Predict(obs)
 	if err != nil {
 		return 0, err
@@ -231,12 +234,12 @@ func (n *netLearner) greedy(obs []float64) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	return n.shape.best(z), nil
+	return n.shape.best(z, m), nil
 }
 
-func (n *netLearner) noisyAct(obs []float64, rng *rand.Rand) (int, error) {
+func (n *netLearner) noisyAct(obs []float64, m []bool, rng *rand.Rand) (int, error) {
 	if !n.noisy {
-		return n.greedy(obs)
+		return n.greedy(obs, m)
 	}
 	n.sampleNoise(rng)
 	h, err := n.trunk.Predict(obs)
@@ -247,7 +250,7 @@ func (n *netLearner) noisyAct(obs []float64, rng *rand.Rand) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	return n.shape.best(z), nil
+	return n.shape.best(z, m), nil
 }
 
 func (n *netLearner) clone() learner {
@@ -399,7 +402,11 @@ func (n *netLearner) learn(batch []transition.Transition, weights []float64, tar
 		if err != nil {
 			return nil, err
 		}
-		a := s.best(zt)
+		var nextMask []bool
+		if lp.mask != nil {
+			nextMask = lp.mask(tr.NextState)
+		}
+		a := s.best(zt, nextMask)
 		if lp.double {
 			ho, err := n.trunk.Predict(tr.NextState)
 			if err != nil {
@@ -409,7 +416,7 @@ func (n *netLearner) learn(batch []transition.Transition, weights []float64, tar
 			if err != nil {
 				return nil, err
 			}
-			a = s.best(zo)
+			a = s.best(zo, nextMask)
 		}
 		for j := range k {
 			ys[i][j] = tr.Reward + lp.gamma*zt[a*k+j]

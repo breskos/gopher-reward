@@ -26,7 +26,7 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | v0.10.0 | DQN building blocks: dueling, n-step, noisy nets, distributional QR-DQN | done (cart-pole: noisy 500, n-step 499, dueling 425, quantiles 174 after 40,000 steps) |
 | v0.11.0 | Continuous control complete: TD3 (with DDPG as a preset), recurrent PPO for continuous actions | done (pendulum: TD3 −181, DDPG −178; recurrent PPO answers the cue exactly) |
 | v0.12.0 | Offline learning: behaviour cloning, CQL, IQL, BCQ, TD3+BC, continuous IQL | done |
-| v0.13.0 | Action masks for PPO, DQN and SAC | planned |
+| v0.13.0 | Action masks for PPO, DQN and discrete SAC | done |
 | v0.14.0 | Export complete: recurrent layers in ONNX | planned |
 | v0.15.0 | Performance: benchmarks, allocation budget, measured comparison | planned |
 | v0.16.0 | Sample-efficient SAC variants: TQC and CrossQ | planned |
@@ -158,8 +158,8 @@ Goal: learn from logs, the transitions the service already recorded, and check t
 
 Goal: an agent in a service must not choose an action that is not allowed (a price above a limit, a locked slot).
 
-- **Planned:** a mask function `Config.ActionMask` for PPO, DQN and SAC. Masked actions get probability zero in the policy and are never sampled, greedy or during training.
-- **Gate:** a test with forbidden actions where the masked agent never chooses one, and the same task without the mask has to learn it from penalties.
+- **Done:** `ActionMask` for PPO and A2C (`pg`), DQN in all its variants (`dqn`) and a discrete SAC (`sac.TrainDiscrete`, which the library did not have: its SAC was continuous only). Evaluation through `MaskedGreedy` and `GreedyDiscrete`. Shared code in `internal/mask`. See [docs/masks.md](docs/masks.md).
+- **Gate, met:** masked agents never play the forbidden arm (0 pulls in every algorithm); without a mask, PPO, DQN and discrete SAC learn from a −1 penalty on the forbidden arm alone to pick the best allowed arm.
 
 ## v0.14.0 — Export complete
 

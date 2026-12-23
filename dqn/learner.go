@@ -6,17 +6,19 @@ import (
 	"math/rand/v2"
 
 	"github.com/breskos/gopher-learn/nn"
+	"github.com/breskos/gopher-reward/internal/mask"
 	"github.com/breskos/gopher-reward/transition"
 )
 
 // learner is the value function a run trains. The standard DQN network is
 // plainLearner; the dueling, distributional and noisy variants are netLearner.
 type learner interface {
-	// greedy returns the action with the highest value without noise.
-	greedy(obs []float64) (int, error)
-	// noisyAct returns the action with the highest value under fresh noise
-	// (noisy networks); without noise it is greedy.
-	noisyAct(obs []float64, rng *rand.Rand) (int, error)
+	// greedy returns the allowed action with the highest value without noise;
+	// a nil mask allows every action.
+	greedy(obs []float64, m []bool) (int, error)
+	// noisyAct returns the allowed action with the highest value under fresh
+	// noise (noisy networks); without noise it is greedy.
+	noisyAct(obs []float64, m []bool, rng *rand.Rand) (int, error)
 	// learn makes one update on the batch with the given importance weights,
 	// the target learner supplies the next values, and it returns one error per
 	// transition for the priorities.
@@ -36,6 +38,9 @@ type learnParams struct {
 	rng    *rand.Rand
 	double bool
 	huber  float64
+	// mask returns the allowed actions of a state; nil allows every action. The
+	// next state's mask bounds the maximum of the target.
+	mask func(obs []float64) []bool
 }
 
 // newLearner builds the learner of the configuration.
@@ -62,16 +67,17 @@ type plainLearner struct {
 	q *nn.Network
 }
 
-func (p *plainLearner) greedy(obs []float64) (int, error) {
+func (p *plainLearner) greedy(obs []float64, m []bool) (int, error) {
 	qs, err := p.q.Predict(obs)
 	if err != nil {
 		return 0, err
 	}
+	mask.Apply(qs, m)
 	return argmax(qs), nil
 }
 
-func (p *plainLearner) noisyAct(obs []float64, _ *rand.Rand) (int, error) {
-	return p.greedy(obs)
+func (p *plainLearner) noisyAct(obs []float64, m []bool, _ *rand.Rand) (int, error) {
+	return p.greedy(obs, m)
 }
 
 func (p *plainLearner) clone() learner {
@@ -107,11 +113,16 @@ func (p *plainLearner) learn(batch []transition.Transition, weights []float64, t
 		acts[i] = int(tr.Action[0])
 		var qNextOnline []float64
 		var err error
+		var nextMask []bool
+		if lp.mask != nil && !tr.Done {
+			nextMask = lp.mask(tr.NextState)
+		}
 		if lp.double && !tr.Done {
 			qNextOnline, err = p.q.Predict(tr.NextState)
 			if err != nil {
 				return nil, err
 			}
+			mask.Apply(qNextOnline, nextMask)
 		}
 		var qNextTarget []float64
 		if !tr.Done {
@@ -119,6 +130,7 @@ func (p *plainLearner) learn(batch []transition.Transition, weights []float64, t
 			if err != nil {
 				return nil, err
 			}
+			mask.Apply(qNextTarget, nextMask)
 		}
 		targets[i] = Targets(tr.Reward, tr.Done, lp.gamma, qNextOnline, qNextTarget, lp.double)
 	}

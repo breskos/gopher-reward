@@ -3,6 +3,7 @@ package pg
 import (
 	"math"
 
+	"github.com/breskos/gopher-reward/internal/mask"
 	"github.com/breskos/gopher-reward/rollout"
 )
 
@@ -26,14 +27,24 @@ type polHead struct {
 	adv    []float64
 	method Method
 	eps    float64
-	dim    int // action dimension of a Gaussian policy; 0 for a discrete one
+	dim    int      // action dimension of a Gaussian policy; 0 for a discrete one
+	masks  [][]bool // the allowed actions of each step of a discrete policy; nil for none
+}
+
+// policy returns the distribution of step i under the actor's output y: the
+// softmax restricted to the allowed actions when the step has a mask.
+func (h *polHead) policy(i int, y []float64) []float64 {
+	if h.masks == nil {
+		return y
+	}
+	return mask.Renormalize(y, h.masks[i])
 }
 
 // grad writes d(loss)/d(output) of step i into dz, which must be zero on entry,
 // and returns the loss of the step. y is the actor's output for the step.
 func (h *polHead) grad(i int, y, dz []float64, beta float64) float64 {
 	if h.dim == 0 {
-		return discreteGrad(h.method, y, h.steps[i].Action, h.adv[i], h.steps[i].LogProb, h.eps, beta, dz)
+		return discreteGrad(h.method, h.policy(i, y), h.steps[i].Action, h.adv[i], h.steps[i].LogProb, h.eps, beta, dz)
 	}
 	return h.gaussianGrad(i, y, dz, beta)
 }
@@ -41,15 +52,15 @@ func (h *polHead) grad(i int, y, dz []float64, beta float64) float64 {
 // logp returns the log-probability of the action of step i under output y.
 func (h *polHead) logp(i int, y []float64) float64 {
 	if h.dim == 0 {
-		return logp(y, h.steps[i].Action)
+		return logp(h.policy(i, y), h.steps[i].Action)
 	}
 	return gaussianLogp(y, h.steps[i].Vector, h.dim)
 }
 
-// entropy returns the entropy of the policy with output y.
-func (h *polHead) entropy(y []float64) float64 {
+// entropy returns the entropy of the policy of step i with output y.
+func (h *polHead) entropy(i int, y []float64) float64 {
 	if h.dim == 0 {
-		return discreteEntropy(y)
+		return discreteEntropy(h.policy(i, y))
 	}
 	return gaussianEntropy(y, h.dim)
 }

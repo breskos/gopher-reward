@@ -65,7 +65,7 @@ What the outputs mean depends on the algorithm:
 - **Policy gradients (A2C, PPO):** the action probabilities (a softmax output).
 - **SAC:** the means and the raw log standard deviations of the squashed Gaussian. The action is `center + scale·tanh(mean)`, with the center and scale of the action box, which the caller applies.
 
-The export is checked for determinism (the same network gives the same bytes). It is not checked by an ONNX runtime in this repository.
+The export is checked for determinism (the same network gives the same bytes). The recurrent models are also checked by ONNX Runtime, outside the Go tests (see [recurrent layers](#recurrent-layers)).
 
 ### Reading ONNX back
 
@@ -77,6 +77,29 @@ y, err := n.Predict(x)
 ```
 
 The reader is limited to `export.MaxModelBytes` (256 MiB), and every truncation or corruption of a file gives an error, never a panic (tests check both).
+
+### Recurrent layers
+
+`export.SaveGRU` and `export.SaveLSTM` write a GRU or an LSTM from the `recurrent` package as ONNX, with the ONNX `GRU` and `LSTM` operators. The graph takes the observation and the state and returns the output and the new state, so the caller keeps the memory of an episode as `Step` does in Go:
+
+| Model | Inputs | Outputs |
+|---|---|---|
+| GRU | `obs` [batch, In], `h` [1, batch, Hidden] | `output` [batch, Out], `h_out` |
+| LSTM | `obs`, `h`, `c` | `output`, `h_out`, `c_out` |
+
+The output head is a `Gemm` on the new hidden state. Two conversions happen on writing, so the models are standard ONNX:
+
+- **GRU:** ONNX's update gate is one minus the package's, so its weights and bias are negated; the reset gate applies before the recurrent product (`linear_before_reset` = 0), as the package does.
+- **LSTM:** the gates are reordered from the package's i, f, o, g to ONNX's i, o, f, c.
+
+Read them back with `export.LoadGRU`, `export.ReadGRU`, `export.LoadLSTM` and `export.ReadLSTM`. They invert both conversions, so a round trip reproduces the steps to float32 precision (the weights are stored as float32). `export.ReadNetwork` reads only dense networks.
+
+```go
+g, err := export.LoadGRU("gru.onnx")
+out, state, err := g.Step(g.NewState(), obs)
+```
+
+The checks: the Go tests compare the round trip and a set of steps computed by ONNX Runtime 1.19 (`export/testdata/recurrent`); the data set `gopher-reward-data/export/recurrent` has the same check, and its `verify_onnxruntime.py` runs the models in ONNX Runtime. The largest difference is about 1e-7.
 
 ## Not yet
 

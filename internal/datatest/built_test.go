@@ -404,3 +404,59 @@ func TestONNXFileReadsAndPredictsLikeTheWriter(t *testing.T) {
 		}
 	}
 }
+
+// TestRecurrentONNXReadsAndStepsLikeTheWriter reads the GRU and the LSTM written
+// by the ONNX writer and replays the episode of the data set: every output and
+// state must match what the writer's networks produced.
+func TestRecurrentONNXReadsAndStepsLikeTheWriter(t *testing.T) {
+	root := data(t)
+	dir := filepath.Join(root, "export", "recurrent")
+	var fx struct {
+		Obs         [][]float64 `json:"obs"`
+		GRUOutputs  [][]float64 `json:"gru_outputs"`
+		GRUStates   [][]float64 `json:"gru_states"`
+		LSTMOutputs [][]float64 `json:"lstm_outputs"`
+		LSTMStates  [][]float64 `json:"lstm_states"`
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "expected.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &fx); err != nil {
+		t.Fatal(err)
+	}
+	gru, err := export.LoadGRU(filepath.Join(dir, "gru.onnx"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lstm, err := export.LoadLSTM(filepath.Join(dir, "lstm.onnx"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	replayEpisode(t, "GRU", gru.NewState(), fx.Obs, gru.Step, fx.GRUOutputs, fx.GRUStates)
+	replayEpisode(t, "LSTM", lstm.NewState(), fx.Obs, lstm.Step, fx.LSTMOutputs, fx.LSTMStates)
+}
+
+// replayEpisode steps a recurrent network through obs and compares every output
+// and state with the expected ones.
+func replayEpisode(t *testing.T, name string, state recurrent.State, obs [][]float64,
+	step func(recurrent.State, []float64) ([]float64, recurrent.State, error), wantOut, wantState [][]float64) {
+	t.Helper()
+	for k, x := range obs {
+		y, next, err := step(state, x)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range y {
+			if math.Abs(y[i]-wantOut[k][i]) > 1e-5 {
+				t.Fatalf("%s step %d output %d: read %v, written %v", name, k, i, y[i], wantOut[k][i])
+			}
+		}
+		for i := range next {
+			if math.Abs(next[i]-wantState[k][i]) > 1e-5 {
+				t.Fatalf("%s step %d state %d: read %v, written %v", name, k, i, next[i], wantState[k][i])
+			}
+		}
+		state = next
+	}
+}

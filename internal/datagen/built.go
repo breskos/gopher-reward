@@ -36,6 +36,8 @@ const (
 	gradSeed        = 26
 	onnxSeed        = 27
 	onnxInputs      = 50
+	recOnnxSeed     = 28
+	recOnnxSteps    = 20
 )
 
 // writeBuilt writes the sets of this file below out.
@@ -48,6 +50,7 @@ func writeBuilt(out string) error {
 		func() error { return writeSumTree(filepath.Join(out, "replay", "sumtree")) },
 		func() error { return writeRecurrentGradients(filepath.Join(out, "recurrent")) },
 		func() error { return writeONNX(filepath.Join(out, "export", "onnx")) },
+		func() error { return writeRecurrentONNX(filepath.Join(out, "export", "recurrent")) },
 	} {
 		if err := step(); err != nil {
 			return err
@@ -418,4 +421,65 @@ func writeONNX(dir string) error {
 	return writeJSON(filepath.Join(dir, "expected.json"), map[string]any{
 		"seed": onnxSeed, "inputs": inputs, "outputs": outputs,
 	})
+}
+
+// writeRecurrentONNX writes a fixed GRU and a fixed LSTM with the ONNX writer, and
+// the outputs and states of each for one episode of recurrentSteps observations.
+// The readers must reproduce them to float32 precision, and ONNX Runtime must
+// compute the same (see README.md in the data set).
+func writeRecurrentONNX(dir string) error {
+	rng := rand.New(rand.NewPCG(recOnnxSeed, 1))
+	const in, hidden, out = 3, 4, 2
+	gru, err := recurrent.NewGRU(in, hidden, out, rng)
+	if err != nil {
+		return err
+	}
+	lstm, err := recurrent.NewLSTM(in, hidden, out, rng)
+	if err != nil {
+		return err
+	}
+	if err := mkdir(dir); err != nil {
+		return err
+	}
+	if err := export.SaveGRU(filepath.Join(dir, "gru.onnx"), gru); err != nil {
+		return err
+	}
+	if err := export.SaveLSTM(filepath.Join(dir, "lstm.onnx"), lstm); err != nil {
+		return err
+	}
+	obs := make([][]float64, recOnnxSteps)
+	for k := range obs {
+		obs[k] = make([]float64, in)
+		for j := range obs[k] {
+			obs[k][j] = rng.NormFloat64()
+		}
+	}
+	gruOut, gruStates, err := runEpisode(gru.NewState(), obs, gru.Step)
+	if err != nil {
+		return err
+	}
+	lstmOut, lstmStates, err := runEpisode(lstm.NewState(), obs, lstm.Step)
+	if err != nil {
+		return err
+	}
+	return writeJSON(filepath.Join(dir, "expected.json"), map[string]any{
+		"seed": recOnnxSeed, "in": in, "hidden": hidden, "out": out, "obs": obs,
+		"gru_outputs": gruOut, "gru_states": gruStates,
+		"lstm_outputs": lstmOut, "lstm_states": lstmStates,
+	})
+}
+
+// runEpisode steps a recurrent network through obs from state and returns the
+// output and the state after every step.
+func runEpisode(state recurrent.State, obs [][]float64, step func(recurrent.State, []float64) ([]float64, recurrent.State, error)) ([][]float64, [][]float64, error) {
+	outs := make([][]float64, len(obs))
+	states := make([][]float64, len(obs))
+	for k, x := range obs {
+		y, next, err := step(state, x)
+		if err != nil {
+			return nil, nil, err
+		}
+		outs[k], states[k], state = y, next, next
+	}
+	return outs, states, nil
 }

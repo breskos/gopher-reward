@@ -27,7 +27,7 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | v0.11.0 | Continuous control complete: TD3 (with DDPG as a preset), recurrent PPO for continuous actions | done (pendulum: TD3 −181, DDPG −178; recurrent PPO answers the cue exactly) |
 | v0.12.0 | Offline learning: behaviour cloning, CQL, IQL, BCQ, TD3+BC, continuous IQL | done |
 | v0.13.0 | Action masks for PPO, DQN and discrete SAC | done |
-| v0.14.0 | Export complete: recurrent layers in ONNX | planned |
+| v0.14.0 | Export complete: recurrent layers in ONNX | done (GRU and LSTM round trip, checked by ONNX Runtime 1.19) |
 | v0.15.0 | Performance: benchmarks, allocation budget, measured comparison | planned |
 | v0.16.0 | Sample-efficient SAC variants: TQC and CrossQ | planned |
 | v0.17.0 | Trust region and gradient-free: TRPO and ARS | planned |
@@ -100,7 +100,7 @@ Goal: decisions that depend on more than the current state.
 
 - **Done:** stacked states (the last k observations) as a wrapper first, `env.Stack`: they work with every algorithm above. DQN solves a two-step memory task with them (0.487 without, 1.000 with the last two observations).
 - **Done:** GRU and LSTM layers with hand-written backpropagation through time (checked against numerical gradients) and a recurrent PPO in the `recurrent` package. Both cells solve `envs.DelayedCue` with delay 5 and delay 30 without stacking (1.000 on 500 episodes). The earlier single-step actor-critic stayed at chance for delay 30; clipped PPO over whole episodes with GAE did not.
-- **Open:** an ONNX export of the recurrent layers (v0.14).
+- **Done in v0.14:** the ONNX export of the recurrent layers (see v0.14).
 
 ## v0.7.0 — Continuous control: SAC
 
@@ -163,8 +163,9 @@ Goal: an agent in a service must not choose an action that is not allowed (a pri
 
 ## v0.14.0 — Export complete
 
-- **Planned:** ONNX export of the GRU and LSTM layers, with their states as inputs and outputs, so a recurrent policy runs outside Go.
-- **Gate:** the round trip with `export.ReadNetwork` reproduces the Go outputs; a synthetic set covers it in `gopher-reward-data`.
+- **Done:** ONNX export of the GRU and LSTM layers (`export.GRU`, `export.LSTM`, `export.SaveGRU`, `export.SaveLSTM`), with the state as inputs and outputs, so a recurrent policy runs outside Go. The GRU uses ONNX's gate convention (the update gate is one minus the package's, which the writer negates); the LSTM's gates are reordered to ONNX's i, o, f, c.
+- **Done:** readers `export.ReadGRU` and `export.ReadLSTM` (and `LoadGRU`, `LoadLSTM`) invert the conversion. `export.ReadNetwork` reads only dense networks, so the recurrent gate names the new readers.
+- **Gate met:** the round trip Go → ONNX → Go reproduces the outputs and states (`export/recurrent_test.go`); the models in `gopher-reward-data/export/recurrent` are read back in `internal/datatest` and checked by `verify_onnxruntime.py` with ONNX Runtime 1.19, with a largest difference of about 1e-7.
 
 ## v0.15.0 — Performance
 

@@ -29,7 +29,7 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | v0.13.0 | Action masks for PPO, DQN and discrete SAC | done |
 | v0.14.0 | Export complete: recurrent layers in ONNX | done (GRU and LSTM round trip, checked by ONNX Runtime 1.19) |
 | v0.15.0 | Performance: benchmarks, allocation budget, profiles | done (allocations per step down 62–74 % for SAC, TD3, DQN; the comparison with other frameworks is kept outside the repository) |
-| v0.16.0 | Sample-efficient SAC variants: TQC and CrossQ | planned |
+| v0.16.0 | Sample-efficient SAC variants: TQC and CrossQ | partly done (implemented and tested; the gate is not met yet, see the section) |
 | v0.17.0 | Trust region and gradient-free: TRPO and ARS | planned |
 | v0.18.0 | Imitation with demonstrations: GAIL | planned |
 | v0.19.0 | Goal-conditioned learning: HER | planned |
@@ -180,9 +180,9 @@ Goal: measured efficiency, not claims. The numbers go into the documentation and
 
 ## v0.16.0 — Sample-efficient SAC variants
 
-- **Planned:** TQC (quantile critics with truncation) in `sac.Config.Critic`.
-- **Planned:** CrossQ (no target networks, batch normalisation in the critics). It needs batch normalisation in gopher-learn; if that is missing, it is built there first.
-- **Gate:** the pendulum and the mountain car reach the same return as SAC with fewer environment steps, measured over several seeds.
+- **Done:** TQC (quantile critics with truncation) with `sac.Config.Quantiles`, `Critics` and `Drop`; the quantile loss is checked against finite differences.
+- **Done, changed:** CrossQ with `sac.Config.CrossQ` (no target networks). It uses layer normalization in the critics, not batch normalization, because gopher-learn has no batch normalization. Batch normalization in gopher-learn stays open.
+- **Gate, not met:** on the pendulum, TQC and CrossQ are not measurably faster than SAC over three seeds at 25,000 steps (steps to a return of −200: SAC 6,800, TQC 6,400, CrossQ 8,700 on average, with a spread of several thousand steps). On the mountain car no variant is solved at 50,000 steps, so that part of the gate cannot be judged yet. The numbers are in [docs/sac.md](docs/sac.md#variants-tqc-and-crossq).
 
 ## v0.17.0 — Trust region and gradient-free
 

@@ -1,6 +1,16 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [Unreleased] TQC and CrossQ
+
+### Added
+- **`sac.Config.Quantiles`, `Critics`, `Drop` (TQC):** truncated quantile critics. Each critic outputs quantiles, the target pools and truncates them, and the policy follows the mean over all quantiles.
+- **`sac.Config.CrossQ`:** SAC without target networks. The critics use layer normalization, not the batch normalization of the paper (gopher-learn has no batch normalization).
+- Tests for the quantile loss (against finite differences), the configuration rules, and the reproducibility of TQC and CrossQ runs.
+
+### Known limits
+- On the pendulum at 25,000 steps, TQC and CrossQ are not measurably faster than SAC over three seeds. On the mountain car no variant is solved at 50,000 steps. The v0.16 gate is not met; see [docs/sac.md](docs/sac.md#variants-tqc-and-crossq).
+
 ## [Unreleased] Performance
 
 ### Added

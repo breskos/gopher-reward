@@ -23,7 +23,7 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | v0.7.0 | Continuous control: SAC | done |
 | v0.8.0 | Interop and tooling | done (ONNX reader and writer for dense networks) |
 | v0.9.0 | Developer experience | in progress: examples and use cases done, guides open |
-| v0.10.0 | DQN building blocks: dueling, n-step, noisy nets, distributional QR-DQN | planned |
+| v0.10.0 | DQN building blocks: dueling, n-step, noisy nets, distributional QR-DQN | done (cart-pole: noisy 500, n-step 499, dueling 425, quantiles 174 after 40,000 steps) |
 | v0.11.0 | Continuous control complete: TD3 (with DDPG as a preset), recurrent PPO for continuous actions | planned |
 | v0.12.0 | Offline learning and imitation: behaviour cloning, CQL, IQL, BCQ, TD3+BC | planned |
 | v0.13.0 | Action masks for PPO, DQN and SAC | planned |
@@ -129,11 +129,12 @@ Guides for every algorithm, runnable examples with their output, error messages 
 
 Goal: the standard improvements of value-based learning, each one switchable, so that a rainbow-style agent is a configuration and not a fork.
 
-- **Planned:** dueling networks (value and advantage streams) as `dqn.Config.Dueling`.
-- **Planned:** n-step returns in the replay buffer, `dqn.Config.NSteps`, with the correct discounting at episode ends.
-- **Planned:** noisy networks (factorised Gaussian noise, learned), `dqn.Config.Noisy`, replacing epsilon exploration.
-- **Planned:** distributional QR-DQN with quantile regression, and C51 as a fixed-support variant if it costs little more.
-- **Gate:** each block is tested on the known environments with and without it; the synthetic example set `dqn` gets a new output.
+- **Done:** dueling networks, `dqn.Config.Dueling`: the head outputs a value and an advantage per action; folded into one network with one output per action for `Result.Q`.
+- **Done:** n-step returns, `dqn.Config.NSteps`, with the discount `Gamma` to the power `NSteps`; a terminal step ends every window, a truncated episode drops its incomplete windows.
+- **Done:** noisy networks, `dqn.Config.Noisy` with `NoisySigma`: factorised Gaussian noise in the head, resampled for each action and update; it replaces ε-greedy.
+- **Done:** distributional QR-DQN, `dqn.Config.Quantiles`: quantile Huber loss, acting on the mean. C51 is not built; the quantile variant covers the distributional case.
+- **Done:** the variants are tested for the adjoint of the head mapping, the folding, the gradient of the quantile loss (against finite differences), the n-step returns, and that each variant learns cart-pole. See [docs/dqn.md](docs/dqn.md#variants).
+- **Not done:** the rainbow configuration with all switches on is not measured yet.
 
 ## v0.11.0 — Continuous control complete
 

@@ -108,9 +108,32 @@ Cart-pole, 80,000 steps, Double, τ 0.01, eight seeds (1 to 8), 50 evaluation ep
 
 With eight seeds the difference is not significant. Prioritized replay is in the library because it is the standard improvement and the sum tree is what it needs; it is not switched on by default. The tests check the sampling frequencies against the priorities, the weights and the rejection of bad transitions.
 
+## Variants
+
+Four switches build on the standard learner. Each is off by default, so the default results do not change.
+
+- **`NSteps`:** the target uses the discounted sum of `NSteps` rewards and the value `NSteps` steps later. A terminal step ends every window; the incomplete windows of a truncated episode are not stored.
+- **`Dueling`:** the head outputs a state value and an advantage per action, combined as V + A − mean A. The network is one trunk and one head; the result is folded back into one network with one output per action.
+- **`Quantiles`:** QR-DQN. The head outputs `Quantiles` values per action, trained with the quantile Huber loss; the policy acts on their mean.
+- **`Noisy`:** noisy linear head with factorised Gaussian noise (`NoisySigma`, default 0.5), resampled for each action and each update. It replaces the ε-greedy exploration.
+
+`Result.Q` is always a network with one output per action: the variants are folded into it after training, so `Greedy`, the export and the saved networks work as before. Dueling, quantile and noisy variants need at least one hidden layer.
+
+Cart-pole, seed 1, 40,000 steps, Double DQN with a soft target (τ 0.01), greedy return over 50 episodes:
+
+| Variant | Greedy return |
+| --- | --- |
+| n-step (3) | 499.3 |
+| dueling | 424.6 |
+| noisy networks | 500.0 |
+| quantiles (16) | 174.4 |
+
+These are single seeds with a fixed budget; the quantile variant is the slowest of the four here and probably needs more steps. The test `TestVariantsLearnCartPole` asserts at least 100 for each.
+
 ## Not yet
 
 - Stability without checkpoint selection: the learning itself still collapses on about a third of seeds. `KeepBest` hides that from the final result; it does not remove it.
 - Results on other environments: all numbers here are cart-pole.
+- Rainbow as a single configuration with all switches on is not measured yet.
 
 See [the roadmap](../ROADMAP.md#v040--value-based-learning-dqn-with-a-replay-buffer) and [the changelog](../CHANGELOG.md).

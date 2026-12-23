@@ -1,6 +1,15 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [Unreleased] DQN building blocks
+
+### Added
+- **`dqn.Config.NSteps`:** n-step returns; with the default of one the stored transitions are the same as before.
+- **`dqn.Config.Dueling`:** dueling heads, folded into one network with one output per action.
+- **`dqn.Config.Quantiles`:** QR-DQN with the quantile Huber loss; the policy acts on the mean of the quantiles.
+- **`dqn.Config.Noisy`** and `NoisySigma`: noisy networks, which replace ε-greedy exploration.
+- Every variant learns cart-pole (`TestVariantsLearnCartPole`); the default results and the example output are unchanged (`examplesets -check`).
+
 ## [Unreleased] Recurrent policies, synthetic data and the ONNX reader
 
 ### Added

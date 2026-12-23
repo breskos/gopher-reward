@@ -1,6 +1,17 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [Unreleased] Offline learning
+
+### Added
+- **`offline`:** behaviour cloning for discrete and continuous actions; `TrainDiscrete` with CQL, IQL and BCQ; `TrainContinuousIQL`. Learned from random cart-pole play, CQL reaches 160 and IQL 499 against 21 for behaviour cloning. See [docs/offline.md](docs/offline.md).
+- **`td3.TrainOffline`:** TD3+BC (`Config.BehaviourWeight`) and the conservative critic penalty (`Config.ConservativeWeight`) on a pendulum log, without environment steps during learning (−182 and −184 after 20,000 steps).
+- **`td3.Config`:** `ConservativeSamples` for the penalty.
+- The off-policy check: the doubly robust estimate of a learned policy agrees with its own average reward within 0.03 on a held-out contextual bandit log.
+
+### Changed
+- **`td3`:** the online and the offline paths share one updater. The online results are unchanged (TD3 −180.9, DDPG −178.3 after 15,000 steps).
+
 ## [Unreleased] Continuous control complete
 
 ### Added

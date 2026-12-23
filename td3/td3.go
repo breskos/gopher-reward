@@ -61,6 +61,20 @@ type Config struct {
 	DDPG bool
 	// MaxGradNorm clips the gradient norm of every update. Default 10.
 	MaxGradNorm float64
+	// BehaviourWeight is the weight of the imitation term in the policy loss of
+	// TrainOffline: the policy is pulled towards the logged actions as well as up
+	// the critic, which is TD3+BC (Fujimoto and Gu, 2021). The critic term is
+	// scaled by its mean magnitude, so the weight is comparable across tasks; 2.5
+	// is the value of the paper. Zero disables it. Used by TrainOffline only.
+	BehaviourWeight float64
+	// ConservativeWeight is the weight α of the conservative penalty of the critics
+	// in TrainOffline: α·(log Σ exp Q(s,a) over sampled actions − Q(s, logged a))
+	// pushes down the values of actions the log does not show (CQL, Kumar et al.,
+	// 2020). Zero disables it. Used by TrainOffline only.
+	ConservativeWeight float64
+	// ConservativeSamples is the number of uniform and of policy actions sampled
+	// per state for the conservative penalty. Default 4.
+	ConservativeSamples int
 	// Seed drives the environment, the exploration, the initialization and the
 	// sampling of the replay buffer.
 	Seed uint64
@@ -102,68 +116,24 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	dim := box.Dim()
-	low, high := box.Low(), box.High()
-	center := make([]float64, dim)
-	scale := make([]float64, dim)
-	for j := range dim {
-		center[j] = (low[j] + high[j]) / 2
-		scale[j] = (high[j] - low[j]) / 2
-		if !(scale[j] > 0) {
-			return nil, fmt.Errorf("td3: action dimension %d has an empty range", j)
-		}
-	}
-
 	envRng := rand.New(rand.NewPCG(cfg.Seed, 11))
-	netRng := rand.New(rand.NewPCG(cfg.Seed, 22))
-	exploreRng := rand.New(rand.NewPCG(cfg.Seed, 33))
 	batchRng := rand.New(rand.NewPCG(cfg.Seed, 44))
-
 	obs, err := e.Reset(envRng)
 	if err != nil {
 		return nil, fmt.Errorf("td3: reset: %w", err)
 	}
-	od := len(obs)
-	actor, err := nn.New(nn.Config{
-		Inputs: od, Hidden: cfg.Hidden, Outputs: dim,
-		HiddenActivation: nn.ReLU, OutputActivation: nn.Linear, Rand: netRng,
-	})
+	u, err := newUpdater(cfg, box, len(obs))
 	if err != nil {
-		return nil, fmt.Errorf("td3: actor: %w", err)
+		return nil, err
 	}
-	critics := make([]*nn.Network, cfg.critics())
-	for i := range critics {
-		critics[i], err = nn.New(nn.Config{
-			Inputs: od + dim, Hidden: cfg.Hidden, Outputs: 1,
-			HiddenActivation: nn.ReLU, OutputActivation: nn.Linear, Rand: netRng,
-		})
-		if err != nil {
-			return nil, fmt.Errorf("td3: critic: %w", err)
-		}
-	}
-	targetActor := actor.Clone()
-	targetCritics := make([]*nn.Network, len(critics))
-	for i, c := range critics {
-		targetCritics[i] = c.Clone()
-	}
-	criticSteps := make([]nn.Step, len(critics))
-	for i := range criticSteps {
-		criticSteps[i] = stepOf(cfg, netRng)
-	}
-	actorStep := stepOf(cfg, netRng)
+	dim := len(u.scale)
+	low, high := u.low, u.high
 
 	buffer, err := transition.NewLog(cfg.BufferSize)
 	if err != nil {
 		return nil, err
 	}
-	u := &updater{
-		actor: actor, critics: critics, targetActor: targetActor, targetCritics: targetCritics,
-		criticSteps: criticSteps, actorStep: actorStep,
-		center: center, scale: scale, low: low, high: high,
-		cfg: cfg, rng: exploreRng,
-	}
-
-	res := &Result{Actor: actor, Center: center, Scale: scale}
+	res := &Result{Actor: u.actor, Center: u.center, Scale: u.scale}
 	episode := 0.0
 	for res.Steps < cfg.TotalSteps {
 		if err := ctx.Err(); err != nil {
@@ -173,7 +143,7 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 		if res.Steps < cfg.Warmup {
 			action = make([]float64, dim)
 			for j := range dim {
-				action[j] = low[j] + exploreRng.Float64()*(high[j]-low[j])
+				action[j] = low[j] + u.rng.Float64()*(high[j]-low[j])
 			}
 		} else {
 			action, err = u.explore(obs)
@@ -220,6 +190,97 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 		res.Updates++
 	}
 	return res, nil
+}
+
+// TrainOffline learns from a fixed log of transitions, without an environment, for
+// cfg.TotalSteps gradient steps. With BehaviourWeight it is TD3+BC; with
+// ConservativeWeight it adds the conservative penalty of CQL to the critics. The
+// log's actions must lie in the box. The policy is returned as Result.Actor, with
+// Deterministic for acting.
+func TrainOffline(ctx context.Context, data []transition.Transition, box space.Box, cfg Config) (*Result, error) {
+	cfg, err := cfg.withDefaults()
+	if err != nil {
+		return nil, err
+	}
+	if len(data) == 0 {
+		return nil, errors.New("td3: the log is empty")
+	}
+	d := len(data[0].State)
+	dim := box.Dim()
+	for i, t := range data {
+		if len(t.State) != d || len(t.NextState) != d || len(t.Action) != dim {
+			return nil, fmt.Errorf("td3: transition %d does not match the state and action sizes %d and %d", i, d, dim)
+		}
+	}
+	u, err := newUpdater(cfg, box, d)
+	if err != nil {
+		return nil, err
+	}
+	rng := rand.New(rand.NewPCG(cfg.Seed, 44))
+	res := &Result{Actor: u.actor, Center: u.center, Scale: u.scale}
+	for range cfg.TotalSteps {
+		if err := ctx.Err(); err != nil {
+			return res, err
+		}
+		idx := make([]transition.Transition, cfg.BatchSize)
+		for k := range idx {
+			idx[k] = data[rng.IntN(len(data))]
+		}
+		if err := u.update(idx); err != nil {
+			return res, err
+		}
+		res.Updates++
+	}
+	res.Steps = 0
+	return res, nil
+}
+
+// newUpdater builds the networks of a run for the states of length d and the box.
+func newUpdater(cfg Config, box space.Box, d int) (*updater, error) {
+	dim := box.Dim()
+	low, high := box.Low(), box.High()
+	center := make([]float64, dim)
+	scale := make([]float64, dim)
+	for j := range dim {
+		center[j] = (low[j] + high[j]) / 2
+		scale[j] = (high[j] - low[j]) / 2
+		if !(scale[j] > 0) {
+			return nil, fmt.Errorf("td3: action dimension %d has an empty range", j)
+		}
+	}
+	netRng := rand.New(rand.NewPCG(cfg.Seed, 22))
+	exploreRng := rand.New(rand.NewPCG(cfg.Seed, 33))
+	actor, err := nn.New(nn.Config{
+		Inputs: d, Hidden: cfg.Hidden, Outputs: dim,
+		HiddenActivation: nn.ReLU, OutputActivation: nn.Linear, Rand: netRng,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("td3: actor: %w", err)
+	}
+	critics := make([]*nn.Network, cfg.critics())
+	for i := range critics {
+		critics[i], err = nn.New(nn.Config{
+			Inputs: d + dim, Hidden: cfg.Hidden, Outputs: 1,
+			HiddenActivation: nn.ReLU, OutputActivation: nn.Linear, Rand: netRng,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("td3: critic: %w", err)
+		}
+	}
+	targetCritics := make([]*nn.Network, len(critics))
+	for i, c := range critics {
+		targetCritics[i] = c.Clone()
+	}
+	criticSteps := make([]nn.Step, len(critics))
+	for i := range criticSteps {
+		criticSteps[i] = stepOf(cfg, netRng)
+	}
+	return &updater{
+		actor: actor, critics: critics, targetActor: actor.Clone(), targetCritics: targetCritics,
+		criticSteps: criticSteps, actorStep: stepOf(cfg, netRng),
+		center: center, scale: scale, low: low, high: high,
+		cfg: cfg, rng: exploreRng,
+	}, nil
 }
 
 // updater holds the networks and the settings of the updates.
@@ -284,14 +345,20 @@ func (u *updater) update(batch []transition.Transition) error {
 	for i, t := range batch {
 		xs[i] = concat(t.State, t.Action)
 	}
-	for k, c := range u.critics {
-		grad := func(i int, y, dz []float64) float64 {
-			e := y[0] - ys[i]
-			dz[0] = e
-			return 0.5 * e * e
+	if u.cfg.ConservativeWeight > 0 {
+		if err := u.conservativeCriticStep(batch, xs, ys); err != nil {
+			return err
 		}
-		if _, err := c.TrainBatchGradient(xs, grad, u.criticSteps[k]); err != nil {
-			return fmt.Errorf("td3: critic: %w", err)
+	} else {
+		for k, c := range u.critics {
+			grad := func(i int, y, dz []float64) float64 {
+				e := y[0] - ys[i]
+				dz[0] = e
+				return 0.5 * e * e
+			}
+			if _, err := c.TrainBatchGradient(xs, grad, u.criticSteps[k]); err != nil {
+				return fmt.Errorf("td3: critic: %w", err)
+			}
 		}
 	}
 	u.updates++
@@ -300,6 +367,8 @@ func (u *updater) update(batch []transition.Transition) error {
 	}
 
 	// Policy: ascend the first critic along the gradient with respect to the action.
+	// With BehaviourWeight the loss is −λ·Q(s, π(s)) + BehaviourWeight·(π(s) − a)²,
+	// where λ = 1 / mean |Q| over the batch (TD3+BC).
 	states := make([][]float64, n)
 	acts := make([][]float64, n)
 	for i, t := range batch {
@@ -314,11 +383,29 @@ func (u *updater) update(batch []transition.Transition) error {
 	if err != nil {
 		return err
 	}
+	lambda := 1.0
+	if u.cfg.BehaviourWeight > 0 {
+		var mag float64
+		for i := range batch {
+			q, err := u.critics[0].Predict(concat(states[i], acts[i]))
+			if err != nil {
+				return err
+			}
+			mag += math.Abs(q[0])
+		}
+		lambda = u.cfg.BehaviourWeight / math.Max(mag/float64(n), 1e-8)
+	}
 	actorGrad := func(i int, y, dz []float64) float64 {
-		// The loss is −Q(s, a(y)); da/dy = scale·(1 − tanh²(y)).
+		// da/dy = scale·(1 − tanh²(y)); the loss gradient with respect to the action is
+		// −λ·dQ/da, plus the imitation term 2·(a − logged a) when BehaviourWeight is set.
 		for j := range dz {
 			t := math.Tanh(y[j])
-			dz[j] = -dqda[i][j] * u.scale[j] * (1 - t*t)
+			ga := -lambda * dqda[i][j]
+			if u.cfg.BehaviourWeight > 0 {
+				a := u.center[j] + u.scale[j]*t
+				ga += 2 * u.cfg.BehaviourWeight * (a - batch[i].Action[j])
+			}
+			dz[j] = ga * u.scale[j] * (1 - t*t)
 		}
 		return 0
 	}
@@ -331,6 +418,79 @@ func (u *updater) update(batch []transition.Transition) error {
 	for i, c := range u.critics {
 		if err := u.targetCritics[i].Blend(c, u.cfg.Tau); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// conservativeCriticStep updates the critics with the conservative penalty. For
+// every state it samples ConservativeSamples uniform actions and as many policy
+// actions; the penalty α·(log Σ exp Q over the samples − Q of the logged action)
+// gives the logged action the gradient −α and the samples the softmax weights
+// times α. The rows of the batch and of the samples go through one update.
+func (u *updater) conservativeCriticStep(batch []transition.Transition, xs [][]float64, ys []float64) error {
+	n := len(batch)
+	dim := len(u.scale)
+	k := u.cfg.ConservativeSamples
+	m := 2 * k
+	alpha := u.cfg.ConservativeWeight
+
+	rows := make([][]float64, 0, n+n*m)
+	rows = append(rows, xs...)
+	for _, t := range batch {
+		for range k {
+			a := make([]float64, dim)
+			for j := range dim {
+				a[j] = u.low[j] + u.rng.Float64()*(u.high[j]-u.low[j])
+			}
+			rows = append(rows, concat(t.State, a))
+		}
+		y, err := u.actor.Predict(t.State)
+		if err != nil {
+			return err
+		}
+		pa := squash(y, u.center, u.scale)
+		for range k {
+			rows = append(rows, concat(t.State, pa))
+		}
+	}
+
+	for ci, c := range u.critics {
+		q := make([]float64, len(rows))
+		for r := range rows {
+			out, err := c.Predict(rows[r])
+			if err != nil {
+				return err
+			}
+			q[r] = out[0]
+		}
+		weights := make([]float64, n*m)
+		for i := range batch {
+			sampled := q[n+i*m : n+(i+1)*m]
+			maxQ := math.Inf(-1)
+			for _, v := range sampled {
+				maxQ = math.Max(maxQ, v)
+			}
+			var sum float64
+			for j, v := range sampled {
+				weights[i*m+j] = math.Exp(v - maxQ)
+				sum += weights[i*m+j]
+			}
+			for j := range sampled {
+				weights[i*m+j] /= sum
+			}
+		}
+		grad := func(r int, y, dz []float64) float64 {
+			if r < n {
+				e := y[0] - ys[r]
+				dz[0] = e - alpha
+				return 0.5 * e * e
+			}
+			dz[0] = alpha * weights[r-n]
+			return 0
+		}
+		if _, err := c.TrainBatchGradient(rows, grad, u.criticSteps[ci]); err != nil {
+			return fmt.Errorf("td3: critic: %w", err)
 		}
 	}
 	return nil
@@ -469,6 +629,15 @@ func (c Config) withDefaults() (Config, error) {
 	}
 	if c.MaxGradNorm == 0 {
 		c.MaxGradNorm = 10
+	}
+	if c.BehaviourWeight < 0 || c.ConservativeWeight < 0 {
+		return c, errors.New("td3: BehaviourWeight and ConservativeWeight must not be negative")
+	}
+	if c.ConservativeSamples == 0 {
+		c.ConservativeSamples = 4
+	}
+	if c.ConservativeSamples < 1 {
+		return c, errors.New("td3: ConservativeSamples must be positive")
 	}
 	return c, nil
 }

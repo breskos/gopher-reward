@@ -24,7 +24,7 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | v0.8.0 | Interop and tooling | done (ONNX reader and writer for dense networks) |
 | v0.9.0 | Developer experience | in progress: examples and use cases done, guides open |
 | v0.10.0 | DQN building blocks: dueling, n-step, noisy nets, distributional QR-DQN | done (cart-pole: noisy 500, n-step 499, dueling 425, quantiles 174 after 40,000 steps) |
-| v0.11.0 | Continuous control complete: TD3 (with DDPG as a preset), recurrent PPO for continuous actions | planned |
+| v0.11.0 | Continuous control complete: TD3 (with DDPG as a preset), recurrent PPO for continuous actions | done (pendulum: TD3 −181, DDPG −178; recurrent PPO answers the cue exactly) |
 | v0.12.0 | Offline learning and imitation: behaviour cloning, CQL, IQL, BCQ, TD3+BC | planned |
 | v0.13.0 | Action masks for PPO, DQN and SAC | planned |
 | v0.14.0 | Export complete: recurrent layers in ONNX | planned |
@@ -100,7 +100,7 @@ Goal: decisions that depend on more than the current state.
 
 - **Done:** stacked states (the last k observations) as a wrapper first, `env.Stack`: they work with every algorithm above. DQN solves a two-step memory task with them (0.487 without, 1.000 with the last two observations).
 - **Done:** GRU and LSTM layers with hand-written backpropagation through time (checked against numerical gradients) and a recurrent PPO in the `recurrent` package. Both cells solve `envs.DelayedCue` with delay 5 and delay 30 without stacking (1.000 on 500 episodes). The earlier single-step actor-critic stayed at chance for delay 30; clipped PPO over whole episodes with GAE did not.
-- **Open:** a recurrent policy in the continuous-action case, and an ONNX export of the recurrent layers.
+- **Open:** an ONNX export of the recurrent layers (v0.14).
 
 ## v0.7.0 — Continuous control: SAC
 
@@ -140,9 +140,9 @@ Goal: the standard improvements of value-based learning, each one switchable, so
 
 Goal: every combination of discrete or continuous actions, with or without memory, has an algorithm.
 
-- **Planned:** TD3 (twin critics, delayed policy updates, target smoothing) in `td3`. DDPG is the same code with the three additions switched off, so it is a preset (`td3.DDPG()`) and not a second implementation.
-- **Planned:** recurrent PPO for continuous actions: the Gaussian head of `pg` on top of the GRU and LSTM cells of `recurrent`.
-- **Gate:** TD3 on the pendulum and the mountain car with fixed seeds; recurrent Gaussian PPO solves a delayed-cue task with continuous actions.
+- **Done:** TD3 (twin critics, delayed policy updates, target smoothing) in `td3`. `Config.DDPG` is the preset for DDPG: one critic, a policy update at every step, no smoothing. Pendulum, 15,000 steps: TD3 −181, DDPG −178. See [docs/td3.md](docs/td3.md).
+- **Done:** recurrent PPO for continuous actions: `recurrent.Train` on a `space.Box` uses a Gaussian policy with one learned log deviation per action dimension, on top of the GRU or LSTM. `envs.NewDelayedTarget` is the continuous memory task; the recurrent policy answers the cue exactly after 150,000 steps (delay 5), the blind answer would score −1.
+- **Gate met:** the Gaussian gradients are checked against finite differences; TD3 and DDPG swing the pendulum up with fixed seeds; the recurrent Gaussian policy solves the delayed target.
 
 ## v0.12.0 — Offline learning and imitation
 

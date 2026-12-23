@@ -1,6 +1,13 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [Unreleased] Continuous control complete
+
+### Added
+- **`td3`:** twin delayed deep deterministic policy gradients with target smoothing and delayed policy updates; `Config.DDPG` is the DDPG preset. Tested on the pendulum (TD3 −181, DDPG −178 after 15,000 steps, seed 1). See [docs/td3.md](docs/td3.md).
+- **`recurrent`:** PPO with a Gaussian policy for `space.Box` actions on top of the GRU and LSTM cells, with one learned log deviation per action dimension. `recurrent.Evaluate` acts with the clipped mean.
+- **`envs.NewDelayedTarget`:** the continuous memory task; the recurrent Gaussian policy answers the cue exactly with delay 5.
+
 ## [Unreleased] DQN building blocks
 
 ### Added

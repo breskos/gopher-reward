@@ -29,7 +29,7 @@ The `recurrent` package has a GRU and an LSTM with backpropagation through time 
 
 ## Not yet
 
-- **Recurrent policies for continuous actions**, and an ONNX export of recurrent layers. The recurrent PPO in the `recurrent` package works on discrete actions only; the ONNX reader and writer cover dense networks.
+- **An ONNX export of recurrent layers** (planned for v0.14). The recurrent PPO in the `recurrent` package works on discrete and on continuous actions; the ONNX reader and writer cover dense networks.
 
 See [the roadmap](../ROADMAP.md#v060--temporal-context-stacked-states-and-recurrent-policies).
 

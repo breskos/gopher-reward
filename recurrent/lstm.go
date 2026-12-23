@@ -83,12 +83,20 @@ type lcache struct {
 }
 
 func (l *LSTM) cellStep(x, hPrev, cPrev []float64) lcache {
-	H, I := l.Hidden, l.In
+	H := l.Hidden
 	k := lcache{
 		x: x, hPrev: hPrev, cPrev: cPrev,
 		i: make([]float64, H), f: make([]float64, H), o: make([]float64, H), g: make([]float64, H),
 		c: make([]float64, H), tc: make([]float64, H),
 	}
+	l.cellStepInto(k, x, hPrev, cPrev)
+	return k
+}
+
+// cellStepInto computes one step into the slices of k, which must hold Hidden
+// values each. The episode's forward pass gives every step a window of one buffer.
+func (l *LSTM) cellStepInto(k lcache, x, hPrev, cPrev []float64) {
+	H, I := l.Hidden, l.In
 	for r := range H {
 		ai, af, ao, ag := l.Bi[r], l.Bf[r], l.Bo[r], l.Bg[r]
 		for j := range I {
@@ -107,7 +115,6 @@ func (l *LSTM) cellStep(x, hPrev, cPrev []float64) lcache {
 		k.c[r] = k.f[r]*cPrev[r] + k.i[r]*k.g[r]
 		k.tc[r] = math.Tanh(k.c[r])
 	}
-	return k
 }
 
 func (l *LSTM) output(h []float64) []float64 {
@@ -142,17 +149,25 @@ func (l *LSTM) Step(s State, x []float64) ([]float64, State, error) {
 // Forward runs the LSTM over the observations of one episode from the zero state
 // and keeps what BPTT needs.
 func (l *LSTM) Forward(xs [][]float64) (*Trace, error) {
+	H := l.Hidden
 	steps := make([]lcache, len(xs))
 	out := make([][]float64, len(xs))
-	h := make([]float64, l.Hidden)
-	c := make([]float64, l.Hidden)
+	// One buffer per episode: the gates and the cell state of every step (i, f, o,
+	// g, c, tc in turn), and the hidden states that the next step reads.
+	gates := make([]float64, len(xs)*6*H)
+	hidden := make([]float64, len(xs)*H)
+	h := make([]float64, H)
+	c := make([]float64, H)
 	for t, x := range xs {
 		if len(x) != l.In {
 			return nil, fmt.Errorf("recurrent: observation %d has %d values, want %d", t, len(x), l.In)
 		}
-		k := l.cellStep(x, h, c)
+		w := gates[t*6*H : (t+1)*6*H]
+		k := lcache{x: x, hPrev: h, cPrev: c,
+			i: w[:H], f: w[H : 2*H], o: w[2*H : 3*H], g: w[3*H : 4*H], c: w[4*H : 5*H], tc: w[5*H:]}
+		l.cellStepInto(k, x, h, c)
 		steps[t] = k
-		hNew := make([]float64, l.Hidden)
+		hNew := hidden[t*H : (t+1)*H]
 		for r := range l.Hidden {
 			hNew[r] = k.o[r] * k.tc[r]
 		}
@@ -176,9 +191,25 @@ func (l *LSTM) backward(steps []lcache, dOut [][]float64, grads *LSTM) error {
 	H, I, O := l.Hidden, l.In, l.Out
 	dh := make([]float64, H) // from step t+1 into h_t
 	dc := make([]float64, H) // from step t+1 into c_t
+	// The buffers of a step are reused by the next one; dhPrev accumulates, so it is
+	// cleared, and the others are written in full.
+	h := make([]float64, H)
+	dhPrev, dcPrev := make([]float64, H), make([]float64, H)
+	di, df, do, dg := make([]float64, H), make([]float64, H), make([]float64, H), make([]float64, H)
+	gateGrads := []struct {
+		d      []float64
+		x, hh  []float64
+		bg     []float64
+		gx, gh []float64
+	}{
+		{di, l.Xi, l.Hi, l.Bi, grads.Xi, grads.Hi},
+		{df, l.Xf, l.Hf, l.Bf, grads.Xf, grads.Hf},
+		{do, l.Xo, l.Ho, l.Bo, grads.Xo, grads.Ho},
+		{dg, l.Xg, l.Hg, l.Bg, grads.Xg, grads.Hg},
+	}
+	biasGrads := [][]float64{grads.Bi, grads.Bf, grads.Bo, grads.Bg}
 	for t := len(steps) - 1; t >= 0; t-- {
 		k := steps[t]
-		h := make([]float64, H)
 		for r := range H {
 			h[r] = k.o[r] * k.tc[r]
 		}
@@ -190,10 +221,8 @@ func (l *LSTM) backward(steps []lcache, dOut [][]float64, grads *LSTM) error {
 				dh[j] += d * l.Wy[i*H+j]
 			}
 		}
-		dhPrev := make([]float64, H)
-		dcPrev := make([]float64, H)
+		clear(dhPrev)
 		// Pre-activation gradients of the four gates.
-		di, df, do, dg := make([]float64, H), make([]float64, H), make([]float64, H), make([]float64, H)
 		for r := range H {
 			dct := dc[r] + dh[r]*k.o[r]*(1-k.tc[r]*k.tc[r])
 			do[r] = dh[r] * k.tc[r] * k.o[r] * (1 - k.o[r])
@@ -202,19 +231,7 @@ func (l *LSTM) backward(steps []lcache, dOut [][]float64, grads *LSTM) error {
 			dg[r] = dct * k.i[r] * (1 - k.g[r]*k.g[r])
 			dcPrev[r] = dct * k.f[r]
 		}
-		gates := []struct {
-			d      []float64
-			x, hh  []float64
-			bg     []float64
-			gx, gh []float64
-		}{
-			{di, l.Xi, l.Hi, l.Bi, grads.Xi, grads.Hi},
-			{df, l.Xf, l.Hf, l.Bf, grads.Xf, grads.Hf},
-			{do, l.Xo, l.Ho, l.Bo, grads.Xo, grads.Ho},
-			{dg, l.Xg, l.Hg, l.Bg, grads.Xg, grads.Hg},
-		}
-		biasGrads := [][]float64{grads.Bi, grads.Bf, grads.Bo, grads.Bg}
-		for n, gt := range gates {
+		for n, gt := range gateGrads {
 			for r := range H {
 				d := gt.d[r]
 				biasGrads[n][r] += d
@@ -227,7 +244,8 @@ func (l *LSTM) backward(steps []lcache, dOut [][]float64, grads *LSTM) error {
 				}
 			}
 		}
-		dh, dc = dhPrev, dcPrev
+		dh, dhPrev = dhPrev, dh
+		dc, dcPrev = dcPrev, dc
 	}
 	return nil
 }

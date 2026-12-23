@@ -99,12 +99,20 @@ type cache struct {
 
 // cell computes one step and returns its intermediate values.
 func (g *GRU) cell(x, hPrev []float64) cache {
-	H, I := g.Hidden, g.In
+	H := g.Hidden
 	c := cache{
 		x: x, hPrev: hPrev,
 		z: make([]float64, H), r: make([]float64, H),
 		c: make([]float64, H), h: make([]float64, H),
 	}
+	g.cellInto(c, x, hPrev)
+	return c
+}
+
+// cellInto computes one step into the slices of c, which must hold Hidden values
+// each. The episode's forward pass gives every step a window of one buffer.
+func (g *GRU) cellInto(c cache, x, hPrev []float64) {
+	H, I := g.Hidden, g.In
 	for i := range H {
 		az := g.Bz[i]
 		ar := g.Br[i]
@@ -130,7 +138,6 @@ func (g *GRU) cell(x, hPrev []float64) cache {
 		c.c[i] = math.Tanh(ah)
 		c.h[i] = (1-c.z[i])*hPrev[i] + c.z[i]*c.c[i]
 	}
-	return c
 }
 
 func (g *GRU) output(h []float64) []float64 {
@@ -148,14 +155,19 @@ func (g *GRU) output(h []float64) []float64 {
 // Forward runs the GRU over the observations of one episode from the zero
 // state and keeps what BPTT needs.
 func (g *GRU) Forward(xs [][]float64) (*Trace, error) {
+	H := g.Hidden
 	steps := make([]cache, len(xs))
 	out := make([][]float64, len(xs))
-	h := make([]float64, g.Hidden)
+	h := make([]float64, H)
+	// One buffer holds the gates and states of every step: z, r, c, h in turn.
+	buf := make([]float64, len(xs)*4*H)
 	for k, x := range xs {
 		if len(x) != g.In {
 			return nil, fmt.Errorf("recurrent: observation %d has %d values, want %d", k, len(x), g.In)
 		}
-		c := g.cell(x, h)
+		w := buf[k*4*H : (k+1)*4*H]
+		c := cache{x: x, hPrev: h, z: w[:H], r: w[H : 2*H], c: w[2*H : 3*H], h: w[3*H:]}
+		g.cellInto(c, x, h)
 		steps[k] = c
 		out[k] = g.output(c.h)
 		h = c.h
@@ -176,6 +188,8 @@ func (g *GRU) backward(steps []cache, dOut [][]float64, grads *GRU) error {
 	}
 	H, I, O := g.Hidden, g.In, g.Out
 	dh := make([]float64, H) // gradient flowing into h_t from step t+1
+	dPrev := make([]float64, H)
+	dr := make([]float64, H)
 	for k := len(steps) - 1; k >= 0; k-- {
 		c := steps[k]
 		// Output layer: y = Wo·h + bo.
@@ -187,8 +201,8 @@ func (g *GRU) backward(steps []cache, dOut [][]float64, grads *GRU) error {
 				dh[j] += d * g.Wo[i*H+j]
 			}
 		}
-		dPrev := make([]float64, H)
-		dr := make([]float64, H)
+		clear(dPrev)
+		clear(dr)
 		for i := range H {
 			dhi := dh[i]
 			// h = (1−z)·hPrev + z·c
@@ -231,7 +245,7 @@ func (g *GRU) backward(steps []cache, dOut [][]float64, grads *GRU) error {
 				dPrev[j] += dar * g.Ur[i*H+j]
 			}
 		}
-		dh = dPrev
+		dh, dPrev = dPrev, dh
 	}
 	return nil
 }

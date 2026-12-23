@@ -52,6 +52,21 @@ type Config struct {
 	// Seed drives the environment, the exploration, the initialization and the
 	// sampling of the replay buffer.
 	Seed uint64
+
+	// Critics is the number of critics. Zero takes 2, or 5 with Quantiles. Only
+	// 2 is allowed without Quantiles.
+	Critics int
+	// Quantiles, when positive, turns the critics into truncated quantile critics
+	// (TQC): each outputs this many quantiles, and the target drops the largest
+	// Drop values of each critic. Zero keeps the scalar critics.
+	Quantiles int
+	// Drop is the number of quantiles of each critic that the target drops, with
+	// Quantiles. Zero takes 2; it must be less than Quantiles.
+	Drop int
+	// CrossQ removes the target networks: the Bellman target is computed by the
+	// critics themselves (see ensemble.go). The critics use layer normalization,
+	// not the batch normalization of the paper. Tau is not used.
+	CrossQ bool
 }
 
 // Result is the outcome of a run.
@@ -111,25 +126,37 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 	if err != nil {
 		return nil, fmt.Errorf("sac: actor: %w", err)
 	}
-	newCritic := func() (*nn.Network, error) {
-		return nn.New(nn.Config{
-			Inputs: od + dim, Hidden: cfg.Hidden, Outputs: 1,
-			HiddenActivation: nn.ReLU, OutputActivation: nn.Linear, Rand: netRng,
-		})
+	pred := infer.NewCache()
+	var ens *ensemble
+	var c1, c2, t1, t2 *nn.Network
+	var step1, step2, actorStep nn.Step
+	if cfg.ensembleOn() {
+		ens, err = newEnsemble(cfg, pred, actor, od, dim, center, scale, netRng, exploreRng)
+		if err != nil {
+			return nil, err
+		}
+		actorStep = ens.actorStep
+	} else {
+		newCritic := func() (*nn.Network, error) {
+			return nn.New(nn.Config{
+				Inputs: od + dim, Hidden: cfg.Hidden, Outputs: 1,
+				HiddenActivation: nn.ReLU, OutputActivation: nn.Linear, Rand: netRng,
+			})
+		}
+		c1, err = newCritic()
+		if err != nil {
+			return nil, fmt.Errorf("sac: critic: %w", err)
+		}
+		c2, err = newCritic()
+		if err != nil {
+			return nil, fmt.Errorf("sac: critic: %w", err)
+		}
+		t1, t2 = c1.Clone(), c2.Clone()
+		stepOf := func() nn.Step {
+			return nn.Step{Optimizer: nn.DefaultAdam(), LearningRate: cfg.LearningRate, ClipNorm: cfg.MaxGradNorm, Rand: netRng}
+		}
+		actorStep, step1, step2 = stepOf(), stepOf(), stepOf()
 	}
-	c1, err := newCritic()
-	if err != nil {
-		return nil, fmt.Errorf("sac: critic: %w", err)
-	}
-	c2, err := newCritic()
-	if err != nil {
-		return nil, fmt.Errorf("sac: critic: %w", err)
-	}
-	t1, t2 := c1.Clone(), c2.Clone()
-	stepOf := func() nn.Step {
-		return nn.Step{Optimizer: nn.DefaultAdam(), LearningRate: cfg.LearningRate, ClipNorm: cfg.MaxGradNorm, Rand: netRng}
-	}
-	actorStep, step1, step2 := stepOf(), stepOf(), stepOf()
 
 	buffer, err := transition.NewLog(cfg.BufferSize)
 	if err != nil {
@@ -142,7 +169,6 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 	var alphaOpt scalarAdam
 	learnAlpha := cfg.Alpha == 0
 
-	pred := infer.NewCache()
 	res := &Result{Actor: actor, Center: center, Scale: scale}
 	episode := 0.0
 	for res.Steps < cfg.TotalSteps {
@@ -197,11 +223,16 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 			return res, fmt.Errorf("sac: sample: %w", err)
 		}
 		batchBuf = batch
-		g, err := update(batch, update3{
-			pred: pred, actor: actor, c1: c1, c2: c2, t1: t1, t2: t2,
-			step1: step1, step2: step2, actorStep: actorStep,
-			center: center, scale: scale, alpha: alpha, cfg: cfg, rng: exploreRng,
-		})
+		var g updateStats
+		if ens != nil {
+			g, err = ens.update(batch, alpha)
+		} else {
+			g, err = update(batch, update3{
+				pred: pred, actor: actor, c1: c1, c2: c2, t1: t1, t2: t2,
+				step1: step1, step2: step2, actorStep: actorStep,
+				center: center, scale: scale, alpha: alpha, cfg: cfg, rng: exploreRng,
+			})
+		}
 		if err != nil {
 			return res, err
 		}
@@ -211,11 +242,17 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 			// gradient in log α is −α·(mean log π + H_target).
 			logAlpha = alphaOpt.step(logAlpha, g.dLogAlpha, cfg.LearningRate)
 		}
-		if err := t1.Blend(c1, cfg.Tau); err != nil {
-			return res, err
-		}
-		if err := t2.Blend(c2, cfg.Tau); err != nil {
-			return res, err
+		if ens != nil {
+			if err := ens.blend(); err != nil {
+				return res, err
+			}
+		} else {
+			if err := t1.Blend(c1, cfg.Tau); err != nil {
+				return res, err
+			}
+			if err := t2.Blend(c2, cfg.Tau); err != nil {
+				return res, err
+			}
 		}
 	}
 	res.Alpha = math.Exp(logAlpha)
@@ -431,6 +468,39 @@ func inputActionGradients(c *nn.Network, xs [][]float64, dim int) ([][]float64, 
 	return out, nil
 }
 
+// withEnsemble fills in the defaults of the critics and checks them.
+func (c Config) withEnsemble() (Config, error) {
+	if c.Quantiles < 0 || c.Critics < 0 || c.Drop < 0 {
+		return c, errors.New("sac: Quantiles, Critics and Drop must not be negative")
+	}
+	if c.Quantiles == 0 {
+		if c.Drop != 0 {
+			return c, errors.New("sac: Drop needs Quantiles")
+		}
+		if c.Critics != 0 && c.Critics != 2 {
+			return c, fmt.Errorf("sac: %d critics need Quantiles (TQC); scalar critics are twins", c.Critics)
+		}
+		c.Critics = 2
+		return c, nil
+	}
+	if c.Critics == 0 {
+		c.Critics = 5
+	}
+	if c.Critics < 2 {
+		return c, fmt.Errorf("sac: TQC needs at least 2 critics, got %d", c.Critics)
+	}
+	if c.Drop == 0 {
+		c.Drop = 2
+	}
+	if c.Drop >= c.Quantiles {
+		return c, fmt.Errorf("sac: Drop %d must be less than Quantiles %d", c.Drop, c.Quantiles)
+	}
+	return c, nil
+}
+
+// ensembleOn reports whether the run uses the ensemble variants (TQC or CrossQ).
+func (c Config) ensembleOn() bool { return c.Quantiles > 0 || c.CrossQ }
+
 func (c Config) withDefaults(dim int) (Config, error) {
 	if c.TotalSteps <= 0 {
 		return c, errors.New("sac: TotalSteps must be positive")
@@ -470,6 +540,10 @@ func (c Config) withDefaults(dim int) (Config, error) {
 	}
 	if c.Alpha < 0 || math.IsNaN(c.Alpha) || math.IsInf(c.Alpha, 0) {
 		return c, errors.New("sac: Alpha must be finite and not negative")
+	}
+	c, err := c.withEnsemble()
+	if err != nil {
+		return c, err
 	}
 	if c.TargetEntropy == 0 {
 		c.TargetEntropy = -float64(dim)

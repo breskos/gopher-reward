@@ -1,6 +1,11 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [Unreleased] Prioritized replay
+
+### Added
+- **`dqn.Config.Prioritized`:** prioritized replay with importance weights, `PriorityAlpha` and `PriorityBeta`. Off by default, so the uniform results are unchanged. The sum tree is `internal/sumtree`.
+
 ## [Unreleased] Continuous policy gradients
 
 ### Added

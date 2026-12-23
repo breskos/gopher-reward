@@ -84,6 +84,9 @@ func main() {
 			fmt.Printf("%s: same\n", ex.folder)
 			continue
 		}
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			log.Fatal(err)
+		}
 		if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
 			log.Fatal(err)
 		}

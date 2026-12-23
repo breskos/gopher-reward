@@ -26,7 +26,7 @@ func softmax(z []float64) []float64 {
 // lossAt returns the loss of one step as a function of the logits.
 func lossAt(m Method, z []float64, a int, adv, oldLogp, eps, beta float64) float64 {
 	dummy := make([]float64, len(z))
-	return policyGradient(m, softmax(z), a, adv, oldLogp, eps, beta, dummy)
+	return discreteGrad(m, softmax(z), a, adv, oldLogp, eps, beta, dummy)
 }
 
 // numericGradient differentiates lossAt with central differences.
@@ -45,7 +45,7 @@ func numericGradient(m Method, z []float64, a int, adv, oldLogp, eps, beta float
 
 func analyticGradient(m Method, z []float64, a int, adv, oldLogp, eps, beta float64) []float64 {
 	dz := make([]float64, len(z))
-	policyGradient(m, softmax(z), a, adv, oldLogp, eps, beta, dz)
+	discreteGrad(m, softmax(z), a, adv, oldLogp, eps, beta, dz)
 	return dz
 }
 

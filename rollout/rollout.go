@@ -19,6 +19,10 @@ type Step struct {
 	Obs []float64
 	// Action is the index of the chosen action.
 	Action int
+	// Vector is the action of a continuous policy as it was sampled, before
+	// it was clipped to the bounds of the action space. It is nil for a
+	// discrete action.
+	Vector []float64
 	// LogProb is the log-probability the policy gave to Action when it acted.
 	LogProb float64
 	// Reward is the reward of the step.
@@ -47,6 +51,11 @@ func (b *Buffer) Add(s Step) error {
 	for _, v := range s.Obs {
 		if !finite(v) {
 			return errors.New("rollout: non-finite observation")
+		}
+	}
+	for _, v := range s.Vector {
+		if !finite(v) {
+			return errors.New("rollout: non-finite action")
 		}
 	}
 	b.steps = append(b.steps, s)

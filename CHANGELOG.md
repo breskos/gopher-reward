@@ -1,6 +1,15 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [Unreleased] Continuous policy gradients
+
+### Added
+- **`pg`:** PPO and A2C with a Gaussian policy for `space.Box` actions: the network outputs the mean and the log standard deviation, the sampled action is clipped to the bounds, and `pg.Mean` gives the deterministic policy. The losses and gradients are in `pg/head.go` and checked against numerical derivatives. PPO solves the pendulum with the reward scaled by 0.1.
+- **`rollout.Step.Vector`:** the sampled action of a continuous policy.
+
+### Changed
+- `pg.Train` accepts a `space.Box` as well as a discrete action space.
+
 ## [Unreleased] Use cases
 
 ### Added

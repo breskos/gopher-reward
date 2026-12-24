@@ -155,7 +155,9 @@ func TrainDiscrete(ctx context.Context, e env.Env, cfg DiscreteConfig) (*Discret
 			return res, fmt.Errorf("sac: sample: %w", err)
 		}
 		batchBuf = batch
-		dl.update(batch)
+		if err := dl.update(batch); err != nil {
+			return res, err
+		}
 		res.Updates++
 	}
 	res.Actor = dl.actor
@@ -247,7 +249,7 @@ func (dl *discreteLearner) allowed(obs []float64) ([]bool, error) {
 
 // update makes one critic step, one actor step and one temperature step on the
 // batch, then moves the target critics.
-func (dl *discreteLearner) update(batch []transition.Transition) {
+func (dl *discreteLearner) update(batch []transition.Transition) error {
 	n := len(batch)
 	alpha := dl.alpha()
 	states := make([][]float64, n)
@@ -266,7 +268,9 @@ func (dl *discreteLearner) update(batch []transition.Transition) {
 			continue
 		}
 		m, err := dl.allowed(t.NextState)
-		must.OK(err)
+		if err != nil {
+			return err
+		}
 		p, err := dl.pred.Predict(dl.actor, t.NextState)
 		must.OK(err)
 		q := restrict(p, m)
@@ -291,8 +295,9 @@ func (dl *discreteLearner) update(batch []transition.Transition) {
 			dz[acts[k]] = e
 			return 0.5 * e * e
 		}
-		_, err := dl.critics[c].TrainBatchGradient(states, grad, dl.steps[c])
-		must.OK(err)
+		if _, err := dl.critics[c].TrainBatchGradient(states, grad, dl.steps[c]); err != nil {
+			return fmt.Errorf("sac: critic: %w", err)
+		}
 	}
 
 	// Actor: minimize E_π[α log π − min Q] over the allowed actions. Its gradient
@@ -301,7 +306,9 @@ func (dl *discreteLearner) update(batch []transition.Transition) {
 	qmin := make([][]float64, n)
 	for i, s := range states {
 		m, err := dl.allowed(s)
-		must.OK(err)
+		if err != nil {
+			return err
+		}
 		masks[i] = m
 		q1, err := dl.pred.Predict(dl.critics[0], s)
 		must.OK(err)
@@ -318,8 +325,9 @@ func (dl *discreteLearner) update(batch []transition.Transition) {
 		entropyMean += entropyOf(q) / float64(n)
 		return policyGradient(q, qmin[k], masks[k], alpha, dz)
 	}
-	_, err := dl.actor.TrainBatchGradient(states, actorGrad, dl.actStep)
-	must.OK(err)
+	if _, err := dl.actor.TrainBatchGradient(states, actorGrad, dl.actStep); err != nil {
+		return fmt.Errorf("sac: actor: %w", err)
+	}
 
 	// Temperature: J(α) = α(H − H̄), so log α moves against α(H − H̄).
 	if dl.cfg.Alpha == 0 {
@@ -330,6 +338,7 @@ func (dl *discreteLearner) update(batch []transition.Transition) {
 	for c := range dl.critics {
 		must.OK(dl.targets[c].Blend(dl.critics[c], dl.cfg.Tau))
 	}
+	return nil
 }
 
 // policyGradient returns the actor loss J = Σ_b q_b (α log q_b − Q_b) of one state

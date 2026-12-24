@@ -237,9 +237,9 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 			batchBuf = batch
 			var g updateStats
 			if ens != nil {
-				g = ens.update(batch, alpha)
+				g, err = ens.update(batch, alpha)
 			} else {
-				g = update(batch, update3{
+				g, err = update(batch, update3{
 					pred: pred, actor: actor, c1: c1, c2: c2, t1: t1, t2: t2,
 					step1: step1, step2: step2, actorStep: actorStep,
 					center: center, scale: scale, alpha: alpha, cfg: cfg, rng: exploreRng,
@@ -334,7 +334,7 @@ type updateStats struct {
 // update makes one gradient step on the critics and the actor for a batch. Its
 // buffers are allocated once per update, not per sample; the random draws and the
 // arithmetic are those of sampleAction, so the results do not change.
-func update(batch []transition.Transition, u update3) updateStats {
+func update(batch []transition.Transition, u update3) (updateStats, error) {
 	n := len(batch)
 	dim := len(u.scale)
 	var stats updateStats
@@ -380,10 +380,12 @@ func update(batch []transition.Transition, u update3) updateStats {
 		dz[0] = e
 		return 0.5 * e * e
 	}
-	_, err := u.c1.TrainBatchGradient(xs, grad, u.step1)
-	must.OK(err)
-	_, err = u.c2.TrainBatchGradient(xs, grad, u.step2)
-	must.OK(err)
+	if _, err := u.c1.TrainBatchGradient(xs, grad, u.step1); err != nil {
+		return updateStats{}, fmt.Errorf("sac: critic: %w", err)
+	}
+	if _, err := u.c2.TrainBatchGradient(xs, grad, u.step2); err != nil {
+		return updateStats{}, fmt.Errorf("sac: critic: %w", err)
+	}
 
 	// Actor: the policy follows the reparameterized gradient through the critic
 	// that is lower at the sampled action.
@@ -408,10 +410,14 @@ func update(batch []transition.Transition, u update3) updateStats {
 		copy(ax[i], states[i])
 		copy(ax[i][len(states[i]):], a)
 	}
-	dq1 := inputActionGradients(u.c1, ax, dim)
-	must.OK(err)
-	dq2 := inputActionGradients(u.c2, ax, dim)
-	must.OK(err)
+	dq1, err := inputActionGradients(u.c1, ax, dim)
+	if err != nil {
+		return updateStats{}, err
+	}
+	dq2, err := inputActionGradients(u.c2, ax, dim)
+	if err != nil {
+		return updateStats{}, err
+	}
 	dq := make([][]float64, n)
 	logps := make([]float64, n)
 	for i := range batch {
@@ -430,8 +436,9 @@ func update(batch []transition.Transition, u update3) updateStats {
 		actorGrad(y, eps[i], dq[i], u.scale, u.alpha, dz)
 		return actorLoss(y, eps[i], dq[i], u.center, u.scale, u.alpha)
 	}
-	_, err = u.actor.TrainBatchGradient(states, actorGradFn, u.actorStep)
-	must.OK(err)
+	if _, err := u.actor.TrainBatchGradient(states, actorGradFn, u.actorStep); err != nil {
+		return updateStats{}, fmt.Errorf("sac: actor: %w", err)
+	}
 
 	if u.cfg.Alpha == 0 {
 		// Mean log π over the batch and the target entropy give the temperature gradient.
@@ -442,22 +449,24 @@ func update(batch []transition.Transition, u update3) updateStats {
 		mean /= float64(n)
 		stats.dLogAlpha = -u.alpha * (mean + u.cfg.TargetEntropy)
 	}
-	return stats
+	return stats, nil
 }
 
 // inputActionGradients returns, for every sample, the gradient of the critic's
 // output with respect to the action part of its input.
-func inputActionGradients(c *nn.Network, xs [][]float64, dim int) [][]float64 {
+func inputActionGradients(c *nn.Network, xs [][]float64, dim int) ([][]float64, error) {
 	grads, _, err := c.InputGradients(xs, func(_ int, _, dz []float64) float64 {
 		dz[0] = 1
 		return 0
 	})
-	must.OK(err)
+	if err != nil {
+		return nil, fmt.Errorf("sac: input gradients: %w", err)
+	}
 	out := make([][]float64, len(grads))
 	for i, g := range grads {
 		out[i] = g[len(g)-dim:]
 	}
-	return out
+	return out, nil
 }
 
 // withEnsemble fills in the defaults of the critics and checks them.

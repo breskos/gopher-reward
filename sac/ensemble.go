@@ -1,13 +1,14 @@
 package sac
 
 import (
-	"github.com/breskos/gopher-reward/internal/must"
+	"fmt"
 	"math"
 	"math/rand/v2"
 	"sort"
 
 	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/internal/infer"
+	"github.com/breskos/gopher-reward/internal/must"
 	"github.com/breskos/gopher-reward/transition"
 )
 
@@ -77,7 +78,7 @@ func newStep(cfg Config, rng *rand.Rand) nn.Step {
 
 // update makes one gradient step on the critics and the actor for a batch and
 // returns the temperature statistic, as update does.
-func (e *ensemble) update(batch []transition.Transition, alpha float64) updateStats {
+func (e *ensemble) update(batch []transition.Transition, alpha float64) (updateStats, error) {
 	n := len(batch)
 	dim := len(e.scale)
 	N, M := len(e.critics), e.quantiles
@@ -156,8 +157,9 @@ func (e *ensemble) update(batch []transition.Transition, alpha float64) updateSt
 			dz[0] = err
 			return 0.5 * err * err
 		}
-		_, err := c.TrainBatchGradient(xs, grad, e.steps[k])
-		must.OK(err)
+		if _, err := c.TrainBatchGradient(xs, grad, e.steps[k]); err != nil {
+			return updateStats{}, fmt.Errorf("sac: critic: %w", err)
+		}
 	}
 
 	// Actor: the policy follows the critics' value of the sampled action. TQC uses
@@ -191,7 +193,11 @@ func (e *ensemble) update(batch []transition.Transition, alpha float64) updateSt
 		w = 1 / float64(N*M)
 	}
 	for k, c := range e.critics {
-		grads[k] = actionGradients(c, ax, dim, w)
+		g, err := actionGradients(c, ax, dim, w)
+		if err != nil {
+			return updateStats{}, err
+		}
+		grads[k] = g
 	}
 	dq := make([][]float64, n)
 	for i := range batch {
@@ -224,8 +230,9 @@ func (e *ensemble) update(batch []transition.Transition, alpha float64) updateSt
 	for i := range batch {
 		logps[i] = squashInto(a, scratchU, ys2[i], eps[i], e.center, e.scale)
 	}
-	_, err := e.actor.TrainBatchGradient(states, actorGradFn, e.actorStep)
-	must.OK(err)
+	if _, err := e.actor.TrainBatchGradient(states, actorGradFn, e.actorStep); err != nil {
+		return updateStats{}, fmt.Errorf("sac: actor: %w", err)
+	}
 	if e.cfg.Alpha == 0 {
 		mean := 0.0
 		for _, lp := range logps {
@@ -234,7 +241,7 @@ func (e *ensemble) update(batch []transition.Transition, alpha float64) updateSt
 		mean /= float64(n)
 		stats.dLogAlpha = -alpha * (mean + e.cfg.TargetEntropy)
 	}
-	return stats
+	return stats, nil
 }
 
 // blend moves the targets towards the critics, when there are targets.
@@ -285,17 +292,19 @@ func clipUnit(u float64) float64 {
 
 // actionGradients returns, for every sample, the gradient with respect to the
 // action part of the input of every output of c, weighted by w.
-func actionGradients(c *nn.Network, xs [][]float64, dim int, w float64) [][]float64 {
+func actionGradients(c *nn.Network, xs [][]float64, dim int, w float64) ([][]float64, error) {
 	grads, _, err := c.InputGradients(xs, func(_ int, _, dz []float64) float64 {
 		for k := range dz {
 			dz[k] = w
 		}
 		return 0
 	})
-	must.OK(err)
+	if err != nil {
+		return nil, fmt.Errorf("sac: input gradients: %w", err)
+	}
 	out := make([][]float64, len(grads))
 	for i, g := range grads {
 		out[i] = g[len(g)-dim:]
 	}
-	return out
+	return out, nil
 }

@@ -185,7 +185,9 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 			return res, fmt.Errorf("td3: sample: %w", err)
 		}
 		batchBuf = batch
-		u.update(batch)
+		if err := u.update(batch); err != nil {
+			return res, err
+		}
 		res.Updates++
 	}
 	return res, nil
@@ -225,7 +227,9 @@ func TrainOffline(ctx context.Context, data []transition.Transition, box space.B
 		for k := range idx {
 			idx[k] = data[rng.IntN(len(data))]
 		}
-		u.update(idx)
+		if err := u.update(idx); err != nil {
+			return res, err
+		}
 		res.Updates++
 	}
 	res.Steps = 0
@@ -310,7 +314,7 @@ func (u *updater) explore(obs []float64) []float64 {
 
 // update makes one critic step on a batch and, every PolicyDelay updates, one
 // policy step and one target step.
-func (u *updater) update(batch []transition.Transition) {
+func (u *updater) update(batch []transition.Transition) error {
 	n := len(batch)
 	dim := len(u.scale)
 
@@ -344,7 +348,9 @@ func (u *updater) update(batch []transition.Transition) {
 		copy(xs[i][len(t.State):], t.Action)
 	}
 	if u.cfg.ConservativeWeight > 0 {
-		u.conservativeCriticStep(batch, xs, ys)
+		if err := u.conservativeCriticStep(batch, xs, ys); err != nil {
+			return err
+		}
 	} else {
 		for k, c := range u.critics {
 			grad := func(i int, y, dz []float64) float64 {
@@ -352,13 +358,14 @@ func (u *updater) update(batch []transition.Transition) {
 				dz[0] = e
 				return 0.5 * e * e
 			}
-			_, err := c.TrainBatchGradient(xs, grad, u.criticSteps[k])
-			must.OK(err)
+			if _, err := c.TrainBatchGradient(xs, grad, u.criticSteps[k]); err != nil {
+				return fmt.Errorf("td3: critic: %w", err)
+			}
 		}
 	}
 	u.updates++
 	if u.updates%u.cfg.PolicyDelay != 0 {
-		return
+		return nil
 	}
 
 	// Policy: ascend the first critic along the gradient with respect to the action.
@@ -372,7 +379,10 @@ func (u *updater) update(batch []transition.Transition) {
 		must.OK(err)
 		acts[i] = squash(y, u.center, u.scale)
 	}
-	dqda := actionGradients(u.critics[0], states, acts, dim)
+	dqda, err := actionGradients(u.critics[0], states, acts, dim)
+	if err != nil {
+		return err
+	}
 	lambda := 1.0
 	if u.cfg.BehaviourWeight > 0 {
 		var mag float64
@@ -397,12 +407,14 @@ func (u *updater) update(batch []transition.Transition) {
 		}
 		return 0
 	}
-	_, err := u.actor.TrainBatchGradient(states, actorGrad, u.actorStep)
-	must.OK(err)
+	if _, err := u.actor.TrainBatchGradient(states, actorGrad, u.actorStep); err != nil {
+		return fmt.Errorf("td3: actor: %w", err)
+	}
 	must.OK(u.targetActor.Blend(u.actor, u.cfg.Tau))
 	for i, c := range u.critics {
 		must.OK(u.targetCritics[i].Blend(c, u.cfg.Tau))
 	}
+	return nil
 }
 
 // conservativeCriticStep updates the critics with the conservative penalty. For
@@ -410,7 +422,7 @@ func (u *updater) update(batch []transition.Transition) {
 // actions; the penalty α·(log Σ exp Q over the samples − Q of the logged action)
 // gives the logged action the gradient −α and the samples the softmax weights
 // times α. The rows of the batch and of the samples go through one update.
-func (u *updater) conservativeCriticStep(batch []transition.Transition, xs [][]float64, ys []float64) {
+func (u *updater) conservativeCriticStep(batch []transition.Transition, xs [][]float64, ys []float64) error {
 	n := len(batch)
 	dim := len(u.scale)
 	k := u.cfg.ConservativeSamples
@@ -467,9 +479,11 @@ func (u *updater) conservativeCriticStep(batch []transition.Transition, xs [][]f
 			dz[0] = alpha * weights[r-n]
 			return 0
 		}
-		_, err := c.TrainBatchGradient(rows, grad, u.criticSteps[ci])
-		must.OK(err)
+		if _, err := c.TrainBatchGradient(rows, grad, u.criticSteps[ci]); err != nil {
+			return fmt.Errorf("td3: critic: %w", err)
+		}
 	}
+	return nil
 }
 
 // smoothedTargetAction returns the target policy's action in the next state with
@@ -492,7 +506,7 @@ func (u *updater) smoothedTargetAction(next []float64) []float64 {
 
 // actionGradients returns, for every sample, the gradient of the critic's output
 // with respect to the action.
-func actionGradients(c *nn.Network, states, acts [][]float64, dim int) [][]float64 {
+func actionGradients(c *nn.Network, states, acts [][]float64, dim int) ([][]float64, error) {
 	xs := make([][]float64, len(states))
 	for i := range states {
 		xs[i] = concat(states[i], acts[i])
@@ -501,12 +515,14 @@ func actionGradients(c *nn.Network, states, acts [][]float64, dim int) [][]float
 		dz[0] = 1
 		return 0
 	})
-	must.OK(err)
+	if err != nil {
+		return nil, fmt.Errorf("td3: input gradients: %w", err)
+	}
 	out := make([][]float64, len(grads))
 	for i, g := range grads {
 		out[i] = g[len(g)-dim:]
 	}
-	return out
+	return out, nil
 }
 
 // squash maps the actor's outputs to the action box with tanh.

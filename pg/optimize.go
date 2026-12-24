@@ -12,6 +12,9 @@ import (
 // approximate KL divergence after it and the number of epochs it made.
 func optimize(cfg Config, beta float64, h *polHead, returns []float64,
 	actor, critic *nn.Network, actorStep, criticStep nn.Step, rng *rand.Rand) (float64, float64, int, error) {
+	if cfg.Method == TRPO {
+		return trpoUpdate(cfg, beta, h, returns, actor, critic, criticStep, rng)
+	}
 	n := len(h.steps)
 	xs := make([][]float64, n)
 	for i, s := range h.steps {

@@ -30,7 +30,7 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | v0.14.0 | Export complete: recurrent layers in ONNX | done (GRU and LSTM round trip, checked by ONNX Runtime 1.19) |
 | v0.15.0 | Performance: benchmarks, allocation budget, profiles | done (allocations per step down 62–74 % for SAC, TD3, DQN; the comparison with other frameworks is kept outside the repository) |
 | v0.16.0 | Sample-efficient SAC variants: TQC and CrossQ | partly done (implemented and tested; the gate is not met yet, see the section) |
-| v0.17.0 | Trust region and gradient-free: TRPO and ARS | planned |
+| v0.17.0 | Trust region and gradient-free: TRPO and ARS | partly done, ARS pendulum gate not met |
 | v0.18.0 | Imitation with demonstrations: GAIL | planned |
 | v0.19.0 | Goal-conditioned learning: HER | planned |
 | v1.0.0 | Stable API, all algorithms above complete | planned |
@@ -186,9 +186,11 @@ Goal: measured efficiency, not claims. The numbers go into the documentation and
 
 ## v0.17.0 — Trust region and gradient-free
 
-- **Planned:** TRPO with conjugate gradient and a line search, in `pg.TRPO`.
-- **Planned:** ARS (augmented random search) for small policies, parallel over the environment pool.
-- **Gate:** TRPO and ARS solve the pendulum and cart-pole with fixed seeds; the trust region of TRPO is tested to keep the KL divergence under its limit.
+- **Done:** TRPO in `pg.TRPO` with `Config.MaxKL`: conjugate gradient, a line search, a finite-difference Fisher-vector product and a critic fitted by `Epochs`. The KL of every accepted step stays under the limit; the gradients are checked against finite differences.
+- **Gate met for TRPO:** cart-pole reaches 500 on seeds 1 to 3. The pendulum reaches −159 to −175 on seeds 1 to 3, but only with the reward scaled by 0.1 during training. On seeds 4 to 6, a further check gives −169, −173 and −207.
+- **Done:** ARS in package `ars` for small policies, parallel over an environment pool, reproducible across worker counts. Guide: [docs/ars.md](docs/ars.md).
+- **Gate met for ARS on cart-pole:** a linear policy reaches 500 on seeds 1 to 3.
+- **Gate not met for ARS on the pendulum:** −161, −197 and −243 on seeds 1 to 3 (threshold −200). The configuration was fixed on the tuning seeds 11 to 13; longer runs and a larger network did not get past −200 there. The gate test skips with the failing seeds until this is solved.
 
 ## v0.18.0 — Imitation with demonstrations
 

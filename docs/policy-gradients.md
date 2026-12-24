@@ -73,6 +73,19 @@ fmt.Println(sum.MeanReturn) // about −150 to −180
 
 Use `env.ScaleReward` for continuous control with PPO. A2C has no clipping and one update per rollout; on the pendulum it does not learn even with the scale. The quality test checks PPO on seed 1 with the scale and a million steps.
 
+## Trust region: TRPO
+
+`pg.TRPO` takes one natural-gradient step per rollout. The step is limited by `Config.MaxKL` (default 0.01), the mean KL divergence between the old and the new policy on the rollout. The direction solves F x = g with ten steps of conjugate gradient, where g is the gradient of the surrogate loss and F the Fisher matrix. A Fisher-vector product is a finite difference of the KL gradient along the vector, with damping 0.1. The step is scaled to the KL limit, then a backtracking line search (factor 0.8, at most ten tries) keeps the first candidate whose surrogate loss is lower and whose exact KL stays within the limit. The critic is fitted for `Epochs` passes on each rollout.
+
+The surrogate gradient comes from the policy head; the gradient of a parameter vector comes from `TrainBatchGradient` with plain SGD at learning rate 1, which gives the exact gradient of the batch. The surrogate, the KL and the conjugate gradient are checked in the tests against finite differences.
+
+| Task | Setup | Seeds | Mean return, 20 evaluation episodes |
+| --- | --- | --- | --- |
+| Cart-pole | discrete, 100,000 steps, rollout 2048, hidden 64 and 64, greedy policy | 1, 2, 3 | 500, 500, 500 |
+| Pendulum | Gaussian, 200,000 steps, rollout 2048, reward scaled by 0.1 while training, mean action on the unscaled environment | 1, 2, 3 | −175.4, −171.0, −159.2 |
+
+The pendulum needs the reward scaling. Without it, the same seeds reach −257, −222 and −161 at 200,000 steps. The scaled setting was not tuned on the gate seeds: it was chosen on the seeds 11 to 13. On seeds 4 to 6 it reaches −169, −173 and −207, so one of the six seeds stays below −200.
+
 ## How it works
 
 The rollout buffer (package `rollout`) stores each step with the log-probability of the action, the value of the state and the value of the state after it. It computes the advantages with generalized advantage estimation (GAE). An episode that a time limit cuts short is bootstrapped from the value of its last state; only a real termination ends the value. The advantages are normalized per rollout.

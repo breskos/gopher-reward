@@ -31,6 +31,7 @@ Reinforcement learning in pure Go, with no dependencies outside the standard lib
 
 ## Features in v0.3.0
 
+- **Trust-region and gradient-free policies:** TRPO in `pg` with a KL limit and a line search, and augmented random search in `ars` for small policies, parallel over an environment pool. Cart-pole is solved by both; the pendulum is solved by TRPO with scaled rewards, and not yet by ARS. [Guide](docs/policy-gradients.md) and [ARS](docs/ars.md)
 - **Policy gradients:** PPO and advantage actor-critic for discrete actions, with generalized advantage estimation, a clipped objective, an entropy bonus with a schedule and an early stop at a target KL divergence. The networks come from [gopher-learn](https://github.com/breskos/gopher-learn). Cart-pole is solved by PPO in 100,000 steps. [Guide](docs/policy-gradients.md)
 
 ## Features in v0.2.0

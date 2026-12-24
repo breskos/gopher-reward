@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/breskos/gopher-reward/internal/must"
 	"math"
 	"math/rand/v2"
 
@@ -154,9 +155,7 @@ func TrainDiscrete(ctx context.Context, e env.Env, cfg DiscreteConfig) (*Discret
 			return res, fmt.Errorf("sac: sample: %w", err)
 		}
 		batchBuf = batch
-		if err := dl.update(batch); err != nil {
-			return res, err
-		}
+		dl.update(batch)
 		res.Updates++
 	}
 	res.Actor = dl.actor
@@ -248,7 +247,7 @@ func (dl *discreteLearner) allowed(obs []float64) ([]bool, error) {
 
 // update makes one critic step, one actor step and one temperature step on the
 // batch, then moves the target critics.
-func (dl *discreteLearner) update(batch []transition.Transition) error {
+func (dl *discreteLearner) update(batch []transition.Transition) {
 	n := len(batch)
 	alpha := dl.alpha()
 	states := make([][]float64, n)
@@ -267,22 +266,14 @@ func (dl *discreteLearner) update(batch []transition.Transition) error {
 			continue
 		}
 		m, err := dl.allowed(t.NextState)
-		if err != nil {
-			return err
-		}
+		must.OK(err)
 		p, err := dl.pred.Predict(dl.actor, t.NextState)
-		if err != nil {
-			return err
-		}
+		must.OK(err)
 		q := restrict(p, m)
 		q1, err := dl.pred.Predict(dl.targets[0], t.NextState)
-		if err != nil {
-			return err
-		}
+		must.OK(err)
 		q2, err := dl.pred.Predict(dl.targets[1], t.NextState)
-		if err != nil {
-			return err
-		}
+		must.OK(err)
 		var v float64
 		for b := range q {
 			if q[b] == 0 {
@@ -300,9 +291,8 @@ func (dl *discreteLearner) update(batch []transition.Transition) error {
 			dz[acts[k]] = e
 			return 0.5 * e * e
 		}
-		if _, err := dl.critics[c].TrainBatchGradient(states, grad, dl.steps[c]); err != nil {
-			return fmt.Errorf("sac: critic: %w", err)
-		}
+		_, err := dl.critics[c].TrainBatchGradient(states, grad, dl.steps[c])
+		must.OK(err)
 	}
 
 	// Actor: minimize E_π[α log π − min Q] over the allowed actions. Its gradient
@@ -311,18 +301,12 @@ func (dl *discreteLearner) update(batch []transition.Transition) error {
 	qmin := make([][]float64, n)
 	for i, s := range states {
 		m, err := dl.allowed(s)
-		if err != nil {
-			return err
-		}
+		must.OK(err)
 		masks[i] = m
 		q1, err := dl.pred.Predict(dl.critics[0], s)
-		if err != nil {
-			return err
-		}
+		must.OK(err)
 		q2, err := dl.pred.Predict(dl.critics[1], s)
-		if err != nil {
-			return err
-		}
+		must.OK(err)
 		qmin[i] = make([]float64, dl.n)
 		for b := range qmin[i] {
 			qmin[i][b] = math.Min(q1[b], q2[b])
@@ -334,9 +318,8 @@ func (dl *discreteLearner) update(batch []transition.Transition) error {
 		entropyMean += entropyOf(q) / float64(n)
 		return policyGradient(q, qmin[k], masks[k], alpha, dz)
 	}
-	if _, err := dl.actor.TrainBatchGradient(states, actorGrad, dl.actStep); err != nil {
-		return fmt.Errorf("sac: actor: %w", err)
-	}
+	_, err := dl.actor.TrainBatchGradient(states, actorGrad, dl.actStep)
+	must.OK(err)
 
 	// Temperature: J(α) = α(H − H̄), so log α moves against α(H − H̄).
 	if dl.cfg.Alpha == 0 {
@@ -345,11 +328,8 @@ func (dl *discreteLearner) update(batch []transition.Transition) error {
 	}
 
 	for c := range dl.critics {
-		if err := dl.targets[c].Blend(dl.critics[c], dl.cfg.Tau); err != nil {
-			return err
-		}
+		must.OK(dl.targets[c].Blend(dl.critics[c], dl.cfg.Tau))
 	}
-	return nil
 }
 
 // policyGradient returns the actor loss J = Σ_b q_b (α log q_b − Q_b) of one state

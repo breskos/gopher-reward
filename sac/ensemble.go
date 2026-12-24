@@ -1,7 +1,7 @@
 package sac
 
 import (
-	"fmt"
+	"github.com/breskos/gopher-reward/internal/must"
 	"math"
 	"math/rand/v2"
 	"sort"
@@ -45,7 +45,7 @@ type ensemble struct {
 
 // newEnsemble builds the critics, their targets and the optimizer steps.
 func newEnsemble(cfg Config, pred *infer.Cache, actor *nn.Network, od, dim int,
-	center, scale []float64, netRng, exploreRng *rand.Rand) (*ensemble, error) {
+	center, scale []float64, netRng, exploreRng *rand.Rand) *ensemble {
 	m := max(cfg.Quantiles, 1)
 	e := &ensemble{
 		pred: pred, actor: actor, center: center, scale: scale,
@@ -58,9 +58,7 @@ func newEnsemble(cfg Config, pred *infer.Cache, actor *nn.Network, od, dim int,
 			HiddenActivation: nn.ReLU, OutputActivation: nn.Linear,
 			LayerNorm: cfg.CrossQ, Rand: netRng,
 		})
-		if err != nil {
-			return nil, fmt.Errorf("sac: critic: %w", err)
-		}
+		must.OK(err)
 		e.critics = append(e.critics, c)
 		e.steps = append(e.steps, newStep(cfg, netRng))
 	}
@@ -69,7 +67,7 @@ func newEnsemble(cfg Config, pred *infer.Cache, actor *nn.Network, od, dim int,
 			e.targets = append(e.targets, c.Clone())
 		}
 	}
-	return e, nil
+	return e
 }
 
 // newStep returns the optimizer step of one network.
@@ -79,7 +77,7 @@ func newStep(cfg Config, rng *rand.Rand) nn.Step {
 
 // update makes one gradient step on the critics and the actor for a batch and
 // returns the temperature statistic, as update does.
-func (e *ensemble) update(batch []transition.Transition, alpha float64) (updateStats, error) {
+func (e *ensemble) update(batch []transition.Transition, alpha float64) updateStats {
 	n := len(batch)
 	dim := len(e.scale)
 	N, M := len(e.critics), e.quantiles
@@ -111,9 +109,7 @@ func (e *ensemble) update(batch []transition.Transition, alpha float64) (updateS
 			continue
 		}
 		y, err := e.pred.Predict(e.actor, t.NextState)
-		if err != nil {
-			return stats, fmt.Errorf("sac: act: %w", err)
-		}
+		must.OK(err)
 		normalInto(e.rng, teps)
 		logp := squashInto(a, scratchU, y, teps, e.center, e.scale)
 		copy(x, t.NextState)
@@ -121,9 +117,7 @@ func (e *ensemble) update(batch []transition.Transition, alpha float64) (updateS
 		if e.tqc {
 			for k, c := range tgt {
 				out, err := e.pred.Predict(c, x)
-				if err != nil {
-					return stats, err
-				}
+				must.OK(err)
 				copy(pool[k*M:(k+1)*M], out)
 			}
 			sort.Float64s(pool)
@@ -135,9 +129,7 @@ func (e *ensemble) update(batch []transition.Transition, alpha float64) (updateS
 		best := 0.0
 		for k, c := range tgt {
 			out, err := e.pred.Predict(c, x)
-			if err != nil {
-				return stats, err
-			}
+			must.OK(err)
 			if k == 0 || out[0] < best {
 				best = out[0]
 			}
@@ -164,9 +156,8 @@ func (e *ensemble) update(batch []transition.Transition, alpha float64) (updateS
 			dz[0] = err
 			return 0.5 * err * err
 		}
-		if _, err := c.TrainBatchGradient(xs, grad, e.steps[k]); err != nil {
-			return stats, fmt.Errorf("sac: critic: %w", err)
-		}
+		_, err := c.TrainBatchGradient(xs, grad, e.steps[k])
+		must.OK(err)
 	}
 
 	// Actor: the policy follows the critics' value of the sampled action. TQC uses
@@ -185,9 +176,7 @@ func (e *ensemble) update(batch []transition.Transition, alpha float64) (updateS
 		ep := epsFlat[i*dim : (i+1)*dim]
 		normalInto(e.rng, ep)
 		y, err := e.pred.Predict(e.actor, t.State)
-		if err != nil {
-			return stats, err
-		}
+		must.OK(err)
 		squashInto(a, scratchU, y, ep, e.center, e.scale)
 		ys2[i] = ys2flat[i*od : (i+1)*od]
 		copy(ys2[i], y)
@@ -202,11 +191,7 @@ func (e *ensemble) update(batch []transition.Transition, alpha float64) (updateS
 		w = 1 / float64(N*M)
 	}
 	for k, c := range e.critics {
-		g, err := actionGradients(c, ax, dim, w)
-		if err != nil {
-			return stats, err
-		}
-		grads[k] = g
+		grads[k] = actionGradients(c, ax, dim, w)
 	}
 	dq := make([][]float64, n)
 	for i := range batch {
@@ -224,9 +209,7 @@ func (e *ensemble) update(batch []transition.Transition, alpha float64) (updateS
 		bestQ := 0.0
 		for k, c := range e.critics {
 			out, err := e.pred.Predict(c, ax[i])
-			if err != nil {
-				return stats, err
-			}
+			must.OK(err)
 			if k == 0 || out[0] < bestQ {
 				best, bestQ = k, out[0]
 			}
@@ -241,9 +224,8 @@ func (e *ensemble) update(batch []transition.Transition, alpha float64) (updateS
 	for i := range batch {
 		logps[i] = squashInto(a, scratchU, ys2[i], eps[i], e.center, e.scale)
 	}
-	if _, err := e.actor.TrainBatchGradient(states, actorGradFn, e.actorStep); err != nil {
-		return stats, fmt.Errorf("sac: actor: %w", err)
-	}
+	_, err := e.actor.TrainBatchGradient(states, actorGradFn, e.actorStep)
+	must.OK(err)
 	if e.cfg.Alpha == 0 {
 		mean := 0.0
 		for _, lp := range logps {
@@ -252,7 +234,7 @@ func (e *ensemble) update(batch []transition.Transition, alpha float64) (updateS
 		mean /= float64(n)
 		stats.dLogAlpha = -alpha * (mean + e.cfg.TargetEntropy)
 	}
-	return stats, nil
+	return stats
 }
 
 // blend moves the targets towards the critics, when there are targets.
@@ -303,19 +285,17 @@ func clipUnit(u float64) float64 {
 
 // actionGradients returns, for every sample, the gradient with respect to the
 // action part of the input of every output of c, weighted by w.
-func actionGradients(c *nn.Network, xs [][]float64, dim int, w float64) ([][]float64, error) {
+func actionGradients(c *nn.Network, xs [][]float64, dim int, w float64) [][]float64 {
 	grads, _, err := c.InputGradients(xs, func(_ int, _, dz []float64) float64 {
 		for k := range dz {
 			dz[k] = w
 		}
 		return 0
 	})
-	if err != nil {
-		return nil, fmt.Errorf("sac: critic gradient: %w", err)
-	}
+	must.OK(err)
 	out := make([][]float64, len(grads))
 	for i, g := range grads {
 		out[i] = g[len(g)-dim:]
 	}
-	return out, nil
+	return out
 }

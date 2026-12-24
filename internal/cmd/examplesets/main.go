@@ -95,10 +95,14 @@ func run(args []string, stdout io.Writer, command func(name string, args ...stri
 			}
 			if !bytes.Equal(want, buf.Bytes()) {
 				failed = true
-				fmt.Fprintf(stdout, "%s: output differs from %s\n", ex.folder, path)
+				if _, err := fmt.Fprintf(stdout, "%s: output differs from %s\n", ex.folder, path); err != nil {
+					return err
+				}
 				continue
 			}
-			fmt.Fprintf(stdout, "%s: same\n", ex.folder)
+			if _, err := fmt.Fprintf(stdout, "%s: same\n", ex.folder); err != nil {
+				return err
+			}
 			continue
 		}
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -107,7 +111,9 @@ func run(args []string, stdout io.Writer, command func(name string, args ...stri
 		if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
 			return err
 		}
-		fmt.Fprintf(stdout, "%s: written\n", ex.folder)
+		if _, err := fmt.Fprintf(stdout, "%s: written\n", ex.folder); err != nil {
+			return err
+		}
 	}
 	if failed {
 		return errors.New("some example outputs differ")

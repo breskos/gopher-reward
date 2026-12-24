@@ -247,7 +247,10 @@ func TestRunCallsBackAfterEachRetraining(t *testing.T) {
 		close(done)
 	}()
 	select {
-	case <-calls:
+	case err := <-calls:
+		if err != nil {
+			t.Fatalf("retraining failed: %v", err)
+		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("no retraining callback")
 	}

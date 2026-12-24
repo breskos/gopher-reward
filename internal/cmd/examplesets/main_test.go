@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -110,5 +111,57 @@ func TestMainReportsErrorsThroughFatal(t *testing.T) {
 	main()
 	if reported == nil {
 		t.Fatal("bad flag not reported")
+	}
+}
+
+// failingWriter stands in for a stdout that cannot be written to.
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("stdout is closed") }
+
+// A report that cannot be written is an error, in both the write and the check mode.
+func TestRunReportsStdoutWriteErrors(t *testing.T) {
+	out := t.TempDir()
+	if err := run([]string{"-only", "sac", "-out", out}, failingWriter{}, fakeCommand); err == nil {
+		t.Error("write mode ignores a stdout that cannot be written to")
+	}
+	if err := run([]string{"-only", "sac", "-out", out}, &bytes.Buffer{}, fakeCommand); err != nil {
+		t.Fatal(err)
+	}
+	if err := run([]string{"-check", "-only", "sac", "-out", out}, failingWriter{}, fakeCommand); err == nil {
+		t.Error("check mode ignores a stdout that cannot be written to")
+	}
+}
+
+// The remaining error returns: a scratch folder that cannot be made, an output
+// file that cannot be written, and a differing output that cannot be reported.
+func TestRunReportsFileAndScratchErrors(t *testing.T) {
+	blocker := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(blocker, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", blocker)
+	if err := run([]string{"-only", "sac", "-out", t.TempDir()}, &bytes.Buffer{}, fakeCommand); err == nil {
+		t.Error("a scratch folder that cannot be made is accepted")
+	}
+	t.Setenv("TMPDIR", t.TempDir())
+
+	out := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(out, "sac", "expected-output.txt"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := run([]string{"-only", "sac", "-out", out}, &bytes.Buffer{}, fakeCommand); err == nil {
+		t.Error("an output that cannot be written is accepted")
+	}
+
+	out = t.TempDir()
+	if err := os.MkdirAll(filepath.Join(out, "sac"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(out, "sac", "expected-output.txt"), []byte("stale"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := run([]string{"-check", "-only", "sac", "-out", out}, failingWriter{}, fakeCommand); err == nil {
+		t.Error("a differing output is reported to a stdout that cannot be written to")
 	}
 }

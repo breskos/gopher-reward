@@ -14,7 +14,9 @@ import (
 	"github.com/breskos/gopher-reward/envs"
 	"github.com/breskos/gopher-reward/eval"
 	"github.com/breskos/gopher-reward/export"
+	"github.com/breskos/gopher-reward/pg"
 	"github.com/breskos/gopher-reward/sac"
+	"github.com/breskos/gopher-reward/space"
 )
 
 // trainCommand trains an algorithm on a built-in environment, evaluates the
@@ -22,9 +24,10 @@ import (
 func trainCommand(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("train", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	envName := fs.String("env", "", "environment: cartpole (with dqn) or pendulum (with sac)")
-	algo := fs.String("algo", "", "algorithm: dqn or sac")
-	steps := fs.Int("steps", 0, "environment steps (default: 80,000 for dqn, 15,000 for sac)")
+	envName := fs.String("env", "", "environment: cartpole, pendulum or mountaincar")
+	algo := fs.String("algo", "", "algorithm: dqn (cartpole), sac (pendulum, mountaincar), ppo or a2c (any)")
+	steps := fs.Int("steps", 0, "environment steps (default: 80,000 for dqn, 15,000 for sac, 300,000 for ppo and a2c)")
+	scale := fs.Float64("scale", 1, "reward scale for ppo and a2c; 0.1 is needed on the pendulum")
 	seed := fs.Uint64("seed", 1, "seed of the run")
 	episodes := fs.Int("episodes", 100, "episodes of the final evaluation")
 	out := fs.String("out", "", "file for the trained network (gopher-learn format, loadable again)")
@@ -41,6 +44,15 @@ func trainCommand(args []string, stdout, stderr io.Writer) error {
 	e, err := makeEnv(*envName)
 	if err != nil {
 		return err
+	}
+	if *scale != 1 {
+		if *algo != "ppo" && *algo != "a2c" {
+			return errors.New("-scale applies to ppo and a2c only")
+		}
+		e, err = env.ScaleReward(e, *scale)
+		if err != nil {
+			return err
+		}
 	}
 	ctx := context.Background()
 
@@ -69,8 +81,27 @@ func trainCommand(args []string, stdout, stderr io.Writer) error {
 			return fmt.Errorf("sac: %w", err)
 		}
 		net, policy = res.Actor, sac.Deterministic(res)
+	case "ppo", "a2c":
+		n := *steps
+		if n == 0 {
+			n = 300_000
+		}
+		method := pg.PPO
+		if *algo == "a2c" {
+			method = pg.A2C
+		}
+		res, err := pg.Train(ctx, e, pg.Config{Method: method, TotalSteps: n, Seed: *seed}, nil)
+		if err != nil {
+			return fmt.Errorf("%s: %w", *algo, err)
+		}
+		net = res.Actor
+		if box, ok := e.ActionSpace().(space.Box); ok {
+			policy = pg.Mean(res.Actor, box)
+		} else {
+			policy = pg.Greedy(res.Actor)
+		}
 	default:
-		return fmt.Errorf("unknown -algo %q: use dqn or sac", *algo)
+		return fmt.Errorf("unknown -algo %q: use dqn, sac, ppo or a2c", *algo)
 	}
 
 	sum, err := eval.Run(ctx, e, policy, eval.Config{Episodes: *episodes, Seed: 1001})
@@ -99,8 +130,10 @@ func makeEnv(name string) (env.Env, error) {
 		return envs.NewCartPole(nil)
 	case "pendulum":
 		return envs.NewPendulum(nil)
+	case "mountaincar":
+		return envs.NewMountainCar(nil)
 	case "":
-		return nil, errors.New("train needs -env: cartpole or pendulum")
+		return nil, errors.New("train needs -env: cartpole, pendulum or mountaincar")
 	}
-	return nil, fmt.Errorf("unknown -env %q: use cartpole or pendulum", name)
+	return nil, fmt.Errorf("unknown -env %q: use cartpole, pendulum or mountaincar", name)
 }

@@ -4,6 +4,7 @@ import (
 	"math/rand/v2"
 
 	"github.com/breskos/gopher-learn/nn"
+	"github.com/breskos/gopher-reward/internal/infer"
 )
 
 // optimize updates the policy and the critic on one rollout. It returns the
@@ -18,12 +19,13 @@ func optimize(cfg Config, beta float64, h *polHead, returns []float64,
 	}
 
 	entropyMean := 0.0
-	for _, x := range xs {
-		y, err := actor.Predict(x)
+	pred := infer.NewCache()
+	for i, x := range xs {
+		y, err := pred.Predict(actor, x)
 		if err != nil {
 			return 0, 0, 0, err
 		}
-		entropyMean += h.entropy(y)
+		entropyMean += h.entropy(i, y)
 	}
 	entropyMean /= float64(n)
 
@@ -78,8 +80,9 @@ func optimize(cfg Config, beta float64, h *polHead, returns []float64,
 // one, with the mean of log π_old − log π over the sampled actions.
 func approxKL(actor *nn.Network, xs [][]float64, h *polHead) (float64, error) {
 	sum := 0.0
+	pred := infer.NewCache()
 	for i, x := range xs {
-		y, err := actor.Predict(x)
+		y, err := pred.Predict(actor, x)
 		if err != nil {
 			return 0, err
 		}

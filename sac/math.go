@@ -46,13 +46,21 @@ func squash(y, eps, center, scale []float64) (a, u []float64, logp float64) {
 	d := len(eps)
 	a = make([]float64, d)
 	u = make([]float64, d)
+	logp = squashInto(a, u, y, eps, center, scale)
+	return a, u, logp
+}
+
+// squashInto is squash with the action and the pre-squash value written to a and
+// u, which must hold len(eps) values each. It returns the log density.
+func squashInto(a, u, y, eps, center, scale []float64) (logp float64) {
+	d := len(eps)
 	for j := range d {
 		ls, _ := clampLogStd(y[d+j])
 		u[j] = y[j] + math.Exp(ls)*eps[j]
 		a[j] = center[j] + scale[j]*math.Tanh(u[j])
 		logp += -0.5*eps[j]*eps[j] - ls - 0.5*log2Pi - logOneMinusTanhSq(u[j]) - math.Log(scale[j])
 	}
-	return a, u, logp
+	return logp
 }
 
 // actorLoss is the loss of the actor on one sample, alpha·log π(a|s) − Q(s, a),

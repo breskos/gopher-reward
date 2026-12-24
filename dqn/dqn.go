@@ -1,12 +1,17 @@
 // Package dqn trains a value network for discrete actions with deep Q-learning:
 // a replay buffer of past transitions, a target network that changes slowly,
-// and optionally the double estimate of the target.
+// and optionally the double estimate of the target, n-step returns, dueling
+// heads, distributional (quantile) values and noisy networks.
 //
-// The network maps an observation to one Q-value per action. Its update is the
-// gradient of the (Huber) loss on the Q-value of the action that was taken,
-// given to gopher-learn as nn.Network.TrainBatchGradient. The replay buffer is
-// a transition.Log, so the transitions are the same ones the evaluation and the
-// off-policy estimators read.
+// The standard network maps an observation to one Q-value per action. Its update
+// is the gradient of the (Huber) loss on the Q-value of the action that was
+// taken, given to gopher-learn as nn.Network.TrainBatchGradient. The variants
+// use a trunk network and a linear head, which are trained the same way; when
+// the run ends, the variant is folded into one network with one output per
+// action, so Result.Q is an ordinary network for every configuration.
+//
+// The replay buffer is a transition.Log, so the transitions are the same ones
+// the evaluation and the off-policy estimators read.
 //
 // A run is a pure function of its seed.
 package dqn
@@ -17,10 +22,12 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
+	"slices"
 
 	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/env"
 	"github.com/breskos/gopher-reward/eval"
+	"github.com/breskos/gopher-reward/internal/mask"
 	"github.com/breskos/gopher-reward/space"
 	"github.com/breskos/gopher-reward/transition"
 )
@@ -30,7 +37,8 @@ import (
 type Config struct {
 	// TotalSteps is the number of environment steps; required.
 	TotalSteps int
-	// Hidden holds the neurons of each hidden layer. Default {64, 64}.
+	// Hidden holds the neurons of each hidden layer. Default {64, 64}. The
+	// variants (Dueling, Quantiles, Noisy) need at least one hidden layer.
 	Hidden []int
 	// Gamma is the discount factor. Default 0.99.
 	Gamma float64
@@ -41,6 +49,12 @@ type Config struct {
 	BufferSize int
 	// BatchSize is the number of transitions per update. Default 64.
 	BatchSize int
+	// NSteps is the length of the returns stored in the replay buffer: the target
+	// of a transition is the discounted sum of NSteps rewards and the value of
+	// the state NSteps later. Default 1, the usual one-step target. Transitions
+	// of a truncated episode whose last window is incomplete are not stored; a
+	// terminated episode ends every window at its terminal state, as usual.
+	NSteps int
 	// Prioritized samples the replay buffer in proportion to the size of the
 	// TD errors, so that the transitions the network gets wrong are replayed
 	// more often, and corrects the bias with importance weights. The
@@ -69,11 +83,29 @@ type Config struct {
 	// than every threshold tried (see docs/dqn.md).
 	Huber float64
 	// EpsilonStart and EpsilonEnd bound the exploration rate, which decays
-	// linearly over EpsilonSteps. Defaults 1, 0.05 and 10,000 steps.
+	// linearly over EpsilonSteps. Defaults 1, 0.05 and 10,000 steps. Noisy
+	// networks explore with their noise instead and ignore these fields.
 	EpsilonStart, EpsilonEnd float64
 	EpsilonSteps             int
 	// MaxGradNorm clips the overall gradient norm of each update. Default 10.
 	MaxGradNorm float64
+	// Dueling splits the head into a state value and an advantage per action,
+	// Q(s,a) = V(s) + A(s,a) − mean over a of A(s,·) (Wang et al., 2016).
+	Dueling bool
+	// Quantiles, when above one, learns the distribution of the return with
+	// that many quantiles per action (QR-DQN, Dabney et al., 2018) and acts on
+	// its mean. The quantile Huber loss has threshold 1. Zero or one learns the
+	// expected value.
+	Quantiles int
+	// Noisy replaces the ε-greedy exploration by noisy linear output layers
+	// with learned noise (Fortunato et al., 2018): the weights of the head are
+	// the mean plus the standard deviation times factorised Gaussian noise, which
+	// is resampled for every action and every update. The noise is off for
+	// Greedy and for the network in Result.Q.
+	Noisy bool
+	// NoisySigma is the initial scale of the noise. Default 0.5 (the value of
+	// the paper). It is used only with Noisy.
+	NoisySigma float64
 	// KeepBest returns the best network seen during training instead of the last
 	// one. Every CheckEvery steps the greedy policy is scored on CheckEpisodes
 	// episodes of CheckEnv, a separate environment, and the best score wins;
@@ -90,6 +122,12 @@ type Config struct {
 	// It must be a fresh environment, not the one being trained, which the
 	// checks would otherwise reset.
 	CheckEnv func() env.Env
+	// ActionMask returns for an observation which actions are allowed: true for
+	// each allowed action. Forbidden actions are never played, neither by
+	// exploration nor by the greedy choice, and they are excluded from the
+	// maximum over the next state's actions. Nil allows every action. Evaluate
+	// the trained network with MaskedGreedy and the same mask.
+	ActionMask func(obs []float64) []bool
 	// Seed drives the environment, the exploration, the initialization and the
 	// sampling of the replay buffer.
 	Seed uint64
@@ -97,7 +135,9 @@ type Config struct {
 
 // Result is the outcome of a run.
 type Result struct {
-	// Q maps an observation to the Q-value of every action.
+	// Q maps an observation to the Q-value of every action. Every variant is
+	// folded into this one network, so Greedy works on it for every
+	// configuration.
 	Q *nn.Network
 	// Returns holds the return of every finished episode, in order.
 	Returns []float64
@@ -109,6 +149,13 @@ type Result struct {
 	// KeepBest is set; both are zero otherwise.
 	BestScore float64
 	BestStep  int
+}
+
+// pending is one step of an n-step window that has not been stored yet.
+type pending struct {
+	state  []float64
+	action int
+	reward float64
 }
 
 // Train learns Q on e and returns the network. The environment must have a
@@ -132,18 +179,11 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 	if err != nil {
 		return nil, fmt.Errorf("dqn: reset: %w", err)
 	}
-	q, err := nn.New(nn.Config{
-		Inputs:           len(obs),
-		Hidden:           cfg.Hidden,
-		Outputs:          d.N(),
-		HiddenActivation: nn.ReLU,
-		OutputActivation: nn.Linear,
-		Rand:             netRng,
-	})
+	q, err := newLearner(cfg, len(obs), d.N(), netRng)
 	if err != nil {
-		return nil, fmt.Errorf("dqn: network: %w", err)
+		return nil, err
 	}
-	target := q.Clone()
+	target := q.clone()
 	buffer, err := newReplay(cfg.BufferSize, cfg.Prioritized, cfg.PriorityAlpha)
 	if err != nil {
 		return nil, err
@@ -154,44 +194,72 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 		ClipNorm:     cfg.MaxGradNorm,
 		Rand:         netRng,
 	}
+	gammaN := math.Pow(cfg.Gamma, float64(cfg.NSteps))
 
-	res := &Result{Q: q}
-	var best *nn.Network
+	res := &Result{}
+	var best learner
 	bestScore := math.Inf(-1)
 	episodeReturn := 0.0
+	var window []pending
+	allowed := func(obs []float64) ([]bool, error) {
+		if cfg.ActionMask == nil {
+			return nil, nil
+		}
+		m := cfg.ActionMask(obs)
+		return m, mask.Check(m, d.N())
+	}
+	finish := func(err error) (*Result, error) {
+		if cfg.KeepBest && best == nil {
+			// No check ran: the run is shorter than CheckEvery after warm-up.
+			best = q.clone()
+		}
+		src := q
+		if cfg.KeepBest {
+			src = best
+		}
+		net, exportErr := src.export()
+		if exportErr != nil {
+			return res, errors.Join(err, exportErr)
+		}
+		res.Q = net
+		return res, err
+	}
+
 	for res.Steps < cfg.TotalSteps {
 		if err := ctx.Err(); err != nil {
-			return res, err
+			return finish(err)
 		}
-		eps := cfg.epsilon(res.Steps)
+		m, err := allowed(obs)
+		if err != nil {
+			return finish(err)
+		}
 		var a int
-		if exploreRng.Float64() < eps {
-			a = exploreRng.IntN(d.N())
-		} else {
-			qs, err := q.Predict(obs)
+		if cfg.Noisy {
+			a, err = q.noisyAct(obs, m, exploreRng)
 			if err != nil {
-				return res, err
+				return finish(err)
 			}
-			a = argmax(qs)
+		} else {
+			eps := cfg.epsilon(res.Steps)
+			if exploreRng.Float64() < eps {
+				a = mask.Random(exploreRng, m, d.N())
+			} else {
+				a, err = q.greedy(obs, m)
+				if err != nil {
+					return finish(err)
+				}
+			}
 		}
 
 		st, err := e.Step([]float64{float64(a)})
 		if err != nil {
-			return res, fmt.Errorf("dqn: step: %w", err)
+			return finish(fmt.Errorf("dqn: step: %w", err))
 		}
 		res.Steps++
 		episodeReturn += st.Reward
-		// Done means termination only: a truncated episode is bootstrapped from
-		// its last observation, which is stored as NextState.
-		if err := buffer.append(transition.Transition{
-			State:       obs,
-			Action:      []float64{float64(a)},
-			Reward:      st.Reward,
-			NextState:   st.Observation,
-			Done:        st.Terminated,
-			Probability: 1,
-		}); err != nil {
-			return res, fmt.Errorf("dqn: transition: %w", err)
+		window, err = storeStep(buffer, window, cfg, obs, a, st, gammaN)
+		if err != nil {
+			return finish(err)
 		}
 
 		if st.Done() {
@@ -199,7 +267,7 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 			episodeReturn = 0
 			obs, err = e.Reset(envRng)
 			if err != nil {
-				return res, fmt.Errorf("dqn: reset: %w", err)
+				return finish(fmt.Errorf("dqn: reset: %w", err))
 			}
 		} else {
 			obs = st.Observation
@@ -208,93 +276,111 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 		if res.Steps < cfg.Warmup || buffer.Len() < cfg.BatchSize {
 			continue
 		}
-		if err := update(q, target, buffer, cfg, step, batchRng, cfg.priorityBeta(res.Steps)); err != nil {
-			return res, err
+		batch, slots, weights, err := buffer.sample(batchRng, cfg.BatchSize, cfg.priorityBeta(res.Steps))
+		if err != nil {
+			return finish(fmt.Errorf("dqn: sample: %w", err))
+		}
+		errs, err := q.learn(batch, weights, target, learnParams{
+			gamma: gammaN, step: step, rng: batchRng, double: cfg.Double, huber: cfg.Huber,
+			mask: cfg.ActionMask,
+		})
+		if err != nil {
+			return finish(err)
+		}
+		if err := buffer.updatePriorities(slots, errs); err != nil {
+			return finish(err)
 		}
 		res.Updates++
 		if cfg.TargetTau > 0 {
-			if err := target.Blend(q, cfg.TargetTau); err != nil {
-				return res, err
+			if err := target.blend(q, cfg.TargetTau); err != nil {
+				return finish(err)
 			}
 		} else if res.Updates%cfg.TargetEvery == 0 {
-			target = q.Clone()
+			target = q.clone()
 		}
 		if cfg.KeepBest && res.Steps%cfg.CheckEvery == 0 {
 			score, err := checkScore(ctx, q, cfg)
 			if err != nil {
-				return res, err
+				return finish(err)
 			}
 			if score > bestScore {
-				bestScore, best = score, q.Clone()
+				bestScore, best = score, q.clone()
 				res.BestScore, res.BestStep = score, res.Steps
 			}
 		}
 	}
-	if cfg.KeepBest {
-		if best == nil {
-			// No check ran: the run is shorter than CheckEvery after warm-up.
-			best = q.Clone()
-		}
-		res.Q = best
+	return finish(nil)
+}
+
+// storeStep adds a step to the n-step window and stores every return that is
+// complete. With NSteps one, every step is stored at once, as in one-step
+// learning. A terminal step ends all windows: the remaining steps are stored
+// with no next value. A truncated episode drops its incomplete windows, since
+// their next state is not an n-step successor.
+func storeStep(buffer *replay, window []pending, cfg Config, obs []float64, a int, st env.Step, gammaN float64) ([]pending, error) {
+	state := obs
+	if cfg.NSteps > 1 {
+		state = slices.Clone(obs)
 	}
-	return res, nil
+	window = append(window, pending{state: state, action: a, reward: st.Reward})
+	if len(window) == cfg.NSteps {
+		if err := buffer.append(returnTransition(window, cfg.Gamma, st.Observation, st.Terminated)); err != nil {
+			return window, fmt.Errorf("dqn: transition: %w", err)
+		}
+		window = window[1:]
+	}
+	if st.Terminated {
+		for len(window) > 0 {
+			if err := buffer.append(returnTransition(window, cfg.Gamma, st.Observation, true)); err != nil {
+				return window, fmt.Errorf("dqn: transition: %w", err)
+			}
+			window = window[1:]
+		}
+	}
+	if st.Done() && !st.Terminated {
+		window = window[:0]
+	}
+	return window, nil
+}
+
+// returnTransition is the transition from the first step of the window: its
+// reward is the discounted sum of the rewards of the window.
+func returnTransition(window []pending, gamma float64, next []float64, done bool) transition.Transition {
+	var ret float64
+	g := 1.0
+	for _, p := range window {
+		ret += g * p.reward
+		g *= gamma
+	}
+	return transition.Transition{
+		State:       window[0].state,
+		Action:      []float64{float64(window[0].action)},
+		Reward:      ret,
+		NextState:   next,
+		Done:        done,
+		Probability: 1,
+	}
 }
 
 // checkScore returns the mean return of the greedy policy of q on the check
 // episodes. The check seed is fixed, so every check starts from the same states.
-func checkScore(ctx context.Context, q *nn.Network, cfg Config) (float64, error) {
-	sum, err := eval.Run(ctx, cfg.CheckEnv(), Greedy(q), eval.Config{Episodes: cfg.CheckEpisodes, Seed: 5001})
+func checkScore(ctx context.Context, q learner, cfg Config) (float64, error) {
+	policy := func(obs []float64) []float64 {
+		var m []bool
+		if cfg.ActionMask != nil {
+			m = cfg.ActionMask(obs)
+		}
+		a, err := q.greedy(obs, m)
+		if err != nil {
+			return []float64{0}
+		}
+		return []float64{float64(a)}
+	}
+	sum, err := eval.Run(ctx, cfg.CheckEnv(), policy, eval.Config{Episodes: cfg.CheckEpisodes, Seed: 5001})
 	if err != nil {
 		return 0, fmt.Errorf("dqn: check: %w", err)
 	}
 	return sum.MeanReturn, nil
-}
-
-// update makes one gradient step on a batch of the replay buffer. With
-// priorities, each transition's loss is weighted by its importance weight, and
-// its TD error sets its new priority.
-func update(q, target *nn.Network, buffer *replay, cfg Config, step nn.Step, rng *rand.Rand, beta float64) error {
-	batch, slots, weights, err := buffer.sample(rng, cfg.BatchSize, beta)
-	if err != nil {
-		return fmt.Errorf("dqn: sample: %w", err)
-	}
-	n := len(batch)
-	xs := make([][]float64, n)
-	acts := make([]int, n)
-	targets := make([]float64, n)
-	for i, t := range batch {
-		xs[i] = t.State
-		acts[i] = int(t.Action[0])
-		var qNextOnline []float64
-		if cfg.Double && !t.Done {
-			qNextOnline, err = q.Predict(t.NextState)
-			if err != nil {
-				return err
-			}
-		}
-		var qNextTarget []float64
-		if !t.Done {
-			qNextTarget, err = target.Predict(t.NextState)
-			if err != nil {
-				return err
-			}
-		}
-		targets[i] = Targets(t.Reward, t.Done, cfg.Gamma, qNextOnline, qNextTarget, cfg.Double)
-	}
-
-	errs := make([]float64, n)
-	grad := func(k int, y, dz []float64) float64 {
-		e := y[acts[k]] - targets[k]
-		errs[k] = e
-		g, loss := HuberGradient(e, cfg.Huber)
-		// Only the Q-value of the action taken has an error; the others get no gradient.
-		dz[acts[k]] = weights[k] * g
-		return weights[k] * loss
-	}
-	if _, err := q.TrainBatchGradient(xs, grad, step); err != nil {
-		return fmt.Errorf("dqn: update: %w", err)
-	}
-	return buffer.updatePriorities(slots, errs)
 }
 
 // priorityBeta returns the importance-weight exponent after the given number
@@ -311,6 +397,12 @@ func (c Config) priorityBeta(steps int) float64 {
 func (c Config) epsilon(steps int) float64 {
 	frac := math.Min(1, float64(steps)/float64(c.EpsilonSteps))
 	return c.EpsilonStart + frac*(c.EpsilonEnd-c.EpsilonStart)
+}
+
+// variant reports whether the run uses a trunk with a head, which Dueling,
+// Quantiles and Noisy need.
+func (c Config) variant() bool {
+	return c.Dueling || c.Quantiles > 1 || c.Noisy
 }
 
 // Greedy returns the policy that plays the action with the highest Q-value.
@@ -338,6 +430,12 @@ func (c Config) withDefaults() (Config, error) {
 	if !(c.Gamma > 0 && c.Gamma <= 1) {
 		return c, errors.New("dqn: Gamma must be in (0, 1]")
 	}
+	if c.NSteps == 0 {
+		c.NSteps = 1
+	}
+	if c.NSteps < 1 {
+		return c, errors.New("dqn: NSteps must be at least 1")
+	}
 	if c.LearningRate == 0 {
 		c.LearningRate = 1e-3
 	}
@@ -363,6 +461,20 @@ func (c Config) withDefaults() (Config, error) {
 		if !(c.PriorityAlpha > 0 && c.PriorityAlpha <= 1) || !(c.PriorityBeta >= 0 && c.PriorityBeta <= 1) {
 			return c, errors.New("dqn: PriorityAlpha must be in (0, 1] and PriorityBeta in [0, 1]")
 		}
+	}
+	if c.Quantiles < 0 {
+		return c, errors.New("dqn: Quantiles must not be negative")
+	}
+	if c.Noisy {
+		if c.NoisySigma == 0 {
+			c.NoisySigma = 0.5
+		}
+		if !(c.NoisySigma > 0) || math.IsInf(c.NoisySigma, 0) {
+			return c, errors.New("dqn: NoisySigma must be positive and finite")
+		}
+	}
+	if c.variant() && len(c.Hidden) == 0 {
+		return c, errors.New("dqn: the dueling, distributional and noisy variants need at least one hidden layer")
 	}
 	if c.KeepBest {
 		if c.CheckEnv == nil {

@@ -1,0 +1,230 @@
+package offline
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"math/rand/v2"
+
+	"github.com/breskos/gopher-learn/nn"
+	"github.com/breskos/gopher-reward/space"
+	"github.com/breskos/gopher-reward/transition"
+)
+
+// ContinuousConfig configures TrainContinuousIQL. Zero fields take the defaults.
+type ContinuousConfig struct {
+	// Hidden holds the neurons of each hidden layer, ReLU. Default {64, 64}.
+	Hidden []int
+	// Gamma is the discount factor. Default 0.99.
+	Gamma float64
+	// Tau moves the target critics towards the critics after every step. Default 0.005.
+	Tau float64
+	// LearningRate is the Adam step size. Default 3e-4.
+	LearningRate float64
+	// BatchSize is the number of transitions per step. Default 256.
+	BatchSize int
+	// Steps is the number of gradient steps. Default 50,000.
+	Steps int
+	// Expectile is the expectile of the value function, in (0.5, 1). Default 0.7.
+	Expectile float64
+	// Temperature is the inverse temperature of the advantage weights. Default 3.
+	Temperature float64
+	// Seed drives the initialization and the sampling.
+	Seed uint64
+}
+
+// ContinuousResult holds the policy learned from a log of continuous actions. The
+// actor's outputs are squashed by tanh into the box.
+type ContinuousResult struct {
+	Actor         *nn.Network
+	Center, Scale []float64
+	Steps         int
+}
+
+// Policy returns the action of the actor in obs, inside the box.
+func (r *ContinuousResult) Policy(obs []float64) []float64 {
+	y, err := r.Actor.Predict(obs)
+	if err != nil {
+		return make([]float64, len(r.Scale))
+	}
+	a := make([]float64, len(y))
+	for j := range y {
+		a[j] = r.Center[j] + r.Scale[j]*math.Tanh(y[j])
+	}
+	return a
+}
+
+// TrainContinuousIQL learns a policy for a Box from the log alone (Kostrikov et al.,
+// 2022). Two critics learn Q(s,a) by the TD error towards r + γV(s'), where the
+// value V(s) is the expectile of the target critics' values of the logged actions,
+// so the values never query an action outside the log. The policy follows the
+// advantage-weighted regression onto the logged actions, with weights
+// exp(β(Q − V)) capped at 100.
+func TrainContinuousIQL(ctx context.Context, data []transition.Transition, box space.Box, cfg ContinuousConfig) (*ContinuousResult, error) {
+	cfg, err := cfg.withDefaults()
+	if err != nil {
+		return nil, err
+	}
+	if len(data) == 0 {
+		return nil, errors.New("offline: the log is empty")
+	}
+	dim := box.Dim()
+	d := len(data[0].State)
+	if err := checkBox(data, dim); err != nil {
+		return nil, err
+	}
+	low, high := box.Low(), box.High()
+	center := make([]float64, dim)
+	scale := make([]float64, dim)
+	for j := range dim {
+		center[j] = (low[j] + high[j]) / 2
+		scale[j] = (high[j] - low[j]) / 2
+		if !(scale[j] > 0) {
+			return nil, fmt.Errorf("offline: action dimension %d has an empty range", j)
+		}
+	}
+	rng := rand.New(rand.NewPCG(cfg.Seed, 11))
+	actor, err := newNet(d, cfg.Hidden, dim, rng)
+	if err != nil {
+		return nil, err
+	}
+	var qs, qts [2]*nn.Network
+	for i := range qs {
+		qs[i], err = newNet(d+dim, cfg.Hidden, 1, rng)
+		if err != nil {
+			return nil, err
+		}
+		qts[i] = qs[i].Clone()
+	}
+	v, err := newNet(d, cfg.Hidden, 1, rng)
+	if err != nil {
+		return nil, err
+	}
+	stepQ := [2]nn.Step{stepOfCont(cfg, rng), stepOfCont(cfg, rng)}
+	stepV, stepPi := stepOfCont(cfg, rng), stepOfCont(cfg, rng)
+
+	for range cfg.Steps {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		idx := batch(rng, len(data), cfg.BatchSize)
+		xs := make([][]float64, len(idx))
+		xa := make([][]float64, len(idx))
+		states := make([][]float64, len(idx))
+		for k, i := range idx {
+			t := data[i]
+			states[k] = t.State
+			xs[k] = t.State
+			xa[k] = append(append([]float64(nil), t.State...), t.Action...)
+		}
+
+		// V: expectile of the smaller target critic at the logged action.
+		qTarget := make([]float64, len(idx))
+		for k := range idx {
+			a := math.Min(qOf(qts[0], xa[k]), qOf(qts[1], xa[k]))
+			qTarget[k] = a
+		}
+		vGrad := func(k int, y, dz []float64) float64 {
+			u := qTarget[k] - y[0]
+			w := cfg.Expectile
+			if u < 0 {
+				w = 1 - cfg.Expectile
+			}
+			dz[0] = -2 * w * u
+			return w * u * u
+		}
+		if _, err := v.TrainBatchGradient(xs, vGrad, stepV); err != nil {
+			return nil, fmt.Errorf("offline: iql value: %w", err)
+		}
+
+		// Q: the TD error towards r + γ·V(s') for both critics.
+		ys := make([]float64, len(idx))
+		for k, i := range idx {
+			t := data[i]
+			ys[k] = t.Reward
+			if t.Done {
+				continue
+			}
+			vn, err := v.Predict(t.NextState)
+			if err != nil {
+				return nil, err
+			}
+			ys[k] += cfg.Gamma * vn[0]
+		}
+		for c := range qs {
+			qGrad := func(k int, y, dz []float64) float64 {
+				e := y[0] - ys[k]
+				dz[0] = e
+				return 0.5 * e * e
+			}
+			if _, err := qs[c].TrainBatchGradient(xa, qGrad, stepQ[c]); err != nil {
+				return nil, fmt.Errorf("offline: iql critic: %w", err)
+			}
+		}
+		for c := range qs {
+			if err := qts[c].Blend(qs[c], cfg.Tau); err != nil {
+				return nil, err
+			}
+		}
+
+		// Actor: advantage-weighted regression onto the logged actions.
+		weights := make([]float64, len(idx))
+		for k := range idx {
+			vs, err := v.Predict(xs[k])
+			if err != nil {
+				return nil, err
+			}
+			weights[k] = math.Min(math.Exp(cfg.Temperature*(qTarget[k]-vs[0])), 100)
+		}
+		piGrad := func(k int, y, dz []float64) float64 {
+			var loss float64
+			logged := data[idx[k]].Action
+			for j := range dz {
+				t := math.Tanh(y[j])
+				a := center[j] + scale[j]*t
+				e := a - logged[j]
+				dz[j] = 2 * weights[k] * e * scale[j] * (1 - t*t)
+				loss += weights[k] * e * e
+			}
+			return loss
+		}
+		if _, err := actor.TrainBatchGradient(states, piGrad, stepPi); err != nil {
+			return nil, fmt.Errorf("offline: iql actor: %w", err)
+		}
+	}
+	return &ContinuousResult{Actor: actor, Center: center, Scale: scale, Steps: cfg.Steps}, nil
+}
+
+// qOf returns the critic's value of the input x.
+func qOf(q *nn.Network, x []float64) float64 {
+	out, err := q.Predict(x)
+	if err != nil {
+		return math.Inf(-1)
+	}
+	return out[0]
+}
+
+func stepOfCont(cfg ContinuousConfig, rng *rand.Rand) nn.Step {
+	return nn.Step{Optimizer: nn.DefaultAdam(), LearningRate: cfg.LearningRate, ClipNorm: 10, Rand: rng}
+}
+
+func (c ContinuousConfig) withDefaults() (ContinuousConfig, error) {
+	if c.Hidden == nil {
+		c.Hidden = []int{64, 64}
+	}
+	defaultFloat(&c.Gamma, 0.99)
+	defaultFloat(&c.Tau, 0.005)
+	defaultFloat(&c.LearningRate, 3e-4)
+	defaultInt(&c.BatchSize, 256)
+	defaultInt(&c.Steps, 50_000)
+	defaultFloat(&c.Expectile, 0.7)
+	defaultFloat(&c.Temperature, 3)
+	if !(c.Gamma > 0 && c.Gamma <= 1) || !(c.Tau > 0 && c.Tau <= 1) || !(c.LearningRate > 0) || c.BatchSize < 1 || c.Steps < 1 {
+		return c, errors.New("offline: Gamma in (0, 1], Tau in (0, 1], and LearningRate, BatchSize, Steps positive")
+	}
+	if !(c.Expectile > 0.5 && c.Expectile < 1) || c.Temperature < 0 {
+		return c, errors.New("offline: Expectile must be in (0.5, 1) and Temperature not negative")
+	}
+	return c, nil
+}

@@ -19,11 +19,23 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | v0.3.0 | Policy gradients: actor-critic and PPO | done |
 | v0.4.0 | Value-based learning: DQN with a replay buffer | done |
 | v0.5.0 | Agents in production | done |
-| v0.6.0 | Temporal context: stacked states and recurrent policies | done; recurrent layers open (only if needed) |
+| v0.6.0 | Temporal context: stacked states and recurrent policies | done (recurrent PPO with GRU and LSTM solves delays 5 and 30) |
 | v0.7.0 | Continuous control: SAC | done |
-| v0.8.0 | Interop and tooling | open: policy-gradient training command, ONNX reader |
+| v0.8.0 | Interop and tooling | done (ONNX reader and writer for dense networks) |
 | v0.9.0 | Developer experience | in progress: examples and use cases done, guides open |
-| v1.0.0 | Stable API | planned |
+| v0.10.0 | DQN building blocks: dueling, n-step, noisy nets, distributional QR-DQN | done (cart-pole: noisy 500, n-step 499, dueling 425, quantiles 174 after 40,000 steps) |
+| v0.11.0 | Continuous control complete: TD3 (with DDPG as a preset), recurrent PPO for continuous actions | done (pendulum: TD3 −181, DDPG −178; recurrent PPO answers the cue exactly) |
+| v0.12.0 | Offline learning: behaviour cloning, CQL, IQL, BCQ, TD3+BC, continuous IQL | done |
+| v0.13.0 | Action masks for PPO, DQN and discrete SAC | done |
+| v0.14.0 | Export complete: recurrent layers in ONNX | done (GRU and LSTM round trip, checked by ONNX Runtime 1.19) |
+| v0.15.0 | Performance: benchmarks, allocation budget, profiles | done (allocations per step down 62–74 % for SAC, TD3, DQN; the comparison with other frameworks is kept outside the repository) |
+| v0.16.0 | Sample-efficient SAC variants: TQC and CrossQ | planned |
+| v0.17.0 | Trust region and gradient-free: TRPO and ARS | planned |
+| v0.18.0 | Imitation with demonstrations: GAIL | planned |
+| v0.19.0 | Goal-conditioned learning: HER | planned |
+| v1.0.0 | Stable API, all algorithms above complete | planned |
+
+Performance and efficiency are gates of every version, not only of v0.15: each new algorithm comes with an allocation check per step and a benchmark in `bench_test.go` (see v0.15).
 
 ## v0.1.0 — Environments, rewards and transitions
 
@@ -87,7 +99,8 @@ Goal: the reason gopher-reward exists. An agent that runs inside a Go service an
 Goal: decisions that depend on more than the current state.
 
 - **Done:** stacked states (the last k observations) as a wrapper first, `env.Stack`: they work with every algorithm above. DQN solves a two-step memory task with them (0.487 without, 1.000 with the last two observations).
-- GRU and LSTM layers with backpropagation through time on truncated sequences, and a recurrent PPO; only as far as stacked states are shown not to be enough on the test environments. The layers are written for policies here, not as a general deep-learning library.
+- **Done:** GRU and LSTM layers with hand-written backpropagation through time (checked against numerical gradients) and a recurrent PPO in the `recurrent` package. Both cells solve `envs.DelayedCue` with delay 5 and delay 30 without stacking (1.000 on 500 episodes). The earlier single-step actor-critic stayed at chance for delay 30; clipped PPO over whole episodes with GAE did not.
+- **Done in v0.14:** the ONNX export of the recurrent layers (see v0.14).
 
 ## v0.7.0 — Continuous control: SAC
 
@@ -101,7 +114,8 @@ Goal: an off-policy algorithm for continuous actions. Soft actor-critic with two
 
 - **Done:** ONNX export of networks through gopher-learn (`export`), with the meaning of the outputs per algorithm. The export is checked for determinism, not by an ONNX runtime.
 - **Done:** the `gopher-reward` command: `eval` (offline estimates of a saved bandit policy on a CSV log), `serve` (an agent over HTTP, with its state saved on shutdown) and `train` (DQN on cart-pole, SAC on the pendulum, network written in the gopher-learn format and optionally as ONNX). See [docs/tooling.md](docs/tooling.md).
-- **Open:** training of policy gradients from the command, and a reader for the ONNX files.
+- **Done:** training of policy gradients from the command: `gopher-reward train -algo ppo|a2c` on any built-in environment, with `-scale` for the continuous ones.
+- **Done:** a reader for the ONNX files (`export.ReadNetwork`, `export.LoadNetwork`): a protobuf decoder in the package and the rebuilding of the dense network from the graph. Round trips and corrupted files are tested; the synthetic data set `export/onnx` is read back in the data tests.
 
 ## v0.9.0 — Developer experience
 
@@ -111,11 +125,88 @@ Guides for every algorithm, runnable examples with their output, error messages 
 - **Done:** five use cases with known truths (pricing, churn, inventory, maintenance, HVAC): simulators, data sets, examples and measurements over several seeds in [docs/usecases.md](docs/usecases.md). They show where the methods work and where they fail.
 - **Open:** guides for policy gradients and for the use cases' lessons are partly written; error messages that say what to do are not reviewed yet.
 
+## v0.10.0 — DQN building blocks
+
+Goal: the standard improvements of value-based learning, each one switchable, so that a rainbow-style agent is a configuration and not a fork.
+
+- **Done:** dueling networks, `dqn.Config.Dueling`: the head outputs a value and an advantage per action; folded into one network with one output per action for `Result.Q`.
+- **Done:** n-step returns, `dqn.Config.NSteps`, with the discount `Gamma` to the power `NSteps`; a terminal step ends every window, a truncated episode drops its incomplete windows.
+- **Done:** noisy networks, `dqn.Config.Noisy` with `NoisySigma`: factorised Gaussian noise in the head, resampled for each action and update; it replaces ε-greedy.
+- **Done:** distributional QR-DQN, `dqn.Config.Quantiles`: quantile Huber loss, acting on the mean. C51 is not built; the quantile variant covers the distributional case.
+- **Done:** the variants are tested for the adjoint of the head mapping, the folding, the gradient of the quantile loss (against finite differences), the n-step returns, and that each variant learns cart-pole. See [docs/dqn.md](docs/dqn.md#variants).
+- **Not done:** the rainbow configuration with all switches on is not measured yet.
+
+## v0.11.0 — Continuous control complete
+
+Goal: every combination of discrete or continuous actions, with or without memory, has an algorithm.
+
+- **Done:** TD3 (twin critics, delayed policy updates, target smoothing) in `td3`. `Config.DDPG` is the preset for DDPG: one critic, a policy update at every step, no smoothing. Pendulum, 15,000 steps: TD3 −181, DDPG −178. See [docs/td3.md](docs/td3.md).
+- **Done:** recurrent PPO for continuous actions: `recurrent.Train` on a `space.Box` uses a Gaussian policy with one learned log deviation per action dimension, on top of the GRU or LSTM. `envs.NewDelayedTarget` is the continuous memory task; the recurrent policy answers the cue exactly after 150,000 steps (delay 5), the blind answer would score −1.
+- **Gate met:** the Gaussian gradients are checked against finite differences; TD3 and DDPG swing the pendulum up with fixed seeds; the recurrent Gaussian policy solves the delayed target.
+
+## v0.12.0 — Offline learning
+
+Goal: learn from logs, the transitions the service already recorded, and check the result with the estimator before it goes live.
+
+- **Done:** behaviour cloning (`offline.BehaviourCloning`) for discrete and continuous actions, the baseline.
+- **Done:** CQL (`offline.TrainDiscrete`, `offline.CQL`) and IQL (`offline.IQL`) for discrete actions; BCQ (`offline.BCQ`) for discrete actions.
+- **Done:** continuous IQL (`offline.TrainContinuousIQL`), TD3+BC (`td3.TrainOffline` with `BehaviourWeight`) and the conservative critic penalty for continuous actions (`ConservativeWeight`).
+- **Gate, met:** on a log of random cart-pole play, CQL, IQL and BCQ reach 160, 499 and 296 against 21 for behaviour cloning; on a pendulum log, TD3+BC, the conservative variant and continuous IQL keep the rod up (−182, −184, −191) without environment steps during learning; the doubly robust estimate agrees with the truth within 0.03 on a held-out contextual bandit log. See [docs/offline.md](docs/offline.md).
+- **Not in v0.12:** GAIL and other imitation from demonstrations without rewards (v0.18); recurrent offline learning.
+
+## v0.13.0 — Action masks
+
+Goal: an agent in a service must not choose an action that is not allowed (a price above a limit, a locked slot).
+
+- **Done:** `ActionMask` for PPO and A2C (`pg`), DQN in all its variants (`dqn`) and a discrete SAC (`sac.TrainDiscrete`, which the library did not have: its SAC was continuous only). Evaluation through `MaskedGreedy` and `GreedyDiscrete`. Shared code in `internal/mask`. See [docs/masks.md](docs/masks.md).
+- **Gate, met:** masked agents never play the forbidden arm (0 pulls in every algorithm); without a mask, PPO, DQN and discrete SAC learn from a −1 penalty on the forbidden arm alone to pick the best allowed arm.
+
+## v0.14.0 — Export complete
+
+- **Done:** ONNX export of the GRU and LSTM layers (`export.GRU`, `export.LSTM`, `export.SaveGRU`, `export.SaveLSTM`), with the state as inputs and outputs, so a recurrent policy runs outside Go. The GRU uses ONNX's gate convention (the update gate is one minus the package's, which the writer negates); the LSTM's gates are reordered to ONNX's i, o, f, c.
+- **Done:** readers `export.ReadGRU` and `export.ReadLSTM` (and `LoadGRU`, `LoadLSTM`) invert the conversion. `export.ReadNetwork` reads only dense networks, so the recurrent gate names the new readers.
+- **Gate met:** the round trip Go → ONNX → Go reproduces the outputs and states (`export/recurrent_test.go`); the models in `gopher-reward-data/export/recurrent` are read back in `internal/datatest` and checked by `verify_onnxruntime.py` with ONNX Runtime 1.19, with a largest difference of about 1e-7.
+
+## v0.15.0 — Performance
+
+Goal: measured efficiency, not claims. The numbers go into the documentation and every later version is compared with them.
+
+- **Done:** benchmarks for steps per second and allocations of every algorithm, the replay log and the environments (`bench_test.go` per package).
+- **Done:** allocation budgets (`budget_test.go`) for DQN, TD3, SAC, PPO and recurrent PPO, and for an environment step. The counts are taken on one processor, so they do not depend on the machine.
+- **Done:** profiles (pprof) of the hot paths, with the findings in [docs/performance.md](docs/performance.md). The largest cost in the training loops is the goroutine hand-off in `gopher-learn/nn`, which the parallel batch arithmetic pays for.
+- **Done, changed:** the replay sampling (`transition.Log.SampleInto`), the per-sample predictions (`internal/infer`), the SAC and TD3 update buffers and the recurrent cells no longer allocate per sample or per step. Every change left the seeded training results bit for bit unchanged.
+- **Changed:** the comparison with another framework is not in the repository, by the maintainer's decision. The repository reports its own numbers in `docs/performance.md`.
+- **Gate:** no regression against the benchmark numbers of the documentation beyond an agreed tolerance; the allocation budgets are enforced by the tests.
+
+## v0.16.0 — Sample-efficient SAC variants
+
+- **Planned:** TQC (quantile critics with truncation) in `sac.Config.Critic`.
+- **Planned:** CrossQ (no target networks, batch normalisation in the critics). It needs batch normalisation in gopher-learn; if that is missing, it is built there first.
+- **Gate:** the pendulum and the mountain car reach the same return as SAC with fewer environment steps, measured over several seeds.
+
+## v0.17.0 — Trust region and gradient-free
+
+- **Planned:** TRPO with conjugate gradient and a line search, in `pg.TRPO`.
+- **Planned:** ARS (augmented random search) for small policies, parallel over the environment pool.
+- **Gate:** TRPO and ARS solve the pendulum and cart-pole with fixed seeds; the trust region of TRPO is tested to keep the KL divergence under its limit.
+
+## v0.18.0 — Imitation with demonstrations
+
+- **Planned:** GAIL with a discriminator, reusing the policy gradient code of PPO.
+- **Gate:** on the pendulum, a policy trained from expert demonstrations reaches the expert's return within a fixed tolerance.
+
+## v0.19.0 — Goal-conditioned learning
+
+- **Planned:** an environment type with goals (`envs.GoalEnv`) and HER (hindsight experience replay) for off-policy algorithms with a replay buffer.
+- **Gate:** a goal-reaching environment is solved with HER and not without it.
+
 ## v1.0.0 — Stable API
 
+- All algorithms of v0.10 to v0.19 done, with their gates
 - No breaking changes without a major version
 - Test coverage above 85 % in every package
 - Complete documentation and guides
+- The benchmark comparison of v0.15 is current
 
 ## Not planned
 

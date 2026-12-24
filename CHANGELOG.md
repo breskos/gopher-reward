@@ -1,9 +1,77 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [Unreleased] Performance
+
+### Added
+- Benchmarks (`bench_test.go`) for the environment steps, the replay log, the sum tree and the training of every algorithm.
+- Allocation budgets (`budget_test.go`) for DQN, TD3, SAC, PPO and recurrent PPO, and for an environment step. The counts are taken on one processor (`internal/budget`).
+- **`transition.Log.SampleInto`:** samples into a batch that the caller reuses; it allocates nothing once the batch is large enough.
+- `docs/performance.md`: the measurements, the profile findings, and what is not done yet.
+
+### Changed
+- Training allocates far less: per environment step, DQN 273 → 70, SAC 2,070 → 530, TD3 1,043 → 400, PPO 47 → 33, recurrent PPO 88 → 33 (all processors). The seeded results are bit for bit unchanged.
+- SAC, discrete SAC, TD3, DQN and PPO evaluate the networks of a batch through `internal/infer`, which keeps one predictor per network, and SAC and TD3 reuse their update buffers.
+- The GRU and LSTM keep the gates of an episode in one buffer and reuse their backward-pass vectors.
+
+## [Unreleased] ONNX export of recurrent layers
+
+### Added
+- **`export.SaveGRU`, `export.SaveLSTM`, `export.GRU`, `export.LSTM`:** write the GRU and the LSTM as ONNX, with their states as inputs and outputs. The GRU and the LSTM gates are converted to the ONNX conventions.
+- **`export.LoadGRU`, `export.ReadGRU`, `export.LoadLSTM`, `export.ReadLSTM`:** read them back; the round trip reproduces the steps to float32 precision.
+- The ONNX Runtime check: the models in `gopher-reward-data/export/recurrent` run in ONNX Runtime 1.19 with a largest difference of about 1e-7 (`verify_onnxruntime.py`).
+
+## [Unreleased] Action masks
+
+### Added
+- **`Config.ActionMask`** in `pg` (PPO and A2C), `dqn` (every variant) and the new **`sac.TrainDiscrete`** with `sac.DiscreteConfig.ActionMask`. Masked actions get probability zero, are never played, and are excluded from the targets. Evaluate with `pg.MaskedGreedy`, `dqn.MaskedGreedy` or `sac.GreedyDiscrete`. See [docs/masks.md](docs/masks.md).
+- **`sac.TrainDiscrete`:** soft actor-critic for discrete actions, with a learned temperature (target entropy 0.98·log n).
+- **`internal/mask`:** the shared mask helpers.
+
+## [Unreleased] Offline learning
+
+### Added
+- **`offline`:** behaviour cloning for discrete and continuous actions; `TrainDiscrete` with CQL, IQL and BCQ; `TrainContinuousIQL`. Learned from random cart-pole play, CQL reaches 160 and IQL 499 against 21 for behaviour cloning. See [docs/offline.md](docs/offline.md).
+- **`td3.TrainOffline`:** TD3+BC (`Config.BehaviourWeight`) and the conservative critic penalty (`Config.ConservativeWeight`) on a pendulum log, without environment steps during learning (−182 and −184 after 20,000 steps).
+- **`td3.Config`:** `ConservativeSamples` for the penalty.
+- The off-policy check: the doubly robust estimate of a learned policy agrees with its own average reward within 0.03 on a held-out contextual bandit log.
+
+### Changed
+- **`td3`:** the online and the offline paths share one updater. The online results are unchanged (TD3 −180.9, DDPG −178.3 after 15,000 steps).
+
+## [Unreleased] Continuous control complete
+
+### Added
+- **`td3`:** twin delayed deep deterministic policy gradients with target smoothing and delayed policy updates; `Config.DDPG` is the DDPG preset. Tested on the pendulum (TD3 −181, DDPG −178 after 15,000 steps, seed 1). See [docs/td3.md](docs/td3.md).
+- **`recurrent`:** PPO with a Gaussian policy for `space.Box` actions on top of the GRU and LSTM cells, with one learned log deviation per action dimension. `recurrent.Evaluate` acts with the clipped mean.
+- **`envs.NewDelayedTarget`:** the continuous memory task; the recurrent Gaussian policy answers the cue exactly with delay 5.
+
+## [Unreleased] DQN building blocks
+
+### Added
+- **`dqn.Config.NSteps`:** n-step returns; with the default of one the stored transitions are the same as before.
+- **`dqn.Config.Dueling`:** dueling heads, folded into one network with one output per action.
+- **`dqn.Config.Quantiles`:** QR-DQN with the quantile Huber loss; the policy acts on the mean of the quantiles.
+- **`dqn.Config.Noisy`** and `NoisySigma`: noisy networks, which replace ε-greedy exploration.
+- Every variant learns cart-pole (`TestVariantsLearnCartPole`); the default results and the example output are unchanged (`examplesets -check`).
+
+## [Unreleased] Recurrent policies, synthetic data and the ONNX reader
+
+### Added
+- **`recurrent`:** GRU and LSTM layers with backpropagation through time over whole episodes, checked against finite differences; a recurrent PPO (`recurrent.Train`, `Config.Cell` = `gru` or `lstm`) that solves `envs.DelayedCue` with delays 5 and 30 (1.000 on 500 episodes).
+- **`envs.DelayedCue`:** the memory test. Stacked observations solve it only when the stack covers the delay.
+- **`internal/sumtree`**, **`env.Pool`**, **`envs.MountainCar`** and the continuous policy gradients were already in the previous sections; this section adds the data for them.
+- **`export`:** `ReadNetwork` and `LoadNetwork`, the ONNX reader for the dense networks the writer produces.
+- **Synthetic data sets** for the memory task, the Gaussian log-probabilities, the mountain car, the pool, the sum tree, the recurrent gradients and the ONNX export (`internal/datagen/built.go`, checked in `internal/datatest/built_test.go`).
+
+### Changed
+- The `recurrent` training is PPO with clipping and GAE, replacing the single-step actor-critic.
+- The data repository's inventory files were regenerated: the generator uses a start stock of 2, the committed files had 10.
+
 ## [Unreleased] Second continuous environment and parallel environments
 
 ### Added
+- **`gopher-reward train`:** `-algo ppo` and `-algo a2c` on any built-in environment, `-scale` for the reward, and the mountain car as `-env mountaincar`.
 - **`envs.NewMountainCar`:** the continuous mountain car with a sparse goal, tested for its reward, goal, limit and reproducibility.
 - **`env.Pool`:** several independent environments stepped in parallel, with per-environment random sources and error reporting. Benchmarks in `envs` show when it pays off.
 

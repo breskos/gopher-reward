@@ -23,9 +23,35 @@ res, err := dqn.Train(ctx, stacked, dqn.Config{TotalSteps: 80_000, Double: true,
 
 `dqn/recall_test.go` has a two-step task that needs memory: a bit is shown at the start, and the second step pays for matching it. On 400 greedy episodes, DQN scores 0.487 without stacking (chance) and 1.000 with the last two observations.
 
+## Recurrent policies
+
+The `recurrent` package has a GRU and an LSTM with backpropagation through time over whole episodes, and PPO with clipping and GAE for them (`recurrent.Train`, `Config.Cell`). Both are checked against numerical gradients. See the memory test below for what they solve.
+
 ## Not yet
 
-- **GRU and LSTM layers** (backpropagation through time on truncated sequences, and recurrent PPO). The roadmap adds them only if stacked observations are shown not to be enough. The memory test above is two steps long; a test that needs more memory than `k` would show that. This is the next step if such a test is written.
-- Stacking has been verified with DQN only. Policy gradients take any environment and should work with a stacked one, but no test covers that yet.
+- **ONNX export of recurrent layers** (v0.14): `export.SaveGRU` and `export.SaveLSTM` write the GRU and LSTM with their states as inputs and outputs; see [tooling](tooling.md#recurrent-layers). The recurrent PPO in the `recurrent` package works on discrete and on continuous actions.
 
 See [the roadmap](../ROADMAP.md#v060--temporal-context-stacked-states-and-recurrent-policies).
+
+## Memory test with a delayed cue
+
+`envs.DelayedCue` shows a cue (-1 or +1) at the first step only and asks for it at step `delay`. The answer is the only reward. On 500 greedy episodes with delay 5:
+
+| Method | Stack or memory | Accuracy |
+|---|---|---|
+| DQN | 1 observation | 0.516 |
+| DQN | stack 2 | 0.516 |
+| DQN | stack 4 | 0.516 |
+| DQN | stack 6 | 1.000 |
+| Recurrent policy | GRU, no stack | 1.000 |
+
+With delay 30, DQN with stack 8 is at chance (0.516) and with stack 31 it solves the task (1.000). The stack must cover the delay.
+
+Recurrent PPO without stacking, 500 greedy episodes, seed 1: GRU delay 5 1.000, LSTM delay 5 1.000, GRU delay 30 1.000, LSTM delay 30 1.000.
+
+```go
+res, err := recurrent.Train(ctx, e, recurrent.Config{TotalSteps: 400000, Cell: "lstm", Seed: 1})
+acc, err := recurrent.Evaluate(test, res.Policy, 500, 77)
+```
+
+Tests: `envs/memory_quality_test.go` (stacked DQN) and `recurrent/delayed_cue_test.go` (recurrent PPO, GRU and LSTM). Both are skipped with `-short`.

@@ -32,7 +32,7 @@ type Chain struct {
 // for the default delayed reward.
 func NewChain(n int, r reward.Reward) (*Chain, error) {
 	if n < 2 {
-		return nil, fmt.Errorf("envs: a chain needs at least 2 states, got %d", n)
+		return nil, fmt.Errorf("envs: a chain needs at least 2 states, got %d; the goal is the last state, so 1 would start at the goal", n)
 	}
 	obs, err := space.NewDiscrete(n)
 	if err != nil {

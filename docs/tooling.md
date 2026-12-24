@@ -57,6 +57,8 @@ Algorithm and environment must match: DQN needs a discrete action space, the con
 
 ## ONNX export
 
+A runnable round trip is in [examples/export](../examples/export): it trains a PPO actor, saves it as ONNX, loads it again and compares the outputs.
+
 `export.Network` and `export.SaveNetwork` write a network as ONNX for serving in other runtimes. They wrap gopher-learn's writer for dense networks; dropout is left out.
 
 What the outputs mean depends on the algorithm:

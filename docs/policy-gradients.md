@@ -86,6 +86,19 @@ The surrogate gradient comes from the policy head; the gradient of a parameter v
 
 The pendulum needs the reward scaling. Without it, the same seeds reach −257, −222 and −161 at 200,000 steps. The scaled setting was not tuned on the gate seeds: it was chosen on the seeds 11 to 13. On seeds 4 to 6 it reaches −169, −173 and −207, so one of the six seeds stays below −200.
 
+### Without the reward scale: normalized returns
+
+The scale is a workaround for the critic: the returns of the unscaled pendulum lie between about −1500 and 0, and the critic learns them slowly. `Config.NormalizeValues` trains the critic on returns scaled to zero mean and unit standard deviation over each rollout, and scales its outputs back. The advantages are normalized either way, so the policy's update does not change in scale. It is off by default, because it changes the critic's training.
+
+On the unscaled pendulum, the tuning seeds 11 to 16 (200,000 steps, rollout 2048, the policy learner as in the gate):
+
+| Critic | Mean return | Seeds |
+| --- | --- | --- |
+| as before | −260 | −191, −259, −191, −269, −536, −116 |
+| normalized returns | −172 | −145, −179, −171, −224, −175, −139 |
+
+The gate with the normalized critic was run once on the fresh seeds 71 to 75, with the reward unscaled: −220, −372 and −202 on seeds 71, 73 and 74, so three of five seeds miss the −200 threshold. The gate in `pg/trpo_gate_test.go` keeps the scaled setting, which passes on seeds 1 to 3. The unscaled gate is not met; see the roadmap.
+
 ## How it works
 
 The rollout buffer (package `rollout`) stores each step with the log-probability of the action, the value of the state and the value of the state after it. It computes the advantages with generalized advantage estimation (GAE). An episode that a time limit cuts short is bootstrapped from the value of its last state; only a real termination ends the value. The advantages are normalized per rollout.
@@ -108,5 +121,6 @@ PPO solves cart-pole with seeds 1, 2 and 3 in 100,000 steps (500 each). A2C is w
 ## Not yet
 
 - A2C does not learn continuous control here; PPO does. A2C with a Gaussian policy would need its own step size or normalization; not attempted.
+- TRPO on the unscaled pendulum does not reach −200 reliably: with normalized returns, three of five fresh seeds miss the threshold (see above). The scaled gate passes.
 
 See [the roadmap](../ROADMAP.md#v030--policy-gradients-actor-critic-and-ppo) and [the changelog](../CHANGELOG.md).

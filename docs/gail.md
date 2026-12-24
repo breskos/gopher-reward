@@ -59,6 +59,15 @@ The gate uses seeds 1 to 3, and they pass. Six other seeds, 11 to 16, were run a
 
 Clipping the discriminator's logit at 3 or at 5 before the reward (`softplus` of the clipped logit) did not change the result: seed 15 stays near −550 at 5. So the reward's size is not the cause.
 
+Two more settings were tried for the policy learner (the discriminator stays at the gate setting):
+
+| Policy learner | Seeds 11 to 16 | Worst |
+| --- | --- | --- |
+| TRPO with the critic trained on normalized returns (`pg.Config.NormalizeValues`) | −130, −260, −41, −435, −277, −17 | −435 |
+| TRPO with 300,000 steps instead of 200,000 | −45, −5, −29, −28, **−94**, **−215** | −215 |
+
+Normalizing the returns makes seed 15 better (−277 instead of −388), but the mean absolute difference rises from 81 to 193, so it stays off. With 300,000 steps the mean absolute difference falls to 69 and seed 15 comes to −94, still outside the tolerance; but seed 16 drops from +18 to −215, so the worst case over the set is not better. The gate setting stays, and the 200,000-step budget is kept.
+
 **Status: open.** Seed 15 fails under every setting tried, between 326 and 1177 below its expert (the expert's return is −167; random play is about −1200 on this task). The imitator on that seed finds a policy that the discriminator scores well and the expert does not take. Tuning the discriminator size or rate, the number of its steps or the rollout length does not remove it. The gate on seeds 1 to 3 does not show this, so GAIL should be called unstable across seeds, not solved. Remedies that are not built yet: a gradient penalty on the discriminator (needs second derivatives, which gopher-learn does not provide), an expert with more demonstrations, and a check of the demonstrations' coverage of the action range.
 
 ## Not yet

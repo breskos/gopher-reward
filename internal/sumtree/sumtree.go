@@ -43,7 +43,7 @@ func (t *Tree) Set(i int, p float64) error {
 		return fmt.Errorf("sumtree: index %d out of range [0, %d)", i, t.n)
 	}
 	if p < 0 || math.IsNaN(p) || math.IsInf(p, 0) {
-		return fmt.Errorf("sumtree: priority %v must be finite and not negative", p)
+		return fmt.Errorf("sumtree: priority %v must be finite and not negative; priorities are the sampling weights", p)
 	}
 	j := t.size + i
 	delta := p - t.sum[j]

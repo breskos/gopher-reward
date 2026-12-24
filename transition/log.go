@@ -45,7 +45,7 @@ type Log struct {
 // returns an error if capacity is not positive.
 func NewLog(capacity int) (*Log, error) {
 	if capacity < 1 {
-		return nil, fmt.Errorf("transition: capacity must be at least 1, got %d", capacity)
+		return nil, fmt.Errorf("transition: capacity must be at least 1, got %d; it is the number of transitions the log keeps, the oldest go first", capacity)
 	}
 	return &Log{capacity: capacity}, nil
 }
@@ -105,15 +105,15 @@ func (l *Log) Snapshot() []Transition {
 // rng. It returns an error if the log is empty or n is not positive.
 func (l *Log) Sample(rng *rand.Rand, n int) ([]Transition, error) {
 	if n < 1 {
-		return nil, fmt.Errorf("transition: Sample needs n >= 1, got %d", n)
+		return nil, fmt.Errorf("transition: Sample needs n >= 1, got %d; draw at least one transition", n)
 	}
 	if rng == nil {
-		return nil, errors.New("transition: Sample needs a random source")
+		return nil, errors.New("transition: Sample needs a random source; pass a seeded *rand.Rand so the draws are reproducible")
 	}
 	l.mu.RLock()
 	defer l.mu.RUnlock()
 	if len(l.buf) == 0 {
-		return nil, errors.New("transition: Sample on an empty log")
+		return nil, errors.New("transition: Sample on an empty log; append transitions before sampling")
 	}
 	out := make([]Transition, n)
 	for i := range out {
@@ -128,15 +128,15 @@ func (l *Log) Sample(rng *rand.Rand, n int) ([]Transition, error) {
 // its capacity is too small. The batch shares no memory with the log.
 func (l *Log) SampleInto(rng *rand.Rand, dst []Transition, n int) ([]Transition, error) {
 	if n < 1 {
-		return nil, fmt.Errorf("transition: Sample needs n >= 1, got %d", n)
+		return nil, fmt.Errorf("transition: Sample needs n >= 1, got %d; draw at least one transition", n)
 	}
 	if rng == nil {
-		return nil, errors.New("transition: Sample needs a random source")
+		return nil, errors.New("transition: Sample needs a random source; pass a seeded *rand.Rand so the draws are reproducible")
 	}
 	l.mu.RLock()
 	defer l.mu.RUnlock()
 	if len(l.buf) == 0 {
-		return nil, errors.New("transition: Sample on an empty log")
+		return nil, errors.New("transition: Sample on an empty log; append transitions before sampling")
 	}
 	out := dst
 	if cap(out) < n {
@@ -162,7 +162,7 @@ func (l *Log) validate(t Transition) error {
 			len(t.State), len(t.NextState))
 	}
 	if len(t.Action) == 0 {
-		return errors.New("transition: action is empty")
+		return errors.New("transition: action is empty; give the action index or the action vector")
 	}
 	if err := checkFinite("state", t.State); err != nil {
 		return err
@@ -174,10 +174,10 @@ func (l *Log) validate(t Transition) error {
 		return err
 	}
 	if !finite(t.Reward) {
-		return fmt.Errorf("transition: reward %v is not finite", t.Reward)
+		return fmt.Errorf("transition: reward %v is not finite; replace NaN and infinite rewards before logging", t.Reward)
 	}
 	if !(t.Probability > 0 && t.Probability <= 1) {
-		return fmt.Errorf("transition: probability %v must be in (0, 1]", t.Probability)
+		return fmt.Errorf("transition: probability %v must be in (0, 1]; it is the probability with which the logging policy chose the action", t.Probability)
 	}
 	return nil
 }

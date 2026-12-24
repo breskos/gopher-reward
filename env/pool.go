@@ -18,11 +18,11 @@ type Pool struct {
 // NewPool returns a pool of the given environments. It needs at least one.
 func NewPool(envs ...Env) (*Pool, error) {
 	if len(envs) == 0 {
-		return nil, errors.New("env: a pool needs at least one environment")
+		return nil, errors.New("env: a pool needs at least one environment; pass one per parallel worker")
 	}
 	for i, e := range envs {
 		if e == nil {
-			return nil, fmt.Errorf("env: environment %d is nil", i)
+			return nil, fmt.Errorf("env: environment %d is nil; every pool entry must be a constructed environment", i)
 		}
 	}
 	return &Pool{envs: append([]Env(nil), envs...)}, nil
@@ -38,7 +38,7 @@ func (p *Pool) Env(i int) Env { return p.envs[i] }
 // every environment. It needs one random source per environment.
 func (p *Pool) Reset(rngs []*rand.Rand) ([][]float64, error) {
 	if len(rngs) != len(p.envs) {
-		return nil, fmt.Errorf("env: pool has %d environments, got %d random sources", len(p.envs), len(rngs))
+		return nil, fmt.Errorf("env: pool has %d environments, got %d random sources; pass one per environment so every episode is reproducible", len(p.envs), len(rngs))
 	}
 	obs := make([][]float64, len(p.envs))
 	errs := make([]error, len(p.envs))
@@ -57,7 +57,7 @@ func (p *Pool) Reset(rngs []*rand.Rand) ([][]float64, error) {
 // one environment is returned with its index; the other steps are still taken.
 func (p *Pool) Step(actions [][]float64) ([]Step, error) {
 	if len(actions) != len(p.envs) {
-		return nil, fmt.Errorf("env: pool has %d environments, got %d actions", len(p.envs), len(actions))
+		return nil, fmt.Errorf("env: pool has %d environments, got %d actions; pass one action per environment", len(p.envs), len(actions))
 	}
 	steps := make([]Step, len(p.envs))
 	errs := make([]error, len(p.envs))

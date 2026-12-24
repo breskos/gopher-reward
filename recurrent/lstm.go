@@ -31,7 +31,7 @@ type LSTM struct {
 // forget-gate bias set to 1, so that the cell remembers by default.
 func NewLSTM(in, hidden, out int, rng *rand.Rand) (*LSTM, error) {
 	if in < 1 || hidden < 1 || out < 1 {
-		return nil, errors.New("recurrent: sizes must be positive")
+		return nil, errors.New("recurrent: sizes must be positive; the input, the hidden state and the output need at least one value")
 	}
 	l := &LSTM{In: in, Hidden: hidden, Out: out}
 	l.Xi, l.Xf, l.Xo, l.Xg = make([]float64, hidden*in), make([]float64, hidden*in), make([]float64, hidden*in), make([]float64, hidden*in)

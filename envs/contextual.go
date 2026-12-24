@@ -37,26 +37,26 @@ type ContextualBandit struct {
 // drawn value.
 func NewContextualBandit(weights [][]float64, noise float64, r reward.Reward) (*ContextualBandit, error) {
 	if len(weights) == 0 {
-		return nil, errors.New("envs: a contextual bandit needs at least one action")
+		return nil, errors.New("envs: a contextual bandit needs at least one action; pass one weight vector per action")
 	}
 	d := len(weights[0])
 	if d == 0 {
-		return nil, errors.New("envs: a contextual bandit needs at least one feature")
+		return nil, errors.New("envs: a contextual bandit needs at least one feature; the weight vectors must not be empty")
 	}
 	copied := make([][]float64, len(weights))
 	for k, w := range weights {
 		if len(w) != d {
-			return nil, fmt.Errorf("envs: action %d has %d weights, action 0 has %d", k, len(w), d)
+			return nil, fmt.Errorf("envs: action %d has %d weights, action 0 has %d; every action needs the same number of weights", k, len(w), d)
 		}
 		for i, v := range w {
 			if math.IsNaN(v) || math.IsInf(v, 0) {
-				return nil, fmt.Errorf("envs: weight %d of action %d is not finite", i, k)
+				return nil, fmt.Errorf("envs: weight %d of action %d is not finite; use finite weights", i, k)
 			}
 		}
 		copied[k] = append([]float64(nil), w...)
 	}
 	if math.IsNaN(noise) || math.IsInf(noise, 0) || noise < 0 {
-		return nil, fmt.Errorf("envs: noise must be finite and not negative, got %v", noise)
+		return nil, fmt.Errorf("envs: noise must be finite and not negative, got %v; 0 gives a noise-free reward", noise)
 	}
 
 	low, high := make([]float64, d), make([]float64, d)

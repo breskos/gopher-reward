@@ -73,6 +73,9 @@ type Config struct {
 	// Drop is the number of quantiles of each critic that the target drops, with
 	// Quantiles. Zero takes 2; it must be less than Quantiles.
 	Drop int
+	// Beta1 is the first moment decay of the Adam optimizer of every network.
+	// Zero takes 0.9. The CrossQ paper uses 0.5; see the guide.
+	Beta1 float64
 	// CrossQ removes the target networks: the Bellman target is computed by the
 	// critics themselves (see ensemble.go). The critics use layer normalization,
 	// not the batch normalization of the paper. Tau is not used.
@@ -163,7 +166,7 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 		must.OK(err)
 		t1, t2 = c1.Clone(), c2.Clone()
 		stepOf := func() nn.Step {
-			return nn.Step{Optimizer: nn.DefaultAdam(), LearningRate: cfg.LearningRate, ClipNorm: cfg.MaxGradNorm, Rand: netRng}
+			return nn.Step{Optimizer: nn.Adam(cfg.Beta1, 0.999, 1e-8), LearningRate: cfg.LearningRate, ClipNorm: cfg.MaxGradNorm, Rand: netRng}
 		}
 		actorStep, step1, step2 = stepOf(), stepOf(), stepOf()
 	}
@@ -542,6 +545,12 @@ func (c Config) withDefaults(dim int) (Config, error) {
 	}
 	if c.LearningRate == 0 {
 		c.LearningRate = 1e-3
+	}
+	if c.Beta1 == 0 {
+		c.Beta1 = 0.9
+	}
+	if !(c.Beta1 > 0 && c.Beta1 < 1) {
+		return c, errors.New("sac: Beta1 must be in (0, 1), the Adam first moment decay; 0.9 is the default and 0.5 the CrossQ paper's")
 	}
 	if !(c.LearningRate > 0) || math.IsInf(c.LearningRate, 0) {
 		return c, errors.New("sac: LearningRate must be positive and finite; 1e-3 is the default")

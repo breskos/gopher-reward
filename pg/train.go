@@ -94,6 +94,12 @@ type Config struct {
 	EntropyCoefEnd float64
 	// MaxGradNorm clips the overall gradient norm of each update. Default 0.5.
 	MaxGradNorm float64
+	// NormalizeValues trains the critic on returns scaled to zero mean and unit
+	// standard deviation over each rollout, and scales its outputs back. Off by
+	// default. Returns of a task with large rewards, such as −16 per step on the
+	// pendulum, are otherwise far from the critic's initial outputs, and the
+	// critic learns them slowly; the advantages are normalized either way.
+	NormalizeValues bool
 	// MaxKL is the trust region of TRPO: the mean KL divergence between the old
 	// and the new policy that one step may not exceed. Default 0.01.
 	MaxKL float64
@@ -207,6 +213,7 @@ func Train(ctx context.Context, e env.Env, cfg Config, progress func(Iteration))
 	}
 
 	res := &Result{Actor: actor, Critic: critic}
+	vn := valueScale{mean: 0, std: 1} // the critic's outputs are in these units
 	var buf rollout.Buffer
 	var masks [][]bool       // the mask of each step of the rollout; nil without ActionMask
 	pred := infer.NewCache() // the rollout's predictions, without allocating
@@ -227,7 +234,7 @@ func Train(ctx context.Context, e env.Env, cfg Config, progress func(Iteration))
 			if err != nil {
 				return res, err
 			}
-			value := valueOut[0] // read now: the next critic call reuses the buffer
+			value := vn.unscale(valueOut[0]) // read now: the next critic call reuses the buffer
 			step := rollout.Step{Obs: obs}
 			var envAction []float64
 			var m []bool
@@ -267,7 +274,7 @@ func Train(ctx context.Context, e env.Env, cfg Config, progress func(Iteration))
 				if err != nil {
 					return res, err
 				}
-				nextValue = next[0]
+				nextValue = vn.unscale(next[0])
 			}
 			step.Reward = st.Reward
 			step.Value = value
@@ -299,7 +306,12 @@ func Train(ctx context.Context, e env.Env, cfg Config, progress func(Iteration))
 		rollout.Normalize(adv.Advantage)
 		beta := cfg.entropyAt(res.Steps)
 		h := &polHead{steps: buf.Steps(), adv: adv.Advantage, method: cfg.Method, eps: cfg.ClipEpsilon, dim: dim, masks: masks}
-		entropyMean, kl, epochs, err := optimize(cfg, beta, h, adv.Return, actor, critic, actorStep, criticStep, batchRng)
+		targets := adv.Return
+		if cfg.NormalizeValues {
+			vn = newValueScale(adv.Return)
+			targets = vn.scaleAll(adv.Return)
+		}
+		entropyMean, kl, epochs, err := optimize(cfg, beta, h, targets, actor, critic, actorStep, criticStep, batchRng)
 		if err != nil {
 			return res, err
 		}
@@ -429,4 +441,46 @@ func mean(v []float64) float64 {
 		s += x
 	}
 	return s / float64(len(v))
+}
+
+// valueScale maps the critic's outputs to returns: return = output·std + mean.
+// The identity, mean 0 and std 1, unless Config.NormalizeValues is set.
+type valueScale struct {
+	mean, std float64
+}
+
+// newValueScale returns the scale that puts returns at zero mean and unit
+// standard deviation. A constant set of returns keeps std 1.
+func newValueScale(returns []float64) valueScale {
+	if len(returns) == 0 {
+		return valueScale{std: 1}
+	}
+	mean := 0.0
+	for _, r := range returns {
+		mean += r
+	}
+	mean /= float64(len(returns))
+	variance := 0.0
+	for _, r := range returns {
+		variance += (r - mean) * (r - mean)
+	}
+	std := math.Sqrt(variance / float64(len(returns)))
+	if !(std > 1e-8) {
+		std = 1
+	}
+	return valueScale{mean: mean, std: std}
+}
+
+// unscale maps a critic output to a return.
+func (v valueScale) unscale(out float64) float64 {
+	return out*v.std + v.mean
+}
+
+// scaleAll maps returns to critic targets.
+func (v valueScale) scaleAll(returns []float64) []float64 {
+	out := make([]float64, len(returns))
+	for i, r := range returns {
+		out[i] = (r - v.mean) / v.std
+	}
+	return out
 }

@@ -73,7 +73,7 @@ func newEnsemble(cfg Config, pred *infer.Cache, actor *nn.Network, od, dim int,
 
 // newStep returns the optimizer step of one network.
 func newStep(cfg Config, rng *rand.Rand) nn.Step {
-	return nn.Step{Optimizer: nn.DefaultAdam(), LearningRate: cfg.LearningRate, ClipNorm: cfg.MaxGradNorm, Rand: rng}
+	return nn.Step{Optimizer: nn.Adam(cfg.Beta1, 0.999, 1e-8), LearningRate: cfg.LearningRate, ClipNorm: cfg.MaxGradNorm, Rand: rng}
 }
 
 // update makes one gradient step on the critics and the actor for a batch and

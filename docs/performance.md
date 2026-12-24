@@ -89,5 +89,6 @@ Where the time goes in the training loops, in order: the batch forward and backw
 | ARS, pendulum, 4 directions | 4.3 | 7 | `TestARSAllocationBudget` |
 | GAIL (TRPO policy, discriminator 64, 64), pendulum, rollouts of 512 | 18.4 | 28 | `TestGAILAllocationBudget` |
 | HER hook, k = 4, on top of TD3 | +27.6 | 40 | `TestHookAllocationBudget` |
+| HER hook, k = 4, on top of DQN, 10 × 10 grid | +34.1 | 40 | `TestDQNHookAllocationBudget` |
 
-The HER row is the difference between TD3 with the hook and TD3 without it, because TD3 itself allocates about 255 per step on the point environment; its own budget is in the TD3 table above.
+The HER rows are the differences between a learner with the hook and the same learner without it, because TD3 itself allocates about 255 per step on the point environment; its own budget is in the TD3 table above.

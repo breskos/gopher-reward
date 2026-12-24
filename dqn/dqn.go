@@ -55,6 +55,13 @@ type Config struct {
 	// of a truncated episode whose last window is incomplete are not stored; a
 	// terminated episode ends every window at its terminal state, as usual.
 	NSteps int
+	// Relabel, when set, is called at the end of every episode with the
+	// episode's transitions in order, one per step. The transitions it returns
+	// are stored in the replay buffer as one-step transitions, after the episode's
+	// own. Hindsight experience replay uses it (see package her). It needs
+	// NSteps 1: relabelled transitions are not a sequence, so they have no n-step
+	// returns.
+	Relabel func(episode []transition.Transition) []transition.Transition
 	// Prioritized samples the replay buffer in proportion to the size of the
 	// TD errors, so that the transitions the network gets wrong are replayed
 	// more often, and corrects the bias with importance weights. The
@@ -201,6 +208,7 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 	bestScore := math.Inf(-1)
 	episodeReturn := 0.0
 	var window []pending
+	var episodeLog []transition.Transition // the episode's steps, for Relabel only
 	allowed := func(obs []float64) ([]bool, error) {
 		if cfg.ActionMask == nil {
 			return nil, nil
@@ -261,10 +269,22 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 		if err != nil {
 			return finish(err)
 		}
+		if cfg.Relabel != nil {
+			episodeLog = append(episodeLog, transition.Transition{
+				State: slices.Clone(obs), Action: []float64{float64(a)}, Reward: st.Reward,
+				NextState: slices.Clone(st.Observation), Done: st.Terminated, Probability: 1,
+			})
+		}
 
 		if st.Done() {
 			res.Returns = append(res.Returns, episodeReturn)
 			episodeReturn = 0
+			if cfg.Relabel != nil {
+				if err := storeRelabelled(buffer, cfg, episodeLog); err != nil {
+					return finish(err)
+				}
+				episodeLog = episodeLog[:0]
+			}
 			obs, err = e.Reset(envRng)
 			if err != nil {
 				return finish(fmt.Errorf("dqn: reset: %w", err))
@@ -310,6 +330,21 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 		}
 	}
 	return finish(nil)
+}
+
+// storeRelabelled stores the transitions that Relabel returns for an episode as
+// one-step transitions.
+func storeRelabelled(buffer *replay, cfg Config, episode []transition.Transition) error {
+	for _, t := range cfg.Relabel(episode) {
+		if len(t.Action) != 1 {
+			return fmt.Errorf("dqn: relabelled transition has %d action values, want one action index", len(t.Action))
+		}
+		w := []pending{{state: t.State, action: int(t.Action[0]), reward: t.Reward}}
+		if err := buffer.append(returnTransition(w, cfg.Gamma, t.NextState, t.Done)); err != nil {
+			return fmt.Errorf("dqn: relabelled transition: %w", err)
+		}
+	}
+	return nil
 }
 
 // storeStep adds a step to the n-step window and stores every return that is
@@ -435,6 +470,9 @@ func (c Config) withDefaults() (Config, error) {
 	}
 	if c.NSteps < 1 {
 		return c, errors.New("dqn: NSteps must be at least 1; 1 is the plain one-step target")
+	}
+	if c.Relabel != nil && c.NSteps != 1 {
+		return c, fmt.Errorf("dqn: Relabel needs NSteps 1, got %d; relabelled transitions are single steps and have no n-step returns", c.NSteps)
 	}
 	if c.LearningRate == 0 {
 		c.LearningRate = 1e-3

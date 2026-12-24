@@ -9,6 +9,8 @@ sum, err := eval.Run(ctx, e, td3.Deterministic(res), eval.Config{Episodes: 20, S
 
 `Config.DDPG` turns the three additions off: one critic, a policy update at every step, no smoothing. That is deep deterministic policy gradients (Lillicrap et al., 2016), the same code with a different configuration.
 
+A runnable version with the same settings is in [examples/td3](../examples/td3): `go run ./examples/td3` prints the return of the deterministic policy.
+
 ## Results
 
 Pendulum, seed 1, 15,000 steps, mean return over 20 deterministic episodes (random play is about −1200, SAC reaches about −177 in the same budget, see [docs/sac.md](sac.md)):

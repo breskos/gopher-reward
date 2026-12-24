@@ -17,14 +17,14 @@ import (
 // e must have a Box observation space; k must be at least 1.
 func Stack(e Env, k int) (Env, error) {
 	if e == nil {
-		return nil, errors.New("env: Stack needs an environment")
+		return nil, errors.New("env: Stack needs an environment; pass the one whose observations to stack")
 	}
 	if k < 1 {
-		return nil, fmt.Errorf("env: Stack needs k >= 1, got %d", k)
+		return nil, fmt.Errorf("env: Stack needs k >= 1, got %d; k is the number of observations to keep, 1 keeps only the latest", k)
 	}
 	box, ok := e.ObservationSpace().(space.Box)
 	if !ok {
-		return nil, fmt.Errorf("env: Stack needs a Box observation space, got %T", e.ObservationSpace())
+		return nil, fmt.Errorf("env: Stack needs a Box observation space, got %T; stacking works on vectors", e.ObservationSpace())
 	}
 	dim := box.Dim()
 	low := make([]float64, 0, k*dim)

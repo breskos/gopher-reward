@@ -72,6 +72,51 @@ final version 1, drift flag true
 
 The change is detected only after event 1000, once enough rewards have arrived for the detector to see it. The retraining before that (events 1250 and 1750) waits: only the events since the latest change are used, and there are not enough yet.
 
+## TD3 (continuous actions, deterministic policy)
+
+Trains TD3 on the pendulum for 15,000 steps and evaluates the deterministic policy over 20 episodes. See [td3](td3) and [docs/td3.md](../docs/td3.md).
+
+Output (seed 1):
+
+```text
+TD3 after 15000 steps: deterministic policy, 20 episodes: mean return -180.9 (random play is about -1200)
+```
+
+## Offline learning (a log without environment steps)
+
+Builds a log of 200 episodes of random cart-pole play and learns from it with behaviour cloning, CQL and IQL. Behaviour cloning copies the random policy and stays at its level; the conservative and implicit Q-learners reach far higher returns from the same log. See [offline](offline) and [docs/offline.md](../docs/offline.md).
+
+Output (seed 1):
+
+```text
+log: 4550 steps from 200 episodes of random play (the random level is about 22)
+behaviour cloning, 50 episodes: mean return 21.2
+cql after 20000 gradient steps, 50 episodes: mean return 160.3
+iql after 20000 gradient steps, 50 episodes: mean return 498.8
+```
+
+## Action masks (rules the policy must keep)
+
+Trains PPO on a three-armed bandit whose best arm is forbidden by a mask. The masked policy never pulls it and takes the best allowed arm; the unmasked one pulls it in every episode. See [masks](masks) and [docs/masks.md](../docs/masks.md).
+
+Output (seed 1):
+
+```text
+PPO with the mask, 20000 steps, 1000 pulls: mean reward 0.51, forbidden arm pulled 0 times
+PPO without a mask, 20000 steps, 1000 pulls: mean reward 0.90, forbidden arm pulled 1000 times
+```
+
+## ONNX export (serving outside Go)
+
+Trains a PPO actor on cart-pole, saves it as ONNX, loads it again and compares the outputs on 1,000 random observations. See [export](export) and [docs/tooling.md](../docs/tooling.md#onnx-export).
+
+Output (seed 1):
+
+```text
+PPO actor after 20000 steps: 4 inputs, 2 outputs, saved as ONNX and loaded again
+loaded outputs agree with the trained network on 1000 random observations, within 1e-6: true
+```
+
 ## Use cases with known truths
 
 Five use cases with simulators whose values are known exactly or on a fine grid. Each has a data set in gopher-reward-data and a measurement over several seeds in [docs/usecases.md](../docs/usecases.md).

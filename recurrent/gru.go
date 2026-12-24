@@ -34,7 +34,7 @@ type GRU struct {
 // keeps the gates in their linear range at the start.
 func NewGRU(in, hidden, out int, rng *rand.Rand) (*GRU, error) {
 	if in < 1 || hidden < 1 || out < 1 {
-		return nil, errors.New("recurrent: sizes must be positive")
+		return nil, errors.New("recurrent: sizes must be positive; the input, the hidden state and the output need at least one value")
 	}
 	g := &GRU{In: in, Hidden: hidden, Out: out}
 	g.Wz, g.Wr, g.Wh = make([]float64, hidden*in), make([]float64, hidden*in), make([]float64, hidden*in)

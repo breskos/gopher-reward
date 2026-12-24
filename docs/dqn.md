@@ -130,10 +130,15 @@ Cart-pole, seed 1, 40,000 steps, Double DQN with a soft target (τ 0.01), greedy
 
 These are single seeds with a fixed budget; the quantile variant is the slowest of the four here and probably needs more steps. The test `TestVariantsLearnCartPole` asserts at least 100 for each.
 
+## Hindsight replay
+
+`Config.Relabel` takes the same function as the continuous learners (see [her](her.md)): it is called at the end of every episode with the episode's steps and stores the transitions it returns as one-step transitions. It needs `NSteps` 1, because a relabelled copy has no n-step sequence behind it, and it needs a discrete action space; `her.Hook` works with `envs.NewGridGoal`. On a 10 × 10 grid with 5,000 steps, the hook takes the success rate from about 0.09 to about 0.66 (seeds 51 to 53 give 0.73 to 0.81 with it and 0.04 to 0.16 without it); the test is `TestHERSolvesTheGridGoalWithDQNAndTheHook`.
+
 ## Not yet
 
 - Stability without checkpoint selection: the learning itself still collapses on about a third of seeds. `KeepBest` hides that from the final result; it does not remove it.
 - Results on other environments: all numbers here are cart-pole.
 - Rainbow as a single configuration with all switches on is not measured yet.
+- The hindsight hook takes one-step returns only; with `NSteps` above 1 it is refused (see above).
 
 See [the roadmap](../ROADMAP.md#v040--value-based-learning-dqn-with-a-replay-buffer) and [the changelog](../CHANGELOG.md).

@@ -49,7 +49,7 @@ func BehaviourCloning(ctx context.Context, data []transition.Transition, as spac
 	defaultInt(&cfg.BatchSize, 128)
 	defaultFloat(&cfg.LearningRate, 1e-3)
 	if cfg.Steps < 1 || cfg.BatchSize < 1 || !(cfg.LearningRate > 0) {
-		return nil, errors.New("offline: Steps, BatchSize and LearningRate must be positive")
+		return nil, errors.New("offline: Steps, BatchSize and LearningRate must be positive; set them to the number of updates, the minibatch size and the step size")
 	}
 	rng := rand.New(rand.NewPCG(cfg.Seed, 11))
 	switch s := as.(type) {
@@ -123,7 +123,7 @@ func BehaviourCloning(ctx context.Context, data []transition.Transition, as spac
 		}
 		return &Cloned{Net: net, low: s.Low(), high: s.High()}, nil
 	default:
-		return nil, fmt.Errorf("offline: unsupported action space %T", as)
+		return nil, fmt.Errorf("offline: unsupported action space %T; behaviour cloning takes a Discrete or a Box action space", as)
 	}
 }
 
@@ -131,7 +131,7 @@ func BehaviourCloning(ctx context.Context, data []transition.Transition, as spac
 // discrete actions only.
 func (c *Cloned) Probs(obs []float64) ([]float64, error) {
 	if !c.discrete {
-		return nil, errors.New("offline: Probs needs discrete actions")
+		return nil, errors.New("offline: Probs needs discrete actions; the probabilities are over a Discrete action space")
 	}
 	z, err := c.Net.Predict(obs)
 	if err != nil {
@@ -158,15 +158,15 @@ func (c *Cloned) Act(obs []float64) ([]float64, error) {
 
 func checkBox(data []transition.Transition, dim int) error {
 	if len(data) == 0 {
-		return errors.New("offline: the log is empty")
+		return errors.New("offline: the log is empty; pass at least one logged transition")
 	}
 	d := len(data[0].State)
 	for i, t := range data {
 		if len(t.State) != d || len(t.NextState) != d {
-			return fmt.Errorf("offline: transition %d has a state of length %d, want %d", i, len(t.State), d)
+			return fmt.Errorf("offline: transition %d has a state of length %d, want %d; every transition must have the same observation size", i, len(t.State), d)
 		}
 		if len(t.Action) != dim {
-			return fmt.Errorf("offline: transition %d has %d action values, want %d", i, len(t.Action), dim)
+			return fmt.Errorf("offline: transition %d has %d action values, want %d; every transition must have the same action size", i, len(t.Action), dim)
 		}
 	}
 	return nil

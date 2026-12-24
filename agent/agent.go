@@ -26,13 +26,13 @@ import (
 )
 
 // ErrUnknownEvent is returned for a reward whose event ID is unknown or already rewarded.
-var ErrUnknownEvent = errors.New("agent: unknown or already rewarded event")
+var ErrUnknownEvent = errors.New("agent: unknown or already rewarded event; each event takes exactly one reward, and the event id must come from Act")
 
 // ErrNotEnough is returned by Retrain when too few events are logged.
-var ErrNotEnough = errors.New("agent: not enough events to retrain")
+var ErrNotEnough = errors.New("agent: not enough events to retrain; wait for MinEvents rewarded events")
 
 // ErrNoReward is returned by Outcome when the agent has no reward function.
-var ErrNoReward = errors.New("agent: Outcome needs Config.Reward")
+var ErrNoReward = errors.New("agent: Outcome needs Config.Reward, a function that turns an outcome into a reward")
 
 // Config configures an agent.
 type Config struct {
@@ -182,7 +182,7 @@ func (a *Agent) Act(x []float64) (Decision, error) {
 // live policy and the drift detector, and logs the event for retraining.
 func (a *Agent) Reward(id string, r float64) error {
 	if math.IsNaN(r) || math.IsInf(r, 0) {
-		return errors.New("agent: reward must be finite")
+		return errors.New("agent: reward must be finite; NaN and infinite rewards cannot be learned from")
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -352,7 +352,7 @@ func (a *Agent) Rollback(number int) error {
 	}
 	a.mu.Unlock()
 	if v == nil {
-		return fmt.Errorf("agent: version %d is not kept", number)
+		return fmt.Errorf("agent: version %d is not kept; only the versions still in memory can be rolled back to", number)
 	}
 	l, err := a.cfg.New(bandit.Config{Actions: a.cfg.Actions, Dim: a.cfg.Dim, Seed: a.cfg.Seed + uint64(number) + 1})
 	if err != nil {
@@ -452,13 +452,13 @@ func pick(q []float64, u float64) int {
 
 func (c Config) withDefaults() (Config, error) {
 	if c.Actions < 1 || c.Dim < 1 {
-		return c, errors.New("agent: Actions and Dim must be at least 1")
+		return c, errors.New("agent: Actions and Dim must be at least 1; Actions is the number of choices and Dim the number of context features")
 	}
 	if c.Epsilon == 0 {
 		c.Epsilon = 0.1
 	}
 	if c.Epsilon < 0 || c.Epsilon > 1 {
-		return c, errors.New("agent: Epsilon must be in [0, 1]")
+		return c, errors.New("agent: Epsilon must be in [0, 1], the exploration rate; 0.1 is a common choice")
 	}
 	if c.New == nil {
 		eps := c.Epsilon
@@ -476,7 +476,7 @@ func (c Config) withDefaults() (Config, error) {
 		c.Holdout = 0.3
 	}
 	if !(c.Holdout > 0 && c.Holdout < 1) {
-		return c, errors.New("agent: Holdout must be in (0, 1)")
+		return c, errors.New("agent: Holdout must be in (0, 1), the share of events kept to judge a candidate; 0.2 is a common choice")
 	}
 	if c.DriftDelta == 0 {
 		c.DriftDelta = 0.002
@@ -485,10 +485,10 @@ func (c Config) withDefaults() (Config, error) {
 		c.Versions = 5
 	}
 	if math.IsNaN(c.MinProbability) || c.MinProbability < 0 || c.MinProbability > 1/float64(c.Actions) {
-		return c, fmt.Errorf("agent: MinProbability must be in [0, 1/%d], got %v", c.Actions, c.MinProbability)
+		return c, fmt.Errorf("agent: MinProbability must be in [0, 1/%d], got %v; the floor cannot exceed the uniform probability of one action", c.Actions, c.MinProbability)
 	}
 	if c.LogSize < c.MinEvents {
-		return c, errors.New("agent: LogSize must be at least MinEvents")
+		return c, errors.New("agent: LogSize must be at least MinEvents, so the log holds enough events to retrain")
 	}
 	return c, nil
 }

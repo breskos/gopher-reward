@@ -18,7 +18,7 @@ type EpsilonGreedy struct {
 // NewEpsilonGreedy returns an epsilon-greedy learner. epsilon must be in [0, 1].
 func NewEpsilonGreedy(cfg Config, epsilon float64) (*EpsilonGreedy, error) {
 	if math.IsNaN(epsilon) || epsilon < 0 || epsilon > 1 {
-		return nil, fmt.Errorf("bandit: epsilon must be in [0, 1], got %v", epsilon)
+		return nil, fmt.Errorf("bandit: epsilon must be in [0, 1], the exploration rate, got %v; 0.1 is a common choice", epsilon)
 	}
 	b, err := newBase(cfg)
 	if err != nil {

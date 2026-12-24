@@ -318,15 +318,21 @@ func (a *Agent) Retrain(ctx context.Context) (Swap, error) {
 	if candEst.Low > liveEst.Value {
 		a.live = cand
 		a.number++
-		a.versions = append(a.versions, version{number: a.number, data: fit})
-		if len(a.versions) > a.cfg.Versions {
-			a.versions = a.versions[len(a.versions)-a.cfg.Versions:]
-		}
+		a.keepVersionLocked(version{number: a.number, data: fit})
 		a.drifted = false
 		res.Swapped = true
 	}
 	res.Version = a.number
 	return res, nil
+}
+
+// keepVersionLocked stores the version and forgets the oldest ones beyond
+// Config.Versions. The caller holds the lock.
+func (a *Agent) keepVersionLocked(v version) {
+	a.versions = append(a.versions, v)
+	if len(a.versions) > a.cfg.Versions {
+		a.versions = a.versions[len(a.versions)-a.cfg.Versions:]
+	}
 }
 
 // Rollback makes an earlier version live again. Its learner is fitted again
@@ -428,7 +434,12 @@ func floored(p []float64, m float64) []float64 {
 
 // sample draws an action with the probabilities q.
 func sample(rng *rand.Rand, q []float64) int {
-	u := rng.Float64()
+	return pick(q, rng.Float64())
+}
+
+// pick returns the first action whose cumulative probability exceeds u. If the
+// probabilities add up to slightly less than one, the last action is taken.
+func pick(q []float64, u float64) int {
 	cum := 0.0
 	for i, v := range q {
 		cum += v

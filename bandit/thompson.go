@@ -55,16 +55,21 @@ func (t *Thompson) Act(x []float64) (Choice, error) {
 	if err != nil {
 		return Choice{}, err
 	}
-	u := t.rng.Float64()
+	return pick(probs, t.rng.Float64()), nil
+}
+
+// pick returns the action whose cumulative probability first exceeds u. If the
+// probabilities add up to slightly less than one, the last action is taken.
+func pick(probs []float64, u float64) Choice {
 	acc := 0.0
 	for a, p := range probs {
 		acc += p
 		if u < acc {
-			return Choice{Action: a, Probability: p}, nil
+			return Choice{Action: a, Probability: p}
 		}
 	}
 	last := len(probs) - 1
-	return Choice{Action: last, Probability: probs[last]}, nil
+	return Choice{Action: last, Probability: probs[last]}
 }
 
 // Probabilities returns the exact probability that every action has the best

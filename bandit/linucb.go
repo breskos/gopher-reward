@@ -1,7 +1,7 @@
 package bandit
 
 import (
-	"fmt"
+	"github.com/breskos/gopher-reward/internal/must"
 	"math"
 )
 
@@ -64,15 +64,11 @@ func (l *LinUCB) bounds(x []float64) ([]float64, error) {
 		return nil, err
 	}
 	out := make([]float64, l.actions)
-	for a, m := range l.models {
+	for a, m := range l.models { // the context has the learner's size, checked above
 		mean, err := m.Predict(x)
-		if err != nil {
-			return nil, fmt.Errorf("bandit: predict: %w", err)
-		}
+		must.OK(err)
 		v, err := m.Variance(x)
-		if err != nil {
-			return nil, fmt.Errorf("bandit: variance: %w", err)
-		}
+		must.OK(err)
 		out[a] = mean + l.alpha*math.Sqrt(math.Max(v, 0))
 	}
 	return out, nil

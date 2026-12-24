@@ -8,8 +8,10 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/exec"
@@ -40,15 +42,30 @@ var examples = []example{
 	{"recurrent", "recurrent", nil},
 }
 
+// fatal reports an error and ends the program; tests replace it.
+var fatal = log.Fatal
+
 func main() {
-	out := flag.String("out", "../gopher-reward-data/examples", "examples folder of the data repository")
-	check := flag.Bool("check", false, "compare the runs with the files instead of writing them")
-	only := flag.String("only", "", "run only the example set with this folder name")
-	flag.Parse()
+	if err := run(os.Args[1:], os.Stdout, exec.Command); err != nil {
+		fatal(err)
+	}
+}
+
+// run builds and runs the example sets with command, which tests replace, and
+// writes or checks their outputs. Progress is reported on stdout.
+func run(args []string, stdout io.Writer, command func(name string, args ...string) *exec.Cmd) error {
+	fs := flag.NewFlagSet("examplesets", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	out := fs.String("out", "../gopher-reward-data/examples", "examples folder of the data repository")
+	check := fs.Bool("check", false, "compare the runs with the files instead of writing them")
+	only := fs.String("only", "", "run only the example set with this folder name")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
 
 	scratch, err := os.MkdirTemp("", "examplesets")
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 	defer func() { _ = os.RemoveAll(scratch) }()
 
@@ -58,41 +75,42 @@ func main() {
 			continue
 		}
 		bin := filepath.Join(scratch, ex.pkg)
-		build := exec.Command("go", "build", "-o", bin, "./examples/"+ex.pkg)
+		build := command("go", "build", "-o", bin, "./examples/"+ex.pkg)
 		build.Stderr = os.Stderr
 		if err := build.Run(); err != nil {
-			log.Fatalf("build %s: %v", ex.pkg, err)
+			return fmt.Errorf("build %s: %w", ex.pkg, err)
 		}
-		run := exec.Command(bin, ex.args...)
-		run.Dir = scratch
+		cmd := command(bin, ex.args...)
+		cmd.Dir = scratch
 		var buf bytes.Buffer
-		run.Stdout, run.Stderr = &buf, &buf
-		if err := run.Run(); err != nil {
-			log.Fatalf("run %s: %v\n%s", ex.pkg, err, buf.String())
+		cmd.Stdout, cmd.Stderr = &buf, &buf
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("run %s: %w\n%s", ex.pkg, err, buf.String())
 		}
 		path := filepath.Join(*out, ex.folder, "expected-output.txt")
 		if *check {
 			want, err := os.ReadFile(path)
 			if err != nil && !os.IsNotExist(err) {
-				log.Fatal(err)
+				return err
 			}
 			if !bytes.Equal(want, buf.Bytes()) {
 				failed = true
-				fmt.Printf("%s: output differs from %s\n", ex.folder, path)
+				fmt.Fprintf(stdout, "%s: output differs from %s\n", ex.folder, path)
 				continue
 			}
-			fmt.Printf("%s: same\n", ex.folder)
+			fmt.Fprintf(stdout, "%s: same\n", ex.folder)
 			continue
 		}
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			log.Fatal(err)
+			return err
 		}
 		if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
-			log.Fatal(err)
+			return err
 		}
-		fmt.Printf("%s: written\n", ex.folder)
+		fmt.Fprintf(stdout, "%s: written\n", ex.folder)
 	}
 	if failed {
-		os.Exit(1)
+		return errors.New("some example outputs differ")
 	}
+	return nil
 }

@@ -6,16 +6,33 @@ package main
 import (
 	"flag"
 	"fmt"
+	"io"
 	"log"
+	"os"
 
 	"github.com/breskos/gopher-reward/internal/datagen"
 )
 
+// fatal reports an error and ends the program; tests replace it.
+var fatal = log.Fatal
+
 func main() {
-	out := flag.String("out", "../gopher-reward-data", "root folder of the data repository")
-	flag.Parse()
-	if err := datagen.Write(*out); err != nil {
-		log.Fatal(err)
+	if err := run(os.Args[1:], os.Stdout); err != nil {
+		fatal(err)
 	}
-	fmt.Println("data written to", *out)
+}
+
+// run writes the data sets to the folder given by -out and reports it on stdout.
+func run(args []string, stdout io.Writer) error {
+	fs := flag.NewFlagSet("gendata", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	out := fs.String("out", "../gopher-reward-data", "root folder of the data repository")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if err := datagen.Write(*out); err != nil {
+		return err
+	}
+	_, err := fmt.Fprintln(stdout, "data written to", *out)
+	return err
 }

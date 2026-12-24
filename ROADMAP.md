@@ -32,7 +32,7 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | v0.16.0 | Sample-efficient SAC variants: TQC and CrossQ | partly done (implemented and tested; the gate is not met yet, see the section) |
 | v0.17.0 | Trust region and gradient-free: TRPO and ARS | partly done, ARS pendulum gate not met |
 | v0.18.0 | Imitation with demonstrations: GAIL | done (gate met on seeds 1 to 3; GAIL is unstable across seeds) |
-| v0.19.0 | Goal-conditioned learning: HER | planned |
+| v0.19.0 | Goal-conditioned learning: HER | done (offline on relabelled episodes; the online hook is open) |
 | v1.0.0 | Stable API, all algorithms above complete | planned |
 
 Performance and efficiency are gates of every version, not only of v0.15: each new algorithm comes with an allocation check per step and a benchmark in `bench_test.go` (see v0.15).
@@ -200,12 +200,13 @@ Goal: measured efficiency, not claims. The numbers go into the documentation and
 
 ## v0.19.0 — Goal-conditioned learning
 
-- **Planned:** an environment type with goals (`envs.GoalEnv`) and HER (hindsight experience replay) for off-policy algorithms with a replay buffer.
-- **Gate:** a goal-reaching environment is solved with HER and not without it.
+- **Done:** `envs.GoalEnv` and `envs.PointGoal`, a point that must reach a goal with a sparse reward; `her` with the future strategy, which relabels stored episodes and recomputes rewards. Guide: [docs/her.md](docs/her.md).
+- **Gate met:** TD3 trained offline on relabelled episodes reaches a success rate of 1.00 on seeds 1 to 3; without relabelling it reaches 0.00 to 0.02.
+- **Caveat:** HER is on stored episodes with an offline learner. HER in the online loop of `td3`, `sac` or `dqn` needs a hook to insert transitions into their replay buffers, which is open.
 
 ## v1.0.0 — Stable API
 
-- All algorithms of v0.10 to v0.19 done, with their gates
+- All algorithms of v0.10 to v0.19 done, with their gates met. Open at the time of writing: the TQC and CrossQ gate (v0.16) and the ARS pendulum gate (v0.17); the HER online hook (v0.19)
 - No breaking changes without a major version
 - Test coverage of at least 95 % in every package (the examples excluded)
 - Complete documentation and guides

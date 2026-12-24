@@ -52,13 +52,13 @@ type Summary struct {
 // Run checks ctx before every episode and returns ctx.Err() when it is done.
 func Run(ctx context.Context, e env.Env, p Policy, cfg Config) (Summary, error) {
 	if e == nil {
-		return Summary{}, errors.New("eval: Run needs an environment")
+		return Summary{}, errors.New("eval: Run needs an environment; pass the environment the policy acts in")
 	}
 	if p == nil {
-		return Summary{}, errors.New("eval: Run needs a policy")
+		return Summary{}, errors.New("eval: Run needs a policy; pass a function from observation to action, for example pg.Greedy(actor)")
 	}
 	if cfg.Episodes < 1 {
-		return Summary{}, fmt.Errorf("eval: Run needs at least one episode, got %d", cfg.Episodes)
+		return Summary{}, fmt.Errorf("eval: Run needs at least one episode, got %d; set Episodes to 10 or more for a stable mean", cfg.Episodes)
 	}
 	if cfg.MaxSteps < 0 {
 		return Summary{}, fmt.Errorf("eval: MaxSteps must not be negative, got %d", cfg.MaxSteps)

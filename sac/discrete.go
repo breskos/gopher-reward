@@ -78,7 +78,7 @@ type DiscreteResult struct {
 func TrainDiscrete(ctx context.Context, e env.Env, cfg DiscreteConfig) (*DiscreteResult, error) {
 	d, ok := e.ActionSpace().(space.Discrete)
 	if !ok {
-		return nil, fmt.Errorf("sac: TrainDiscrete needs a discrete action space, got %T", e.ActionSpace())
+		return nil, fmt.Errorf("sac: TrainDiscrete needs a discrete action space, got %T; use Train for a Box", e.ActionSpace())
 	}
 	n := d.N()
 	cfg, err := cfg.withDefaultsDiscrete(n)
@@ -400,7 +400,7 @@ func sampleProbs(rng *rand.Rand, p []float64) int {
 
 func (c DiscreteConfig) withDefaultsDiscrete(n int) (DiscreteConfig, error) {
 	if c.TotalSteps <= 0 {
-		return c, errors.New("sac: TotalSteps must be positive")
+		return c, errors.New("sac: TotalSteps must be positive; set it to the number of environment steps to train for")
 	}
 	if c.Hidden == nil {
 		c.Hidden = []int{64, 64}
@@ -436,7 +436,7 @@ func (c DiscreteConfig) withDefaultsDiscrete(n int) (DiscreteConfig, error) {
 		return c, errors.New("sac: BatchSize positive, BufferSize at least BatchSize, Warmup and Alpha not negative")
 	}
 	if n < 2 {
-		return c, errors.New("sac: a discrete policy needs at least two actions")
+		return c, errors.New("sac: a discrete policy needs at least two actions; with one action there is nothing to learn")
 	}
 	return c, nil
 }

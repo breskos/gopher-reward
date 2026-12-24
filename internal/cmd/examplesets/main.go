@@ -40,6 +40,9 @@ var examples = []example{
 	{"sac", "sac", nil},
 	{"agent", "agent", nil},
 	{"recurrent", "recurrent", nil},
+	{"ars", "ars", nil},
+	{"her", "her", nil},
+	{"gail", "gail", nil},
 }
 
 // fatal reports an error and ends the program; tests replace it.

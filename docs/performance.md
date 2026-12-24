@@ -15,6 +15,7 @@ Run them with:
 ```bash
 go test -run xxx -bench . -benchtime=1x ./dqn/ ./sac/ ./td3/ ./pg/ ./recurrent/
 go test -run TrainingAllocationBudget ./dqn/ ./sac/ ./td3/ ./pg/ ./recurrent/
+go test -run AllocationBudget ./pg/ ./ars/ ./gail/ ./her/
 ```
 
 ## Allocations: what changed in v0.15
@@ -79,3 +80,14 @@ Where the time goes in the training loops, in order: the batch forward and backw
 - The trunk-and-head learner of DQN (dueling, distributional and noisy variants) still calls `Predict` per sample. Its allocations are higher than those of the plain learner; the budget covers the plain learner only.
 - `Log.Append` allocates three slices per transition, because the log owns its copies. A ring of preallocated transitions would remove them, at the cost of a fixed capacity per state size.
 - Batch training in `nn` allocates per goroutine (see above).
+
+## Budgets of v0.17 to v0.19
+
+| Run | Per environment step | Budget | Measured with |
+| --- | --- | --- | --- |
+| TRPO, pendulum, rollouts of 512 | 15.3 | 23 | `TestTRPOAllocationBudget` |
+| ARS, pendulum, 4 directions | 4.3 | 7 | `TestARSAllocationBudget` |
+| GAIL (TRPO policy, discriminator 64, 64), pendulum, rollouts of 512 | 18.4 | 28 | `TestGAILAllocationBudget` |
+| HER hook, k = 4, on top of TD3 | +27.6 | 40 | `TestHookAllocationBudget` |
+
+The HER row is the difference between TD3 with the hook and TD3 without it, because TD3 itself allocates about 255 per step on the point environment; its own budget is in the TD3 table above.

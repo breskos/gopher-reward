@@ -57,7 +57,7 @@ type Config struct {
 func Collect(ctx context.Context, e env.Env, policy func(obs []float64) []float64, episodes int, seed uint64) (Demonstrations, error) {
 	const maxSteps = 10000
 	if episodes < 1 {
-		return Demonstrations{}, errors.New("gail: Collect needs at least one episode")
+		return Demonstrations{}, errors.New("gail: Collect needs at least one episode; the expert's demonstrations come from Collect")
 	}
 	rng := rand.New(rand.NewPCG(seed, 1))
 	var d Demonstrations
@@ -98,7 +98,7 @@ func Train(ctx context.Context, e env.Env, demos Demonstrations, cfg Config, pro
 		return nil, errors.New("gail: Train needs an environment")
 	}
 	if demos.Len() == 0 || len(demos.Actions) != demos.Len() {
-		return nil, errors.New("gail: Train needs demonstrations of equal observation and action counts")
+		return nil, errors.New("gail: Train needs demonstrations with equal observation and action counts; call Collect with the expert first")
 	}
 	obsDim := e.ObservationSpace().Dim()
 	actDim := e.ActionSpace().Dim()
@@ -150,9 +150,9 @@ func (c Config) withDefaults() (Config, error) {
 	}
 	switch {
 	case !(c.DiscriminatorRate > 0) || math.IsInf(c.DiscriminatorRate, 0):
-		return c, errors.New("gail: DiscriminatorRate must be positive and finite")
+		return c, errors.New("gail: DiscriminatorRate must be positive and finite; 3e-4 is the default")
 	case c.DiscriminatorSteps < 1:
-		return c, errors.New("gail: DiscriminatorSteps must be positive")
+		return c, errors.New("gail: DiscriminatorSteps must be positive; 1 is the default")
 	}
 	return c, nil
 }

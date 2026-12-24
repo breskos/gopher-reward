@@ -16,9 +16,40 @@ rate, _ := her.Success(ctx, e, td3.Deterministic(res), 200, seed)
 
 ## How the learner is trained
 
-The learners of packages `td3`, `sac` and `dqn` create their replay buffers inside `Train`, and offer no way to insert transitions. Instead of changing them, HER works on the episodes before training: the relabelled transitions form a fixed log, and `td3.TrainOffline` learns from it off-policy. The learner does not interact with the environment while it learns, so this is HER on a stored replay buffer, not the online loop of the paper.
+There are two ways to use HER.
+
+**Online, with a hook (td3 and sac).** The learners take a `Relabel` function in their config. At the end of every episode the learner calls it with the episode's transitions, and the transitions it returns are added to the replay buffer. `her.Hook` builds that function, with k future-goal copies per step, so the learner trains on the original and the relabelled transitions as it goes:
+
+```go
+e, _ := envs.NewPointGoal()
+relabel, _ := her.Hook(e, 4, seed)
+res, _ := td3.Train(ctx, e, td3.Config{TotalSteps: 20000, Seed: seed, Relabel: relabel})
+rate, _ := her.Success(ctx, e, td3.Deterministic(res), 200, seed)
+```
+
+The hook draws its goals from its own seeded stream, so a run is reproducible. The slice the learner passes in is reused for the next episode, and the hook does not keep it.
+
+**Offline, on stored episodes.** `her.Collect` records episodes, `her.Relabel` relabels them, and `td3.TrainOffline` learns from the log. This was the first version and it stays available, for logs that were collected elsewhere.
+
+`dqn` has no hook yet. Its replay stores n-step windows, so a copy of a step would have to be a copy of its window, and the point environment has continuous actions, which dqn does not take. A discrete goal environment would show whether this is needed.
 
 ## Results
+
+### Online, TD3 with the hook
+
+Trained on the tuning seeds 11 to 13 first, then once on the gate seeds 41 to 43, which no earlier run used. 20,000 environment steps, 4 copies per step, 200 deterministic evaluation episodes.
+
+| Seed | Without HER | With HER (k = 4) |
+| --- | --- | --- |
+| 41 | 0.00 | 0.95 |
+| 42 | 0.01 | 1.00 |
+| 43 | 0.00 | 1.00 |
+
+The gate asks for success at least 0.9 with the hook and below 0.5 without it. Both hold on all three seeds. The test is `TestHERSolvesThePointGoalOnlineWithTheHook`.
+
+The online hook is not gated on the sac learner. Its relabelling is tested (`sac/relabel_test.go`), but there is no measurement of sac with HER yet.
+
+### Offline, on stored episodes
 
 The behaviour is uniform random actions, 2,000 episodes, 100,000 steps. `td3.TrainOffline` runs 20,000 gradient steps. The success rate is the fraction of 200 deterministic episodes that end with the desired goal reached.
 
@@ -28,7 +59,11 @@ The behaviour is uniform random actions, 2,000 episodes, 100,000 steps. `td3.Tra
 | 2 | — | 0.02 | 1.00 |
 | 3 | — | 0.01 | 1.00 |
 
-The gate asks for the goal to be solved with HER (success at least 0.9) and not without it (below 0.5). Both hold on the three gate seeds. The gate seeds were not used for tuning.
+The offline gate (success at least 0.9 with HER, below 0.5 without) holds on the seeds 1 to 3, which were not used for tuning.
+
+### Cost
+
+The hook adds about 28 allocations per environment step on one processor with k = 4, about seven per copy. The learner's own cost is about 255 per step in TD3 (see [performance](performance.md)), so the hook is a small part of a run. The budget test is `TestHookAllocationBudget`.
 
 ## Calibration
 
@@ -36,6 +71,6 @@ The goal tolerance was set on the tuning seeds 11 to 13. With a tolerance of 0.1
 
 ## Not yet
 
-- Only offline learning on relabelled episodes. HER in the online loop of an off-policy learner needs a hook for inserting transitions into the learner's replay buffer, which `td3`, `sac` and `dqn` do not have yet.
-- The episodes come from a uniform random policy. Relabelling from a learned policy's episodes is not tested.
+- The sac learner with the hook is not measured, and dqn has no hook (see above).
+- The episodes of the offline path come from a uniform random policy. Relabelling from a learned policy's episodes is not tested.
 - Only the future strategy is implemented; the final and episode strategies are not.

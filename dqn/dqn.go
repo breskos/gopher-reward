@@ -163,7 +163,7 @@ type pending struct {
 func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 	d, ok := e.ActionSpace().(space.Discrete)
 	if !ok {
-		return nil, errors.New("dqn: the action space must be discrete")
+		return nil, errors.New("dqn: the action space must be discrete; for continuous actions use sac or td3")
 	}
 	cfg, err := cfg.withDefaults()
 	if err != nil {
@@ -419,7 +419,7 @@ func Greedy(q *nn.Network) func(obs []float64) []float64 {
 // withDefaults fills in the defaults and checks the values.
 func (c Config) withDefaults() (Config, error) {
 	if c.TotalSteps <= 0 {
-		return c, errors.New("dqn: TotalSteps must be positive")
+		return c, errors.New("dqn: TotalSteps must be positive; set it to the number of environment steps to train for")
 	}
 	if c.Hidden == nil {
 		c.Hidden = []int{64, 64}
@@ -428,19 +428,19 @@ func (c Config) withDefaults() (Config, error) {
 		c.Gamma = 0.99
 	}
 	if !(c.Gamma > 0 && c.Gamma <= 1) {
-		return c, errors.New("dqn: Gamma must be in (0, 1]")
+		return c, errors.New("dqn: Gamma must be in (0, 1], the discount factor; 0.99 is the usual choice")
 	}
 	if c.NSteps == 0 {
 		c.NSteps = 1
 	}
 	if c.NSteps < 1 {
-		return c, errors.New("dqn: NSteps must be at least 1")
+		return c, errors.New("dqn: NSteps must be at least 1; 1 is the plain one-step target")
 	}
 	if c.LearningRate == 0 {
 		c.LearningRate = 1e-3
 	}
 	if !(c.LearningRate > 0) || math.IsInf(c.LearningRate, 0) {
-		return c, errors.New("dqn: LearningRate must be positive and finite")
+		return c, errors.New("dqn: LearningRate must be positive and finite; set it explicitly, the value depends on the task")
 	}
 	if c.BufferSize == 0 {
 		c.BufferSize = 50_000
@@ -449,7 +449,7 @@ func (c Config) withDefaults() (Config, error) {
 		c.BatchSize = 64
 	}
 	if c.BufferSize < c.BatchSize || c.BatchSize < 1 {
-		return c, errors.New("dqn: BufferSize must be at least BatchSize, and BatchSize positive")
+		return c, errors.New("dqn: BufferSize must be at least BatchSize, and BatchSize positive; raise BufferSize or lower BatchSize")
 	}
 	if c.Prioritized {
 		if c.PriorityAlpha == 0 {
@@ -474,11 +474,11 @@ func (c Config) withDefaults() (Config, error) {
 		}
 	}
 	if c.variant() && len(c.Hidden) == 0 {
-		return c, errors.New("dqn: the dueling, distributional and noisy variants need at least one hidden layer")
+		return c, errors.New("dqn: the dueling, distributional and noisy variants need at least one hidden layer; set Hidden to a size such as {64}")
 	}
 	if c.KeepBest {
 		if c.CheckEnv == nil {
-			return c, errors.New("dqn: KeepBest needs CheckEnv")
+			return c, errors.New("dqn: KeepBest needs CheckEnv, the environment the checks run on; without it the last policy is kept")
 		}
 		if c.CheckEvery == 0 {
 			c.CheckEvery = 5000

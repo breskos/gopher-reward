@@ -1,6 +1,24 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [Unreleased] Completion of v0.16 to v0.19
+
+### Added
+- **Online HER:** `td3.Config.Relabel` and `sac.Config.Relabel` are called at the end of every episode with its transitions; the transitions they return go into the replay buffer. `her.Hook` builds the function for the point goal. On the gate seeds 41 to 43 TD3 with the hook reaches 0.95 to 1.00 success, without it 0.00 to 0.01.
+- **`ars.Config.Rollouts`:** episodes per candidate, from start states shared by the plus and minus candidates. **`ars.Config.MinSpread`:** a floor on the spread of the top returns, which keeps the step bounded when the search has converged.
+- **Allocation budgets** for TRPO, ARS, GAIL and the HER hook, in `pg`, `ars`, `gail` and `her`. The table is in [docs/performance.md](docs/performance.md#budgets-of-v017-to-v019).
+- **Examples** `examples/ars`, `examples/her` and `examples/gail`, with expected outputs in gopher-reward-data.
+
+### Changed
+- **ARS pendulum gate:** the pendulum setting is 12,000 iterations, 8 rollouts, step 0.05, noise 0.2, a spread floor of 30 and 8 hidden neurons. It passes on the fresh seeds 61 to 65 (−124 to −180). Earlier gate seeds failed, and [docs/ars.md](docs/ars.md) records each failure and its diagnosis.
+- **Gates fail instead of skipping:** the ARS and GAIL gates now fail when a seed misses its threshold. Before, they logged and skipped.
+- **Clearer configuration errors:** the checks of `sac`, `td3`, `pg`, `dqn`, `ars`, `gail`, `her` and `eval` name the field and the value that fixes them.
+
+### Known limits
+- **TQC and CrossQ (v0.16):** the gate is not met. Neither variant reaches the return of SAC in fewer steps, at one or at four updates per step. The numbers are in [docs/sac.md](docs/sac.md#more-updates-per-step-tuning-seeds-11-to-16).
+- **GAIL (v0.18):** seed 15 of the tuning seeds fails under every setting tried. The gate on seeds 1 to 3 passes.
+- **HER (v0.19):** the sac hook is tested for its mechanics but not measured; dqn has no hook.
+
 ## [Unreleased] Goal-conditioned learning (HER)
 
 ### Added

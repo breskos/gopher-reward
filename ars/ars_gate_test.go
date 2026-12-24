@@ -37,15 +37,20 @@ func TestARSSolvesCartPole(t *testing.T) {
 	}
 }
 
-// TestARSSolvesPendulum uses a network with 8 hidden neurons and 6000 iterations.
+// TestARSSolvesPendulum uses a network with 8 hidden neurons, 12,000 iterations,
+// 8 rollouts per candidate and a spread floor of 30. The sweep on the tuning
+// seeds 11 to 16 chose the rollouts, step and floor (see docs/ars.md); the run
+// length was raised after the seed 52 of the previous gate stayed on a plateau
+// until about iteration 5,000. The gate runs on the seeds 61 to 65, which no run
+// used before. The earlier gates failed on the seeds 21 to 25, 31 to 35 and 51 to 55.
 func TestARSSolvesPendulum(t *testing.T) {
 	if testing.Short() {
 		t.Skip("the gate runs in the full suite")
 	}
 	var failed []string
-	for _, seed := range []uint64{1, 2, 3} {
-		res, err := Train(context.Background(), pendulums(t, 4), Config{
-			Iterations: 6000, Hidden: []int{8}, StepSize: 0.02, Noise: 0.2, Seed: seed,
+	for _, seed := range []uint64{61, 62, 63, 64, 65} {
+		res, err := Train(context.Background(), pendulums(t, 8), Config{
+			Iterations: 12000, Hidden: []int{8}, StepSize: 0.05, Noise: 0.2, Rollouts: 8, MinSpread: 30, Seed: seed,
 		}, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -63,10 +68,7 @@ func TestARSSolvesPendulum(t *testing.T) {
 			failed = append(failed, fmt.Sprintf("seed %d: %.1f", seed, sum.MeanReturn))
 		}
 	}
-	// The gate is not met yet: the configuration was fixed on the tuning seeds
-	// and seed 3 stays below -200. The result is logged above and kept open in
-	// ROADMAP.md (v0.17) rather than hidden by a looser threshold.
 	if len(failed) > 0 {
-		t.Skipf("ARS pendulum gate not met (threshold -200): %v", failed)
+		t.Errorf("ARS pendulum gate not met (threshold -200): %v", failed)
 	}
 }

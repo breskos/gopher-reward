@@ -44,6 +44,16 @@ type Config struct {
 	Iterations int
 	// MaxEpisodeSteps stops an episode that the environment does not end. Default 1000.
 	MaxEpisodeSteps int
+	// Rollouts is the number of episodes per candidate, each from its own start
+	// state. The return of a candidate is the mean over them. The start states
+	// of an iteration are the same for the plus and the minus candidate of every
+	// direction, so the difference still measures the policies. Default 1.
+	Rollouts int
+	// MinSpread is the least spread of the top returns that scales the update.
+	// A smaller spread, which happens when the search has converged, would
+	// make the step very large, so the spread is raised to this value. Zero
+	// keeps the plain spread. Default 0.
+	MinSpread float64
 	// Seed drives the initial policy, the directions and the episode resets.
 	Seed uint64
 }
@@ -92,7 +102,7 @@ func (r *Result) Policy() func(obs []float64) []float64 {
 // per action; a Box has one output per action dimension, clipped to the bounds.
 func Train(ctx context.Context, workers []env.Env, cfg Config, progress func(Iteration)) (*Result, error) {
 	if len(workers) == 0 {
-		return nil, errors.New("ars: at least one environment is needed")
+		return nil, errors.New("ars: at least one environment is needed; pass one environment per worker")
 	}
 	cfg, err := cfg.withDefaults()
 	if err != nil {
@@ -161,6 +171,7 @@ func Train(ctx context.Context, workers []env.Env, cfg Config, progress func(Ite
 		if sigma == 0 {
 			sigma = 1
 		}
+		sigma = math.Max(sigma, cfg.MinSpread)
 		step := make([]float64, len(theta))
 		for _, k := range top {
 			diff := outcomes[2*k].ret - outcomes[2*k+1].ret
@@ -221,19 +232,27 @@ func evaluate(workers []env.Env, candidates []*nn.Network, theta []float64, dirs
 					p[j] = theta[j] + sign*cfg.Noise*dirs[k][j]
 				}
 				setParams(cand, p)
-				// The episodes of one iteration share their random numbers, so the
-				// difference of two candidates comes from the policies, not the resets.
-				rng := rand.New(rand.NewPCG(cfg.Seed, uint64(iter)))
 				run := episodeRun{env: workers[w], pol: cand, mean: mean, sd: sd,
 					discrete: discrete, low: low, high: high, maxSteps: cfg.MaxEpisodeSteps}
-				o, err := run.episode(rng)
-				if err != nil {
-					mu.Lock()
-					errs = append(errs, err)
-					mu.Unlock()
-					return
+				agg := outcome{seen: newStats(len(mean))}
+				for r := range cfg.Rollouts {
+					// The rollouts of one iteration share their random numbers across
+					// the candidates, so the difference of two candidates comes from
+					// the policies, not the resets.
+					rng := rand.New(rand.NewPCG(cfg.Seed, uint64(iter)*uint64(cfg.Rollouts)+uint64(r)))
+					o, err := run.episode(rng)
+					if err != nil {
+						mu.Lock()
+						errs = append(errs, err)
+						mu.Unlock()
+						return
+					}
+					agg.ret += o.ret
+					agg.steps += o.steps
+					agg.seen.merge(o.seen)
 				}
-				outcomes[c] = o
+				agg.ret /= float64(cfg.Rollouts)
+				outcomes[c] = agg
 			}
 		}(w)
 	}
@@ -323,19 +342,26 @@ func (c Config) withDefaults() (Config, error) {
 	if c.MaxEpisodeSteps == 0 {
 		c.MaxEpisodeSteps = 1000
 	}
+	if c.Rollouts == 0 {
+		c.Rollouts = 1
+	}
 	switch {
 	case c.Directions < 1:
-		return c, errors.New("ars: Directions must be positive")
+		return c, errors.New("ars: Directions must be positive; 16 is the default")
 	case c.Top < 1 || c.Top > c.Directions:
-		return c, errors.New("ars: Top must be in [1, Directions]")
+		return c, errors.New("ars: Top must be in [1, Directions]; Directions/2 is the default")
 	case !(c.StepSize > 0) || math.IsInf(c.StepSize, 0):
-		return c, errors.New("ars: StepSize must be positive and finite")
+		return c, errors.New("ars: StepSize must be positive and finite; 0.02 is the default")
 	case !(c.Noise > 0) || math.IsInf(c.Noise, 0):
-		return c, errors.New("ars: Noise must be positive and finite")
+		return c, errors.New("ars: Noise must be positive and finite; 0.03 is the default")
 	case c.Iterations < 1:
-		return c, errors.New("ars: Iterations must be positive")
+		return c, errors.New("ars: Iterations must be positive; 100 is the default")
 	case c.MaxEpisodeSteps < 1:
-		return c, errors.New("ars: MaxEpisodeSteps must be positive")
+		return c, errors.New("ars: MaxEpisodeSteps must be positive; 1000 is the default")
+	case c.MinSpread < 0 || math.IsInf(c.MinSpread, 0) || math.IsNaN(c.MinSpread):
+		return c, errors.New("ars: MinSpread must be finite and not negative; 0 keeps the plain spread")
+	case c.Rollouts < 1:
+		return c, errors.New("ars: Rollouts must be positive; 1 is the default, see docs/ars.md for when more helps")
 	}
 	return c, nil
 }

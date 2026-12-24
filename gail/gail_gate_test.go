@@ -90,6 +90,6 @@ func TestGAILMatchesTheExpertOnPendulum(t *testing.T) {
 	// The gate is not met yet if a seed falls short of the tolerance; the numbers
 	// are logged above and kept open in ROADMAP.md rather than hidden.
 	if len(failed) > 0 {
-		t.Skipf("GAIL gate not met (tolerance %d): %v", tolerance, failed)
+		t.Errorf("GAIL gate not met (tolerance %d): %v", tolerance, failed)
 	}
 }

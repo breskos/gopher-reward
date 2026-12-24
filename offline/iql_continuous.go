@@ -8,6 +8,7 @@ import (
 	"math/rand/v2"
 
 	"github.com/breskos/gopher-learn/nn"
+	"github.com/breskos/gopher-reward/internal/must"
 	"github.com/breskos/gopher-reward/space"
 	"github.com/breskos/gopher-reward/transition"
 )
@@ -91,16 +92,13 @@ func TrainContinuousIQL(ctx context.Context, data []transition.Transition, box s
 	}
 	var qs, qts [2]*nn.Network
 	for i := range qs {
+		// The actor accepted d inputs, dim >= 1 and the hidden layers, so d+dim inputs do too.
 		qs[i], err = newNet(d+dim, cfg.Hidden, 1, rng)
-		if err != nil {
-			return nil, err
-		}
+		must.OK(err)
 		qts[i] = qs[i].Clone()
 	}
-	v, err := newNet(d, cfg.Hidden, 1, rng)
-	if err != nil {
-		return nil, err
-	}
+	v, err := newNet(d, cfg.Hidden, 1, rng) // the actor accepted the same hidden layers and inputs
+	must.OK(err)
 	stepQ := [2]nn.Step{stepOfCont(cfg, rng), stepOfCont(cfg, rng)}
 	stepV, stepPi := stepOfCont(cfg, rng), stepOfCont(cfg, rng)
 
@@ -147,9 +145,7 @@ func TrainContinuousIQL(ctx context.Context, data []transition.Transition, box s
 				continue
 			}
 			vn, err := v.Predict(t.NextState)
-			if err != nil {
-				return nil, err
-			}
+			must.OK(err)
 			ys[k] += cfg.Gamma * vn[0]
 		}
 		for c := range qs {
@@ -163,18 +159,14 @@ func TrainContinuousIQL(ctx context.Context, data []transition.Transition, box s
 			}
 		}
 		for c := range qs {
-			if err := qts[c].Blend(qs[c], cfg.Tau); err != nil {
-				return nil, err
-			}
+			must.OK(qts[c].Blend(qs[c], cfg.Tau)) // cfg.Tau is in (0, 1]
 		}
 
 		// Actor: advantage-weighted regression onto the logged actions.
 		weights := make([]float64, len(idx))
 		for k := range idx {
 			vs, err := v.Predict(xs[k])
-			if err != nil {
-				return nil, err
-			}
+			must.OK(err)
 			weights[k] = math.Min(math.Exp(cfg.Temperature*(qTarget[k]-vs[0])), 100)
 		}
 		piGrad := func(k int, y, dz []float64) float64 {
@@ -198,10 +190,8 @@ func TrainContinuousIQL(ctx context.Context, data []transition.Transition, box s
 
 // qOf returns the critic's value of the input x.
 func qOf(q *nn.Network, x []float64) float64 {
-	out, err := q.Predict(x)
-	if err != nil {
-		return math.Inf(-1)
-	}
+	out, err := q.Predict(x) // x is built from the states and actions checked above
+	must.OK(err)
 	return out[0]
 }
 

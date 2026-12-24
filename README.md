@@ -32,6 +32,7 @@ Reinforcement learning in pure Go, with no dependencies outside the standard lib
 ## Features in v0.3.0
 
 - **Imitation with demonstrations:** GAIL in `gail`: a discriminator learns the expert's state-action pairs and the policy, trained with TRPO or PPO, is rewarded by how expert-like its pairs look. The pendulum policy reaches the expert's return within 50 on three seeds. [Guide](docs/gail.md)
+- **Goal-conditioned learning:** `envs.GoalEnv` and hindsight experience replay in `her`: episodes are relabelled with goals reached later, so a sparse reward gives a signal. The learner is TD3 trained offline on the relabelled episodes. [Guide](docs/her.md)
 - **Trust-region and gradient-free policies:** TRPO in `pg` with a KL limit and a line search, and augmented random search in `ars` for small policies, parallel over an environment pool. Cart-pole is solved by both; the pendulum is solved by TRPO with scaled rewards, and not yet by ARS. [Guide](docs/policy-gradients.md) and [ARS](docs/ars.md)
 - **Policy gradients:** PPO and advantage actor-critic for discrete actions, with generalized advantage estimation, a clipped objective, an entropy bonus with a schedule and an early stop at a target KL divergence. The networks come from [gopher-learn](https://github.com/breskos/gopher-learn). Cart-pole is solved by PPO in 100,000 steps. [Guide](docs/policy-gradients.md)
 

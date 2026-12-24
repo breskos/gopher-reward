@@ -41,6 +41,15 @@ type Config struct {
 	// Warmup is the number of steps with uniformly random actions before the
 	// policy acts and learns. Default 1000.
 	Warmup int
+	// WarmupCorrelation, between 0 and 1, makes the warm-up actions correlated in
+	// time: a_t = ρ·a_{t−1} + (1−ρ)·noise, clipped to the box in normalized units.
+	// Uniform independent actions never reach the flag of the mountain car; the
+	// correlated ones do, and the replay then holds the goal. Zero keeps the
+	// uniform independent actions. Default 0.
+	WarmupCorrelation float64
+	// UpdatesPerStep is the number of gradient updates after every environment
+	// step, each on its own batch. Default 1.
+	UpdatesPerStep int
 	// Alpha fixes the entropy temperature. Zero learns it, starting at 1, so
 	// that the policy's entropy approaches TargetEntropy.
 	Alpha float64
@@ -111,6 +120,7 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 	envRng := rand.New(rand.NewPCG(cfg.Seed, 11))
 	netRng := rand.New(rand.NewPCG(cfg.Seed, 22))
 	exploreRng := rand.New(rand.NewPCG(cfg.Seed, 33))
+	warmPrev := make([]float64, dim) // normalized previous warm-up action
 	batchRng := rand.New(rand.NewPCG(cfg.Seed, 44))
 	var batchBuf []transition.Transition // reused by every update
 
@@ -179,8 +189,17 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 		var action []float64
 		if res.Steps < cfg.Warmup {
 			action = make([]float64, dim)
-			for j := range dim {
-				action[j] = low[j] + exploreRng.Float64()*(high[j]-low[j])
+			if cfg.WarmupCorrelation == 0 {
+				for j := range dim {
+					action[j] = low[j] + exploreRng.Float64()*(high[j]-low[j])
+				}
+			} else {
+				rho := cfg.WarmupCorrelation
+				for j := range dim {
+					n := rho*warmPrev[j] + (1-rho)*2*(exploreRng.Float64()*2-1)
+					warmPrev[j] = max(-1, min(1, n))
+					action[j] = center[j] + scale[j]*warmPrev[j]
+				}
 			}
 		} else {
 			action, _, err = sampleAction(pred, actor, obs, exploreRng, center, scale)
@@ -217,41 +236,43 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 		if res.Steps < cfg.Warmup || buffer.Len() < cfg.BatchSize {
 			continue
 		}
-		alpha := math.Exp(logAlpha)
-		batch, err := buffer.SampleInto(batchRng, batchBuf, cfg.BatchSize)
-		if err != nil {
-			return res, fmt.Errorf("sac: sample: %w", err)
-		}
-		batchBuf = batch
-		var g updateStats
-		if ens != nil {
-			g, err = ens.update(batch, alpha)
-		} else {
-			g, err = update(batch, update3{
-				pred: pred, actor: actor, c1: c1, c2: c2, t1: t1, t2: t2,
-				step1: step1, step2: step2, actorStep: actorStep,
-				center: center, scale: scale, alpha: alpha, cfg: cfg, rng: exploreRng,
-			})
-		}
-		if err != nil {
-			return res, err
-		}
-		res.Updates++
-		if learnAlpha {
-			// The temperature descends the loss −α·(log π + H_target), whose
-			// gradient in log α is −α·(mean log π + H_target).
-			logAlpha = alphaOpt.step(logAlpha, g.dLogAlpha, cfg.LearningRate)
-		}
-		if ens != nil {
-			if err := ens.blend(); err != nil {
+		for range cfg.UpdatesPerStep {
+			alpha := math.Exp(logAlpha)
+			batch, err := buffer.SampleInto(batchRng, batchBuf, cfg.BatchSize)
+			if err != nil {
+				return res, fmt.Errorf("sac: sample: %w", err)
+			}
+			batchBuf = batch
+			var g updateStats
+			if ens != nil {
+				g, err = ens.update(batch, alpha)
+			} else {
+				g, err = update(batch, update3{
+					pred: pred, actor: actor, c1: c1, c2: c2, t1: t1, t2: t2,
+					step1: step1, step2: step2, actorStep: actorStep,
+					center: center, scale: scale, alpha: alpha, cfg: cfg, rng: exploreRng,
+				})
+			}
+			if err != nil {
 				return res, err
 			}
-		} else {
-			if err := t1.Blend(c1, cfg.Tau); err != nil {
-				return res, err
+			res.Updates++
+			if learnAlpha {
+				// The temperature descends the loss −α·(log π + H_target), whose
+				// gradient in log α is −α·(mean log π + H_target).
+				logAlpha = alphaOpt.step(logAlpha, g.dLogAlpha, cfg.LearningRate)
 			}
-			if err := t2.Blend(c2, cfg.Tau); err != nil {
-				return res, err
+			if ens != nil {
+				if err := ens.blend(); err != nil {
+					return res, err
+				}
+			} else {
+				if err := t1.Blend(c1, cfg.Tau); err != nil {
+					return res, err
+				}
+				if err := t2.Blend(c2, cfg.Tau); err != nil {
+					return res, err
+				}
 			}
 		}
 	}
@@ -534,6 +555,15 @@ func (c Config) withDefaults(dim int) (Config, error) {
 	}
 	if c.BatchSize < 1 || c.BufferSize < c.BatchSize {
 		return c, errors.New("sac: BufferSize must be at least BatchSize, and BatchSize positive")
+	}
+	if c.UpdatesPerStep == 0 {
+		c.UpdatesPerStep = 1
+	}
+	if c.UpdatesPerStep < 0 {
+		return c, errors.New("sac: UpdatesPerStep must be positive")
+	}
+	if !(c.WarmupCorrelation >= 0 && c.WarmupCorrelation < 1) {
+		return c, errors.New("sac: WarmupCorrelation must be in [0, 1)")
 	}
 	if c.Warmup == 0 {
 		c.Warmup = 1000

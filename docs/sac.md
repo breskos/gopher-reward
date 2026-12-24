@@ -70,29 +70,40 @@ res, err := sac.Train(ctx, e, sac.Config{
 })
 ```
 
+- **`WarmupCorrelation`:** the warm-up actions are correlated in time (ρ between 0 and 1). Uniform independent actions never reach the flag of the mountain car, correlated ones do about one time in eight. Zero keeps the uniform actions.
+- **`UpdatesPerStep`:** gradient updates after every environment step. The default is 1.
+
 The quantile loss is checked against finite differences (`sac/ensemble_test.go`). Seeded runs are reproducible, and the variants learn the pendulum.
 
 ### Measured
 
-Pendulum, 25,000 steps, Warmup 1,000, three seeds. The steps are the environment steps until the mean of the last ten returns reaches −200. The last-ten mean is the return at the end of the run.
+Five seeds per variant. The steps are the environment steps until the mean of the last ten returns reaches the threshold; "not reached" means the run never reached it within its budget.
 
-| Variant | Steps to −200 (seeds 1, 2, 3) | Mean | Last-ten mean (seeds 1, 2, 3) | Time per run |
-| --- | --- | --- | --- | --- |
-| SAC (twin critics) | 5,400, 6,000, 9,000 | 6,800 | −147.5, −121.9, −138.9 | about 60 s |
-| TQC (5 critics, 25 quantiles) | 5,400, 6,200, 7,600 | 6,400 | −147.5, −121.6, −129.2 | about 200 s |
-| CrossQ | 5,600, 9,600, 10,800 | 8,700 | −147.9, −122.8, −133.5 | about 70 s |
+**Pendulum**, 25,000 steps, defaults (one update per step), threshold −200:
 
-On the pendulum the variants are indistinguishable at this budget: the seed-to-seed spread is larger than the gaps between the means. After 25,000 steps, the episodes of all three variants settle around −127 to −130.
+| Variant | Steps to −200 (seeds 1 to 5) | Mean |
+| --- | --- | --- |
+| SAC (twin critics) | 5,400, 6,000, 9,000, 5,400, 7,600 | 6,680 |
+| TQC (5 critics, 25 quantiles) | 5,400, 6,200, 7,600, 5,400, 8,400 | 6,600 |
+| CrossQ | 5,600, 9,600, 10,800, 7,600, 8,800 | 8,480 |
 
-Mountain car (continuous, 50,000 steps, three seeds): none of the variants leaves the policy of almost no force. Every run ends with last-ten returns of about −0.8, so the mountain car does not show whether TQC or CrossQ helps. Exploration there needs its own treatment before a comparison means anything.
+**Mountain car**, 50,000 steps, threshold 90, `WarmupCorrelation` 0.7 with a 5,000-step warm-up, `UpdatesPerStep` 2:
 
-The v0.16 gate asks for the same return as SAC in fewer steps on both environments over several seeds. It is not met yet: the pendulum shows no difference, and the mountain car is not solved by any variant.
+| Variant | Steps to 90 (seeds 1 to 5) | Solved |
+| --- | --- | --- |
+| SAC | 9,093, 10,588, 10,188, not reached, not reached | 3 of 5 |
+| TQC | 12,610, 15,060, 13,687, not reached, not reached | 3 of 5 |
+| CrossQ | 11,015, 8,718, 9,144, not reached, not reached | 3 of 5 |
+
+On the pendulum the variants are indistinguishable: the seed-to-seed spread is larger than the gaps between the means. On the mountain car the three variants solve the same seeds; CrossQ is about as fast as SAC, TQC is slower. Seeds 4 and 5 stay in the policy that applies almost no force, with and without more training: 100,000 steps did not change them.
+
+The v0.16 gate asks for the same return as SAC in fewer steps. It is not met: neither TQC nor CrossQ is faster than SAC on either environment.
 
 ## Not yet
 
 - Only the pendulum is tested. SAC runs on any Box action space; no other continuous environment is checked yet.
 - No parallel environments and no prioritized replay.
-- The mountain car is not solved by SAC, TQC or CrossQ at 50,000 steps; a comparison there needs better exploration first.
+- The mountain car is solved on 3 of 5 seeds only, with the correlated warm-up and two updates per step. Seeds 4 and 5 stay in the policy of almost no force. Exploration that is state-dependent (gSDE) is the next thing to try.
 - The log standard deviation is clamped to [−5, 2] with zero gradient outside, a fixed choice from the reference implementation.
 
 See [the roadmap](../ROADMAP.md#v070--continuous-control-sac).

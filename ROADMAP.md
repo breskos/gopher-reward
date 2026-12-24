@@ -22,18 +22,18 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | v0.6.0 | Temporal context: stacked states and recurrent policies | done (recurrent PPO with GRU and LSTM solves delays 5 and 30) |
 | v0.7.0 | Continuous control: SAC | done |
 | v0.8.0 | Interop and tooling | done (ONNX reader and writer for dense networks) |
-| v0.9.0 | Developer experience | partly done: examples for the algorithms, guides, use cases with lessons done; error messages say what to do in the training and evaluation entry points, the rest of the library is open |
+| v0.9.0 | Developer experience | partly done: examples for every algorithm and the masks, export and offline learning; guides; error messages for the configuration of the learners and the environments; open: the messages of the export reader, the agent store and the command |
 | v0.10.0 | DQN building blocks: dueling, n-step, noisy nets, distributional QR-DQN | done (cart-pole: noisy 500, n-step 499, dueling 425, quantiles 174 after 40,000 steps) |
 | v0.11.0 | Continuous control complete: TD3 (with DDPG as a preset), recurrent PPO for continuous actions | done (pendulum: TD3 −181, DDPG −178; recurrent PPO answers the cue exactly) |
 | v0.12.0 | Offline learning: behaviour cloning, CQL, IQL, BCQ, TD3+BC, continuous IQL | done |
 | v0.13.0 | Action masks for PPO, DQN and discrete SAC | done |
 | v0.14.0 | Export complete: recurrent layers in ONNX | done (GRU and LSTM round trip, checked by ONNX Runtime 1.19) |
 | v0.15.0 | Performance: benchmarks, allocation budget, profiles | done (allocations per step down 62–74 % for SAC, TD3, DQN; the comparison with other frameworks is kept outside the repository) |
-| v0.16.0 | Sample-efficient SAC variants: TQC and CrossQ | partly done: implemented and tested; the gate is not met (neither is faster than SAC) |
-| v0.17.0 | Trust region and gradient-free: TRPO and ARS | done: TRPO and ARS gates met (ARS after a tuning sweep, on fresh seeds) |
+| v0.16.0 | Sample-efficient SAC variants: TQC and CrossQ | partly met: CrossQ with Adam β₁ 0.5 and 256 units is faster than SAC on the pendulum (fresh seeds, 4,733 against 5,600 steps); on the mountain car it is equal, not faster; TQC is not faster; the default CrossQ is slower |
+| v0.17.0 | Trust region and gradient-free: TRPO and ARS | partly met: ARS gates met (fresh seeds); TRPO gate met with the reward scaled by 0.1; without the scale three of five fresh seeds miss −200 |
 | v0.18.0 | Imitation with demonstrations: GAIL | partly done: gate met on seeds 1 to 3; seed 15 of the tuning seeds fails under every setting tried |
-| v0.19.0 | Goal-conditioned learning: HER | done for td3 (online hook and offline, gates met); the sac hook is not measured, dqn has no hook |
-| v0.20.0 | Documentation and guides, before the release | planned, see the breakdown below |
+| v0.19.0 | Goal-conditioned learning: HER | done: online hook for td3, sac and dqn (gates met on fresh seeds), offline for td3 |
+| v0.20.0 | Documentation and guides, before the release | release candidate: the breakdown below lists what is open; v1.0 waits for it |
 | v1.0.0 | Stable API | planned after v0.20.0; no version is 1.0 until the breakdown is done |
 
 Performance and efficiency are gates of every version, not only of v0.15: each new algorithm comes with an allocation check per step and a benchmark in `bench_test.go` (see v0.15).
@@ -122,11 +122,10 @@ Goal: an off-policy algorithm for continuous actions. Soft actor-critic with two
 
 Guides for every algorithm, runnable examples with their output, error messages that say what to do. Comes after the technical work.
 
-- **Done:** runnable examples with their output for DQN, SAC, the agent, bandits, policy gradients, rewards and cart-pole (`examples/`, expected outputs in gopher-reward-data).
+- **Done:** runnable examples with their output for every algorithm: DQN, SAC, TD3, the agent, bandits, policy gradients, rewards, cart-pole, ARS, HER, GAIL, offline learning, action masks and the ONNX export (`examples/`, expected outputs in gopher-reward-data, checked by `examplesets -check`).
 - **Done:** five use cases with known truths (pricing, churn, inventory, maintenance, HVAC): simulators, data sets, examples and measurements over several seeds in [docs/usecases.md](docs/usecases.md). They show where the methods work and where they fail.
 - **Done:** guides for every algorithm in [docs/](docs/), including the use cases' lessons and the policy-gradient guide.
-- **Done:** the examples of ARS, HER and GAIL (with expected outputs in gopher-reward-data), and the checks of `examplesets -check`.
-- **Partly done:** error messages that say what to do. The configuration checks of `sac`, `td3`, `pg`, `dqn`, `ars`, `gail`, `her` and `eval` now name the fix. About 150 messages elsewhere (transition, ope, bandit, env, reward, agent, recurrent, export, the command) are open.
+- **Partly done:** error messages that say what to do. Rewritten: the configuration checks of `sac`, `td3`, `pg`, `dqn`, `ars`, `gail`, `her`, `eval`, `ope`, `agent`, `bandit`, `offline`, `space`, `env`, `reward`, `recurrent`, `transition`, `envs`, `mask` and `sumtree`. Open: the messages that read and write files (`export`, `agent` persistence, `bandit` persistence, `recurrent` readers), `cmd/gopher-reward` and the internal use cases.
 
 ## v0.10.0 — DQN building blocks
 
@@ -184,13 +183,18 @@ Goal: measured efficiency, not claims. The numbers go into the documentation and
 ## v0.16.0 — Sample-efficient SAC variants
 
 - **Done:** TQC (quantile critics with truncation) with `sac.Config.Quantiles`, `Critics` and `Drop`; the quantile loss is checked against finite differences.
-- **Done, changed:** CrossQ with `sac.Config.CrossQ` (no target networks). It uses layer normalization in the critics, not batch normalization, because gopher-learn has no batch normalization. Batch normalization in gopher-learn stays open.
-- **Gate, not met:** the variants are not faster than SAC. On the pendulum, steps to a return of −200 over six tuning seeds (11 to 16), at 25,000 steps: with one update per step SAC 7,200, TQC 7,400, CrossQ 11,133; with four updates per step SAC 4,000, TQC 4,566, CrossQ 4,800. On the mountain car, all three solve the same three of five seeds. The numbers are in [docs/sac.md](docs/sac.md#more-updates-per-step-tuning-seeds-11-to-16). The gate test is not in the suite, because the claim it would test is negative.
+- **Done, changed:** CrossQ with `sac.Config.CrossQ` (no target networks). It uses layer normalization in the critics, not batch normalization, because gopher-learn has no batch normalization.
+- **Done:** `sac.Config.Beta1`, the Adam first moment; the CrossQ paper uses 0.5.
+- **Gate met for the pendulum, with CrossQ at β₁ 0.5 and 256 units:** on fresh seeds 81 to 86, steps to −200 are 4,733 on average against 5,600 for SAC (four seeds faster, one slower, one equal). Test: `TestCrossQWithAdamBeta05IsFasterThanSACOnThePendulum`, about 45 minutes with other runs on the machine.
+- **Not met, mountain car:** the same setting solves the same seeds as SAC, and the first flag comes at the same episode on all but one seed. Equal, not faster. The measure counts episodes, not steps.
+- **Not met, TQC:** not faster than SAC on the pendulum (5,533 against 5,633 on the tuning seeds).
+- **Open decision:** the default CrossQ (β₁ 0.9, 64 units) is slower than SAC (8,533 steps on the tuning seeds). The gate holds for the paper's setting only. See [docs/sac.md](docs/sac.md#variants-tqc-and-crossq).
 
 ## v0.17.0 — Trust region and gradient-free
 
 - **Done:** TRPO in `pg.TRPO` with `Config.MaxKL`: conjugate gradient, a line search, a finite-difference Fisher-vector product and a critic fitted by `Epochs`. The KL of every accepted step stays under the limit; the gradients are checked against finite differences.
 - **Gate met for TRPO:** cart-pole reaches 500 on seeds 1 to 3. The pendulum reaches −159 to −175 on seeds 1 to 3, but only with the reward scaled by 0.1 during training. On seeds 4 to 6, a further check gives −169, −173 and −207.
+- **Not met for TRPO without the scale:** the critic learns the returns of the unscaled pendulum slowly. `pg.Config.NormalizeValues` trains it on normalized returns: on the tuning seeds 11 to 16 the mean goes from −260 to −172. On the fresh seeds 71 to 75 the gate gives −220, −372 and −202 on seeds 71, 73 and 74, so three of five miss −200. The gate test keeps the scaled setting. Guide: [docs/policy-gradients.md](docs/policy-gradients.md#without-the-reward-scale-normalized-returns).
 - **Done:** ARS in package `ars` for small policies, parallel over an environment pool, reproducible across worker counts, with `Rollouts` episodes per candidate and a floor on the spread of the returns (`MinSpread`). Guide: [docs/ars.md](docs/ars.md).
 - **Gate met for ARS on cart-pole:** a linear policy reaches 500 on seeds 1 to 3.
 - **Gate met for ARS on the pendulum, after five gate runs:** the fresh seeds 61 to 65 give −140, −131, −180, −124 and −157 (threshold −200). Before that the gate failed on three earlier seed sets, and the guide records each failure and its diagnosis: a shared start state per iteration, a step that grows when the spread shrinks, and seeds that stay on a plateau until about iteration 5,000. The tuning used seeds 11 to 16 only.
@@ -199,31 +203,40 @@ Goal: measured efficiency, not claims. The numbers go into the documentation and
 
 - **Done:** GAIL in `gail`: a discriminator trained on the expert's and the policy's state-action pairs, updated after every rollout of `pg.Train`; the policy is trained with TRPO or PPO on the reward −log(1 − D). Guide: [docs/gail.md](docs/gail.md).
 - **Gate met:** on the pendulum, a TRPO imitator reaches the expert's return within 50 on seeds 1 to 3 (differences +7, −35 and −18).
-- **Open, not solved:** GAIL is unstable across seeds. On the tuning seeds 11 to 16, six discriminator settings were tried. Seed 15 fails under every one, 326 to 1177 below its expert (return −167); the others are mostly within 50 of the expert. Clipping the logit of the discriminator did not help. Remedies that are not built: a gradient penalty (needs second derivatives, which gopher-learn does not have), more demonstrations, and a check of their coverage.
+- **Open, not solved:** GAIL is unstable across seeds. On the tuning seeds 11 to 16, six discriminator settings were tried. Seed 15 fails under every one, 326 to 1177 below its expert (return −167); the others are mostly within 50 of the expert. Clipping the logit of the discriminator did not help. Normalized returns for the policy learner make seed 15 better but the others worse (mean absolute difference 81 to 193), and 300,000 policy steps bring seed 15 to −94 but drop seed 16 to −215. Remedies that are not built: a gradient penalty (needs second derivatives, which gopher-learn does not have), more demonstrations, and a check of their coverage.
 
 ## v0.19.0 — Goal-conditioned learning
 
-- **Done:** `envs.GoalEnv` and `envs.PointGoal`, a point that must reach a goal with a sparse reward; `her` with the future strategy, which relabels stored episodes and recomputes rewards. Guide: [docs/her.md](docs/her.md).
-- **Done:** the online hook. `td3.Config.Relabel` and `sac.Config.Relabel` call `her.Hook` at the end of every episode, and the copies go into the replay buffer of the learner.
-- **Gate met, online:** TD3 with the hook reaches a success rate of 0.95 to 1.00 on the gate seeds 41 to 43; without it 0.00 to 0.01. The gate test is `TestHERSolvesThePointGoalOnlineWithTheHook`.
+- **Done:** `envs.GoalEnv`, with `envs.PointGoal` (continuous, a point that must reach a goal) and `envs.GridGoal` (discrete, an agent on a grid); `her` with the future strategy, which relabels stored episodes and recomputes rewards. Guide: [docs/her.md](docs/her.md).
+- **Done:** the online hook. `td3.Config.Relabel`, `sac.Config.Relabel` and `dqn.Config.Relabel` call `her.Hook` at the end of every episode, and the copies go into the replay buffer of the learner. The dqn hook needs `NSteps` 1.
+- **Gate met, TD3 online:** on the gate seeds 41 to 43, success 0.95 to 1.00 with the hook and 0.00 to 0.01 without. Test: `TestHERSolvesThePointGoalOnlineWithTheHook`.
+- **Gate met, SAC online:** the same configuration with `sac.Train`, on the same seeds: 1.00 with the hook, 0.01 to 0.07 without. Test: `TestHERSolvesThePointGoalOnlineWithSAC`. The configuration was not tuned for SAC.
+- **Gate met, DQN online on the grid:** 10 × 10 grid, 5,000 steps, on the seeds 51 to 53: 0.71 to 0.81 with the hook, 0.04 to 0.16 without. The configuration was fixed on the tuning seeds 11 to 13. Test: `TestHERSolvesTheGridGoalWithDQNAndTheHook`.
 - **Gate met, offline:** TD3 trained offline on relabelled episodes reaches 1.00 on seeds 1 to 3; without relabelling 0.00 to 0.02.
-- **Open:** the sac hook is tested for its mechanics but not measured on the point goal. dqn has no hook: its replay stores n-step windows, and the point environment has continuous actions.
 
 ## v0.20.0 — Documentation and guides, before the release
 
-This version is the release candidate of the documentation. The stable API comes with v1.0.0, after this version and its breakdown. Everything listed here is open at the time of writing.
+This version is the release candidate of the documentation. The stable API comes with v1.0.0, after this version and its breakdown. The list is what is still open at the time of writing.
 
-- **Error messages:** the about 150 messages outside the training and evaluation entry points say what to do, as the configuration checks now do.
-- **Examples:** runnable examples with expected outputs for TD3, offline learning, the masks and the export. ARS, HER and GAIL have them now.
-- **Guides:** each guide ends with its status; the README lists every guide and example; the `Not yet` sections match the roadmap.
-- **Gates re-run:** the full test suite with coverage (95 % in every package, the examples excluded), the data tests, the race detector and the allocation budgets, after the last change.
-- **Open research, named in the guides:** TQC and CrossQ gate (v0.16), GAIL on seed 15 (v0.18), the sac hook on the point goal and the dqn hook (v0.19).
-- **External:** batch normalization in gopher-learn (for CrossQ). The goroutine hand-offs of the batch arithmetic in gopher-learn's `nn` (for speed; see [docs/performance.md](docs/performance.md)).
+**Decisions for the maintainer (the gates that are not met):**
+
+- **TRPO on the unscaled pendulum:** accept the scaled gate, or find a further change. Three of five fresh seeds miss −200 with normalized returns.
+- **CrossQ on the mountain car:** accept "equal, not faster", or measure steps instead of episodes and decide again.
+- **GAIL on seed 15:** accept the gate on seeds 1 to 3 with seed 15 named as open, or keep working on it.
+- **CrossQ default:** change the default to the paper's setting (β₁ 0.5, 256 units), or keep 0.9 and 64 and name the paper's setting in the guide.
+
+**Still to build:**
+
+- **Error messages:** the export reader and writer, the agent and bandit stores, `cmd/gopher-reward` and the internal use cases. The configuration messages of the public packages are done; many of the rest wrap an inner error and need no change.
+- **Examples:** the guides link them; each of the 20 example sets has an expected output and a README.
+- **Re-run the gates:** the full test suite with coverage (95 % in every package, the examples excluded), the data tests, the race detector and the allocation budgets, after the last change. The full suite now takes about an hour, because the CrossQ gate is long.
+- **External:** batch normalization in gopher-learn, for CrossQ as in the paper. The goroutine hand-offs of the batch arithmetic in gopher-learn's `nn` (for speed; see [docs/performance.md](docs/performance.md)).
 
 ## v1.0.0 — Stable API
 
 - No breaking changes without a major version, from v1.0.0 on.
-- Review of every exported name and of the `Config` fields before the freeze; experimental parts (open gates above) marked as such.
+- Review of every exported name and of the `Config` fields before the freeze, not yet started. The new fields of this round (`sac.Config.Beta1` and `Relabel`, `dqn.Config.Relabel`, `pg.Config.NormalizeValues`, `ars.Config.Rollouts` and `MinSpread`, `envs.NewGridGoal`) are candidates for the review.
+- Experimental parts, with the open gates above, marked as such in their doc comments.
 - The changelog lists every breaking change since v0.1.0 with migration notes.
 - The benchmark comparison of v0.15 is current. The comparison stays outside the repository.
 

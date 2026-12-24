@@ -114,7 +114,31 @@ The variants are meant for sample efficiency, which is clearest with more gradie
 
 At four updates per step all three reach the threshold on every seed, and none is faster than SAC. CrossQ with layer normalization is the slowest at one update per step. The paper's CrossQ uses batch normalization, which gopher-learn does not have, so this is the variant's known deviation and a plausible cause; it is not confirmed.
 
-**Gate status.** The v0.16 gate is not met. Neither TQC nor CrossQ reaches the return of SAC in fewer steps on the pendulum, at one or at four updates per step, and on the mountain car the variants solve the same three of five seeds as SAC, not faster (see the table above). The gate test for the variants is not in the suite, because the claim it would test is negative: it would fail. The measurements above are the record. Options that remain open: batch normalization in gopher-learn for CrossQ, and a check of TQC with other quantile and drop settings on the mountain car.
+**Gate status (before the CrossQ setting below):** not met. Neither TQC nor CrossQ was faster than SAC with the default settings, at one or at four updates per step, and the gate test for the variants was not written for that reason.
+
+### CrossQ with Adam's first moment at 0.5 and 256 units
+
+The CrossQ paper uses Adam with β₁ = 0.5 and wider critics. `sac.Config.Beta1` sets β₁ (default 0.9), and with `Beta1: 0.5` and `Hidden: []int{256, 256}` CrossQ on the pendulum changes its picture. The setting was chosen on the tuning seeds 11 to 16 and then measured on the fresh seeds 81 to 86 (one update per step, 25,000 steps, threshold −200). Here the steps are counted to the first point where the mean of the last five training episodes reaches −200; the tables above count the last ten, so their numbers are not comparable with these:
+
+| Variant (tuning seeds 11 to 16) | Mean steps to −200 |
+| --- | --- |
+| SAC | 5,633 |
+| CrossQ, default | 8,533 |
+| CrossQ, β₁ 0.5 | 6,033 |
+| CrossQ, β₁ 0.5, 256 units | 4,433 |
+| TQC, 25 quantiles | 5,633 |
+| TQC, β₁ 0.5, 256 units | 5,533 |
+
+| Fresh seeds 81 to 86 | 81 | 82 | 83 | 84 | 85 | 86 | Mean |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| SAC | 5,600 | 5,400 | 6,400 | 5,000 | 5,200 | 6,000 | 5,600 |
+| CrossQ, β₁ 0.5, 256 units | 4,000 | 6,000 | 4,000 | 3,800 | 4,600 | 6,000 | 4,733 |
+
+CrossQ is faster on average by about 15 %, on four of the six seeds, slower on one and equal on one. The gate test is `TestCrossQWithAdamBeta05IsFasterThanSACOnThePendulum` (`sac/variants_gate_test.go`). It takes about 45 minutes when other runs share the machine, so it runs only in the full suite.
+
+On the mountain car the same CrossQ setting solves the same seeds as SAC (seeds 11, 13, 14 and 15 in 50,000 steps). The first episode that reaches the flag comes at episode 10 on seed 13 instead of 12, and at the same episode on the other seeds. That is the same speed within the noise, not faster. The measure counts episodes, because the episodes differ in length; a step count per run was not taken, so the mountain car part of the gate is not decided.
+
+TQC with the same optimizer and width does not gain on the pendulum (5,533 against 5,633 for SAC on the tuning seeds).
 
 ## Not yet
 

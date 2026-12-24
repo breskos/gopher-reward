@@ -18,7 +18,7 @@ rate, _ := her.Success(ctx, e, td3.Deterministic(res), 200, seed)
 
 There are two ways to use HER.
 
-**Online, with a hook (td3 and sac).** The learners take a `Relabel` function in their config. At the end of every episode the learner calls it with the episode's transitions, and the transitions it returns are added to the replay buffer. `her.Hook` builds that function, with k future-goal copies per step, so the learner trains on the original and the relabelled transitions as it goes:
+**Online, with a hook (td3, sac and dqn).** The learners take a `Relabel` function in their config. At the end of every episode the learner calls it with the episode's transitions, and the transitions it returns are added to the replay buffer. `her.Hook` builds that function, with k future-goal copies per step, so the learner trains on the original and the relabelled transitions as it goes:
 
 ```go
 e, _ := envs.NewPointGoal()
@@ -31,7 +31,7 @@ The hook draws its goals from its own seeded stream, so a run is reproducible. T
 
 **Offline, on stored episodes.** `her.Collect` records episodes, `her.Relabel` relabels them, and `td3.TrainOffline` learns from the log. This was the first version and it stays available, for logs that were collected elsewhere.
 
-`dqn` has no hook yet. Its replay stores n-step windows, so a copy of a step would have to be a copy of its window, and the point environment has continuous actions, which dqn does not take. A discrete goal environment would show whether this is needed.
+`dqn` takes the same `Relabel` field, with one restriction: `NSteps` must be 1. Its replay stores n-step windows, and a relabelled copy of a step is not the next step of a sequence, so it has no n-step return. The discrete learner therefore trains on one-step returns of the relabelled transitions. The discrete goal environment is `envs.NewGridGoal`, see the results below.
 
 ## Results
 
@@ -47,7 +47,31 @@ Trained on the tuning seeds 11 to 13 first, then once on the gate seeds 41 to 43
 
 The gate asks for success at least 0.9 with the hook and below 0.5 without it. Both hold on all three seeds. The test is `TestHERSolvesThePointGoalOnlineWithTheHook`.
 
-The online hook is not gated on the sac learner. Its relabelling is tested (`sac/relabel_test.go`), but there is no measurement of sac with HER yet.
+### Online, SAC with the hook
+
+The same configuration as the TD3 gate (20,000 steps, 4 copies per step, the seeds 41 to 43, the thresholds of the TD3 gate), with `sac.Train` instead. The configuration was not tuned for SAC.
+
+| Seed | Without HER | With HER (k = 4) |
+| --- | --- | --- |
+| 41 | 0.07 | 1.00 |
+| 42 | 0.01 | 1.00 |
+| 43 | 0.01 | 1.00 |
+
+The gate holds on all three seeds. The test is `TestHERSolvesThePointGoalOnlineWithSAC` (`her/her_online_sac_gate_test.go`).
+
+### Online, DQN with the hook on a discrete goal
+
+`envs.NewGridGoal(10)`: an agent on a 10 × 10 grid with the five moves stay, up, down, right and left, a random start and a different random goal, a sparse reward (0 on the goal, −1 elsewhere) and 30 steps per episode. The observation is (x, y, gx, gy), scaled to [−1, 1].
+
+The configuration was fixed on the tuning seeds 11 to 13: DQN with 5,000 steps, one-step returns, a warm-up of 1,000 steps, batch 64, two hidden layers of 64, learning rate 1e-3. Those seeds gave 0.50 to 0.83 with the hook and 0.05 to 0.17 without it. At 10,000 steps the gap closes (0.77 to 0.85 without, 0.98 to 1.00 with), and on a 5 × 5 grid both reach 1.00 at 50,000 steps, so the grid and the budget were chosen to show the difference.
+
+| Seed | Without HER | With HER (k = 4) |
+| --- | --- | --- |
+| 51 | 0.16 | 0.73 |
+| 52 | 0.04 | 0.81 |
+| 53 | 0.16 | 0.71 |
+
+The gate: with the hook at least 0.5 and without it below 0.3, per seed. It holds on the seeds 51 to 53, which no earlier run used. The test is `TestHERSolvesTheGridGoalWithDQNAndTheHook`.
 
 ### Offline, on stored episodes
 
@@ -71,6 +95,7 @@ The goal tolerance was set on the tuning seeds 11 to 13. With a tolerance of 0.1
 
 ## Not yet
 
-- The sac learner with the hook is not measured, and dqn has no hook (see above).
+- The hook on dqn needs `NSteps` 1. Relabelled n-step returns would need the window of the relabelled episode, which the hook does not provide.
+- The discrete gate is one 10 × 10 grid at 5,000 steps, a budget chosen so that the difference shows. Other sizes and budgets are not measured.
 - The episodes of the offline path come from a uniform random policy. Relabelling from a learned policy's episodes is not tested.
 - Only the future strategy is implemented; the final and episode strategies are not.

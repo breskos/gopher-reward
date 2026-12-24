@@ -15,6 +15,8 @@ so the off-policy estimators in [`ope`](ope.md) can check the result before it g
 | `td3.TrainOffline` with `BehaviourWeight` | `space.Box` | TD3+BC: the TD3 policy gradient plus an imitation term |
 | `td3.TrainOffline` with `ConservativeWeight` | `space.Box` | TD3 critics with the conservative penalty of CQL |
 
+A runnable version, with behaviour cloning, CQL and IQL on a log of random play, is in [examples/offline](../examples/offline).
+
 ## Example
 
 ```go

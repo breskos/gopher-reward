@@ -76,6 +76,8 @@ The `envs` package provides environments whose best policy is known. They are se
 | Chain with delayed reward | `envs.NewChain(n, r)` | state index | left, right | move right: the goal is reached in `n-1` steps |
 | Pendulum (continuous) | `envs.NewPendulum(r)` | cos θ, sin θ, θ̇ | torque in [−2, 2] | keep the rod upright with little torque: about 0 per step |
 | Mountain car (continuous) | `envs.NewMountainCar(r)` | position, velocity | engine force in [−1, 1] | reach the flag at 0.45 by swinging: +100 minus the force cost |
+| Point with a goal (continuous, goal-conditioned) | `envs.NewPointGoal()` | x, y, goal x, goal y | velocity in [−1, 1]² | reach the goal within 0.05: 0 per step, −1 elsewhere |
+| Grid with a goal (discrete, goal-conditioned) | `envs.NewGridGoal(n)` | x, y, goal x, goal y, scaled to [−1, 1] | stay, up, down, right, left | stand on the goal cell: 0 per step, −1 elsewhere |
 
 The default rewards are: cart-pole 1 per step; bandits the drawn value; chain 1 for reaching the goal, 0 otherwise. Bandits and the contextual bandit put the drawn value into `reward.Context.Outcome["draw"]`, so a custom reward can use it.
 

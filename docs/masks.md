@@ -23,6 +23,8 @@ Evaluate a masked policy with the masked greedy function and the same mask; the 
 `Greedy` functions do not know the mask. A mask must have one entry per action and
 allow at least one action; otherwise the run returns an error.
 
+A runnable version, PPO with a mask on a bandit whose best arm is forbidden, is in [examples/masks](../examples/masks): the masked policy pulls the forbidden arm zero times, the unmasked one every time.
+
 ## How the mask enters each algorithm
 
 - **PPO and A2C** (`pg`): the policy is the softmax restricted to the allowed actions,

@@ -1,6 +1,23 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [Unreleased] Release candidate of the documentation (v0.20)
+
+### Added
+- **`sac.Config.Beta1`:** the Adam first moment; the CrossQ paper uses 0.5. With 0.5 and 256 units CrossQ is faster than SAC on the pendulum (gate on fresh seeds 81 to 86).
+- **`dqn.Config.Relabel`:** the hindsight hook for the discrete learner, with `NSteps` 1. **`envs.NewGridGoal(n)`:** a discrete goal environment on a grid. The DQN gate on the grid is met on fresh seeds 51 to 53.
+- **`pg.Config.NormalizeValues`:** the critic is trained on returns normalized per rollout. Off by default; it helps TRPO on the unscaled pendulum (mean −260 to −172 on the tuning seeds) and makes GAIL worse.
+- **Gate for SAC with the HER hook** on the point goal (seeds 41 to 43, the TD3 configuration): 1.00 with the hook, 0.01 to 0.07 without.
+- **Examples** `examples/td3`, `examples/offline`, `examples/masks` and `examples/export`, with expected outputs in gopher-reward-data.
+
+### Changed
+- **Configuration messages** of `ope`, `agent`, `bandit`, `offline`, `space`, `env`, `reward`, `recurrent`, `transition`, `dqn`, `envs`, `mask` and `sumtree` name the fix, as those of `sac`, `td3`, `pg`, `ars`, `gail`, `her` and `eval` do.
+
+### Known limits
+- **TRPO on the unscaled pendulum:** not reliable: on fresh seeds 71 to 75 three miss −200. The gate keeps the scaled setting.
+- **CrossQ (v0.16):** the pendulum gate is met for the paper's setting only (β₁ 0.5, 256 units); on the mountain car it is equal to SAC, not faster. The default CrossQ is slower. TQC is not faster.
+- **GAIL (v0.18):** seed 15 of the tuning seeds still fails under every setting tried, including normalized returns and 300,000 policy steps.
+
 ## [Unreleased] Completion of v0.16 to v0.19
 
 ### Added

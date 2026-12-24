@@ -35,6 +35,10 @@ const (
 	// A2C is advantage actor-critic: one update of the policy per rollout,
 	// without clipping or epochs.
 	A2C
+	// TRPO is trust-region policy optimization: one natural-gradient step per
+	// rollout, limited by the mean KL divergence MaxKL, with a line search. The
+	// critic is fitted with Epochs passes.
+	TRPO
 )
 
 // String returns the name of the method.
@@ -44,6 +48,8 @@ func (m Method) String() string {
 		return "ppo"
 	case A2C:
 		return "a2c"
+	case TRPO:
+		return "trpo"
 	}
 	return fmt.Sprintf("method(%d)", int(m))
 }
@@ -88,6 +94,9 @@ type Config struct {
 	EntropyCoefEnd float64
 	// MaxGradNorm clips the overall gradient norm of each update. Default 0.5.
 	MaxGradNorm float64
+	// MaxKL is the trust region of TRPO: the mean KL divergence between the old
+	// and the new policy that one step may not exceed. Default 0.01.
+	MaxKL float64
 	// ActionMask, for a discrete action space, returns for an observation which
 	// actions are allowed: true for each allowed action. The policy is the
 	// softmax restricted to the allowed actions, in the sampling, in the loss and
@@ -311,8 +320,8 @@ func Train(ctx context.Context, e env.Env, cfg Config, progress func(Iteration))
 
 // withDefaults fills in the defaults and checks the values.
 func (c Config) withDefaults() (Config, error) {
-	if c.Method != PPO && c.Method != A2C {
-		return c, errors.New("pg: Method must be PPO or A2C")
+	if c.Method != PPO && c.Method != A2C && c.Method != TRPO {
+		return c, errors.New("pg: Method must be PPO, A2C or TRPO")
 	}
 	if c.TotalSteps <= 0 {
 		return c, errors.New("pg: TotalSteps must be positive")
@@ -373,6 +382,12 @@ func (c Config) withDefaults() (Config, error) {
 	}
 	if c.MaxGradNorm == 0 {
 		c.MaxGradNorm = 0.5
+	}
+	if c.MaxKL == 0 {
+		c.MaxKL = 0.01
+	}
+	if c.Method == TRPO && (!(c.MaxKL > 0) || math.IsInf(c.MaxKL, 0)) {
+		return c, errors.New("pg: MaxKL must be positive and finite")
 	}
 	if c.Epochs < 1 || c.MiniBatch < 1 {
 		return c, errors.New("pg: Epochs and MiniBatch must be positive")

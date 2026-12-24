@@ -8,6 +8,7 @@ import (
 	"math/rand/v2"
 
 	"github.com/breskos/gopher-learn/nn"
+	"github.com/breskos/gopher-reward/internal/must"
 	"github.com/breskos/gopher-reward/space"
 	"github.com/breskos/gopher-reward/transition"
 )
@@ -87,7 +88,7 @@ func TrainDiscrete(ctx context.Context, data []transition.Transition, n int, cfg
 // tdTargets returns the targets of the batch: the reward, plus the discounted
 // value of the next state from next (which maps a state to its value estimate)
 // unless the episode terminated.
-func tdTargets(data []transition.Transition, idx []int, gamma float64, next func(st []float64) (float64, error)) ([]float64, error) {
+func tdTargets(data []transition.Transition, idx []int, gamma float64, next func(st []float64) float64) []float64 {
 	ys := make([]float64, len(idx))
 	for k, i := range idx {
 		t := data[i]
@@ -95,13 +96,9 @@ func tdTargets(data []transition.Transition, idx []int, gamma float64, next func
 		if t.Done {
 			continue
 		}
-		v, err := next(t.NextState)
-		if err != nil {
-			return nil, err
-		}
-		ys[k] += gamma * v
+		ys[k] += gamma * next(t.NextState)
 	}
-	return ys, nil
+	return ys
 }
 
 // trainCQL minimizes the squared TD error on the logged action plus
@@ -120,16 +117,11 @@ func trainCQL(ctx context.Context, data []transition.Transition, d, n int, cfg D
 			return nil, err
 		}
 		idx := batch(rng, len(data), cfg.BatchSize)
-		ys, err := tdTargets(data, idx, cfg.Gamma, func(st []float64) (float64, error) {
+		ys := tdTargets(data, idx, cfg.Gamma, func(st []float64) float64 {
 			qn, err := target.Predict(st)
-			if err != nil {
-				return 0, err
-			}
-			return maxOf(qn), nil
+			must.OK(err) // the states of the log have the size of the network
+			return maxOf(qn)
 		})
-		if err != nil {
-			return nil, err
-		}
 		xs, acts := gather(data, idx)
 		grad := func(k int, y, dz []float64) float64 {
 			a := acts[k]
@@ -161,14 +153,10 @@ func trainIQL(ctx context.Context, data []transition.Transition, d, n int, cfg D
 		return nil, err
 	}
 	qt := q.Clone()
-	v, err := newNet(d, cfg.Hidden, 1, rng)
-	if err != nil {
-		return nil, err
-	}
-	pi, err := newNet(d, cfg.Hidden, n, rng)
-	if err != nil {
-		return nil, err
-	}
+	v, err := newNet(d, cfg.Hidden, 1, rng) // q accepted the same hidden layers
+	must.OK(err)
+	pi, err := newNet(d, cfg.Hidden, n, rng) // the shape of q
+	must.OK(err)
 	stepQ, stepV, stepPi := stepOf(cfg, rng), stepOf(cfg, rng), stepOf(cfg, rng)
 	tau := cfg.Expectile
 	for s := range cfg.Steps {
@@ -182,9 +170,7 @@ func trainIQL(ctx context.Context, data []transition.Transition, d, n int, cfg D
 		qTarget := make([]float64, len(idx))
 		for k := range idx {
 			qs, err := qt.Predict(xs[k])
-			if err != nil {
-				return nil, err
-			}
+			must.OK(err)
 			qTarget[k] = qs[acts[k]]
 		}
 		vGrad := func(k int, y, dz []float64) float64 {
@@ -201,16 +187,11 @@ func trainIQL(ctx context.Context, data []transition.Transition, d, n int, cfg D
 		}
 
 		// Q: the TD error towards the value of the next state.
-		ys, err := tdTargets(data, idx, cfg.Gamma, func(st []float64) (float64, error) {
+		ys := tdTargets(data, idx, cfg.Gamma, func(st []float64) float64 {
 			vs, err := v.Predict(st)
-			if err != nil {
-				return 0, err
-			}
-			return vs[0], nil
+			must.OK(err)
+			return vs[0]
 		})
-		if err != nil {
-			return nil, err
-		}
 		qGrad := func(k int, y, dz []float64) float64 {
 			e := y[acts[k]] - ys[k]
 			dz[acts[k]] = e
@@ -227,9 +208,7 @@ func trainIQL(ctx context.Context, data []transition.Transition, d, n int, cfg D
 		weights := make([]float64, len(idx))
 		for k := range idx {
 			vs, err := v.Predict(xs[k])
-			if err != nil {
-				return nil, err
-			}
+			must.OK(err)
 			weights[k] = math.Min(math.Exp(cfg.Temperature*(qTarget[k]-vs[0])), 100)
 		}
 		piGrad := func(k int, y, dz []float64) float64 {
@@ -253,10 +232,8 @@ func trainIQL(ctx context.Context, data []transition.Transition, d, n int, cfg D
 // threshold share of the most probable one. Decisions are restricted in the same
 // way (Fujimoto et al., 2019).
 func trainBCQ(ctx context.Context, data []transition.Transition, n int, cfg DiscreteConfig, rng *rand.Rand) (*DiscreteResult, error) {
-	actions, err := space.NewDiscrete(n)
-	if err != nil {
-		return nil, err
-	}
+	actions, err := space.NewDiscrete(n) // n >= 2 was checked by TrainDiscrete
+	must.OK(err)
 	bc, err := BehaviourCloning(ctx, data, actions, BCConfig{
 		Hidden: cfg.Hidden, Steps: cfg.Steps, BatchSize: cfg.BatchSize, LearningRate: cfg.LearningRate, Seed: cfg.Seed + 1,
 	})
@@ -264,10 +241,8 @@ func trainBCQ(ctx context.Context, data []transition.Transition, n int, cfg Disc
 		return nil, err
 	}
 	d := len(data[0].State)
-	q, err := newNet(d, cfg.Hidden, n, rng)
-	if err != nil {
-		return nil, err
-	}
+	q, err := newNet(d, cfg.Hidden, n, rng) // behaviour cloning built the same shape
+	must.OK(err)
 	target := q.Clone()
 	step := stepOf(cfg, rng)
 	for s := range cfg.Steps {
@@ -275,26 +250,19 @@ func trainBCQ(ctx context.Context, data []transition.Transition, n int, cfg Disc
 			return nil, err
 		}
 		idx := batch(rng, len(data), cfg.BatchSize)
-		ys, err := tdTargets(data, idx, cfg.Gamma, func(st []float64) (float64, error) {
+		ys := tdTargets(data, idx, cfg.Gamma, func(st []float64) float64 {
 			qn, err := target.Predict(st)
-			if err != nil {
-				return 0, err
-			}
+			must.OK(err)
 			probs, err := bc.Probs(st)
-			if err != nil {
-				return 0, err
-			}
+			must.OK(err)
 			best := math.Inf(-1)
 			for a := range qn {
 				if allowed(probs, a, cfg.BCQThreshold) {
 					best = math.Max(best, qn[a])
 				}
 			}
-			return best, nil
+			return best
 		})
-		if err != nil {
-			return nil, err
-		}
 		xs, acts := gather(data, idx)
 		grad := func(k int, y, dz []float64) float64 {
 			e := y[acts[k]] - ys[k]
@@ -314,9 +282,7 @@ func trainBCQ(ctx context.Context, data []transition.Transition, n int, cfg Disc
 			return []float64{0}
 		}
 		probs, err := bc.Probs(obs)
-		if err != nil {
-			return []float64{0}
-		}
+		must.OK(err) // the same size as q, which accepted obs
 		best, bestQ := -1, math.Inf(-1)
 		for a := range qs {
 			if allowed(probs, a, cfg.BCQThreshold) && qs[a] > bestQ {

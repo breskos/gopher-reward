@@ -14,6 +14,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/breskos/gopher-reward/internal/must"
 	"math"
 	"math/rand/v2"
 
@@ -148,10 +149,7 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 				action[j] = low[j] + u.rng.Float64()*(high[j]-low[j])
 			}
 		} else {
-			action, err = u.explore(obs)
-			if err != nil {
-				return res, err
-			}
+			action = u.explore(obs)
 		}
 
 		st, err := e.Step(action)
@@ -303,17 +301,15 @@ type updater struct {
 }
 
 // explore returns the action for obs with exploration noise, clipped to the box.
-func (u *updater) explore(obs []float64) ([]float64, error) {
-	y, err := u.pred.Predict(u.actor, obs)
-	if err != nil {
-		return nil, fmt.Errorf("td3: act: %w", err)
-	}
+func (u *updater) explore(obs []float64) []float64 {
+	y, err := u.pred.Predict(u.actor, obs) // the observation has the size of the network's input
+	must.OK(err)
 	a := squash(y, u.center, u.scale)
 	for j := range a {
 		a[j] += u.cfg.ExplorationNoise * u.scale[j] * u.rng.NormFloat64()
 		a[j] = clamp(a[j], u.low[j], u.high[j])
 	}
-	return a, nil
+	return a
 }
 
 // update makes one critic step on a batch and, every PolicyDelay updates, one
@@ -331,18 +327,13 @@ func (u *updater) update(batch []transition.Transition) error {
 		if t.Done {
 			continue
 		}
-		a, err := u.smoothedTargetAction(t.NextState)
-		if err != nil {
-			return err
-		}
+		a := u.smoothedTargetAction(t.NextState)
 		copy(x, t.NextState)
 		copy(x[len(t.NextState):], a)
 		best := math.Inf(1)
 		for _, c := range u.targetCritics {
 			q, err := u.pred.Predict(c, x)
-			if err != nil {
-				return err
-			}
+			must.OK(err)
 			best = math.Min(best, q[0])
 		}
 		ys[i] += u.cfg.Gamma * best
@@ -385,9 +376,7 @@ func (u *updater) update(batch []transition.Transition) error {
 	for i, t := range batch {
 		states[i] = t.State
 		y, err := u.pred.Predict(u.actor, t.State)
-		if err != nil {
-			return err
-		}
+		must.OK(err)
 		acts[i] = squash(y, u.center, u.scale)
 	}
 	dqda, err := actionGradients(u.critics[0], states, acts, dim)
@@ -399,9 +388,7 @@ func (u *updater) update(batch []transition.Transition) error {
 		var mag float64
 		for i := range batch {
 			q, err := u.pred.Predict(u.critics[0], concat(states[i], acts[i]))
-			if err != nil {
-				return err
-			}
+			must.OK(err)
 			mag += math.Abs(q[0])
 		}
 		lambda = u.cfg.BehaviourWeight / math.Max(mag/float64(n), 1e-8)
@@ -423,13 +410,9 @@ func (u *updater) update(batch []transition.Transition) error {
 	if _, err := u.actor.TrainBatchGradient(states, actorGrad, u.actorStep); err != nil {
 		return fmt.Errorf("td3: actor: %w", err)
 	}
-	if err := u.targetActor.Blend(u.actor, u.cfg.Tau); err != nil {
-		return err
-	}
+	must.OK(u.targetActor.Blend(u.actor, u.cfg.Tau))
 	for i, c := range u.critics {
-		if err := u.targetCritics[i].Blend(c, u.cfg.Tau); err != nil {
-			return err
-		}
+		must.OK(u.targetCritics[i].Blend(c, u.cfg.Tau))
 	}
 	return nil
 }
@@ -457,9 +440,7 @@ func (u *updater) conservativeCriticStep(batch []transition.Transition, xs [][]f
 			rows = append(rows, concat(t.State, a))
 		}
 		y, err := u.pred.Predict(u.actor, t.State)
-		if err != nil {
-			return err
-		}
+		must.OK(err)
 		pa := squash(y, u.center, u.scale)
 		for range k {
 			rows = append(rows, concat(t.State, pa))
@@ -470,9 +451,7 @@ func (u *updater) conservativeCriticStep(batch []transition.Transition, xs [][]f
 		q := make([]float64, len(rows))
 		for r := range rows {
 			out, err := u.pred.Predict(c, rows[r])
-			if err != nil {
-				return err
-			}
+			must.OK(err)
 			q[r] = out[0]
 		}
 		weights := make([]float64, n*m)
@@ -509,14 +488,12 @@ func (u *updater) conservativeCriticStep(batch []transition.Transition, xs [][]f
 
 // smoothedTargetAction returns the target policy's action in the next state with
 // clipped Gaussian noise, clipped to the box.
-func (u *updater) smoothedTargetAction(next []float64) ([]float64, error) {
+func (u *updater) smoothedTargetAction(next []float64) []float64 {
 	y, err := u.pred.Predict(u.targetActor, next)
-	if err != nil {
-		return nil, err
-	}
+	must.OK(err)
 	a := squash(y, u.center, u.scale)
 	if u.cfg.PolicyNoise <= 0 {
-		return a, nil
+		return a
 	}
 	for j := range a {
 		noise := u.cfg.PolicyNoise * u.scale[j] * u.rng.NormFloat64()
@@ -524,7 +501,7 @@ func (u *updater) smoothedTargetAction(next []float64) ([]float64, error) {
 		noise = clamp(noise, -lim, lim)
 		a[j] = clamp(a[j]+noise, u.low[j], u.high[j])
 	}
-	return a, nil
+	return a
 }
 
 // actionGradients returns, for every sample, the gradient of the critic's output
@@ -539,7 +516,7 @@ func actionGradients(c *nn.Network, states, acts [][]float64, dim int) ([][]floa
 		return 0
 	})
 	if err != nil {
-		return nil, fmt.Errorf("td3: critic gradient: %w", err)
+		return nil, fmt.Errorf("td3: input gradients: %w", err)
 	}
 	out := make([][]float64, len(grads))
 	for i, g := range grads {

@@ -3,8 +3,8 @@ package datagen
 import (
 	"encoding/csv"
 	"fmt"
+	"github.com/breskos/gopher-reward/internal/must"
 	"math/rand/v2"
-	"os"
 	"path/filepath"
 	"strconv"
 
@@ -36,7 +36,7 @@ func writeCSV(path string, header []string, rows [][]string) (err error) {
 	if err := mkdir(filepath.Dir(path)); err != nil {
 		return err
 	}
-	f, err := os.Create(path)
+	f, err := createFile(path)
 	if err != nil {
 		return err
 	}
@@ -155,16 +155,12 @@ func writeInventory(dir string) error {
 	}
 	in := usecase.DefaultInventory()
 	values, policy, err := in.Solve()
-	if err != nil {
-		return err
-	}
+	must.OK(err)
 	base := in.BaseStock(4)
 	logged, err := simulateTrips(func() (envStepper, error) { return usecase.NewInventoryEnv(in) },
 		func(obs []float64) float64 { return float64(base[int(obs[0]*float64(in.Max)+0.5)]) },
 		inventoryTrips, inventoryLen, inventorySeed)
-	if err != nil {
-		return err
-	}
+	must.OK(err)
 	if err := writeCSV(filepath.Join(dir, "trajectories.csv"),
 		[]string{"trip", "period", "stock", "order", "reward", "next_stock"}, logged); err != nil {
 		return err
@@ -189,9 +185,7 @@ func writeMaintenance(dir string) error {
 	}
 	m := usecase.DefaultMaintenance()
 	values, policy, err := m.Solve()
-	if err != nil {
-		return err
-	}
+	must.OK(err)
 	thr := m.Threshold(5)
 	rng := rand.New(rand.NewPCG(maintSeed, 3))
 	logged, err := simulateTrips(func() (envStepper, error) { return usecase.NewMaintenanceEnv(m) },
@@ -226,16 +220,12 @@ func writeHVAC(dir string) error {
 	h := usecase.DefaultHVAC()
 	plan := usecase.SolveHVAC(h)
 	e, err := usecase.NewHVACEnv(h)
-	if err != nil {
-		return err
-	}
+	must.OK(err)
 	rng := rand.New(rand.NewPCG(hvacSeed, 4))
 	var rows [][]string
 	for day := range hvacDays {
 		obs, err := e.Reset(rng)
-		if err != nil {
-			return err
-		}
+		must.OK(err)
 		for hour := range h.Horizon {
 			temp := 20 + 5*obs[0]
 			u := 0.0
@@ -243,9 +233,7 @@ func writeHVAC(dir string) error {
 				u = 1
 			}
 			st, err := e.Step([]float64{u})
-			if err != nil {
-				return err
-			}
+			must.OK(err)
 			rows = append(rows, []string{
 				strconv.Itoa(day), strconv.Itoa(hour), fstr(temp), fstr(usecase.Outdoor(float64(hour))),
 				fstr(u), fstr(20 + 5*st.Observation[0]), fstr(st.Reward),
@@ -277,22 +265,16 @@ type envStepper interface {
 // first coordinate. Nothing here is random except through the seeds.
 func simulateTrips(mk func() (envStepper, error), act func(obs []float64) float64, trips, steps int, seed uint64) ([][]string, error) {
 	e, err := mk()
-	if err != nil {
-		return nil, err
-	}
+	must.OK(err)
 	rng := rand.New(rand.NewPCG(seed, 21))
 	var rows [][]string
 	for trip := range trips {
 		obs, err := e.Reset(rng)
-		if err != nil {
-			return nil, err
-		}
+		must.OK(err)
 		for period := range steps {
 			a := act(obs)
 			st, err := e.Step([]float64{a})
-			if err != nil {
-				return nil, err
-			}
+			must.OK(err)
 			rows = append(rows, []string{
 				strconv.Itoa(trip), strconv.Itoa(period), fstr(obs[0]), fstr(a), fstr(st.Reward), fstr(st.Observation[0]),
 			})

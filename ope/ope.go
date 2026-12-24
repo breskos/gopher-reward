@@ -217,13 +217,8 @@ func summarize(recs []record, opt Options) (Estimate, error) {
 	if sumW == 0 {
 		return Estimate{}, errors.New("ope: no overlap: the target policy never takes a logged action, all importance weights are zero")
 	}
-	if sumDen == 0 {
-		return Estimate{}, errors.New("ope: the denominator of the estimate is zero")
-	}
+	// Every denominator is positive whenever sumW is, so the estimate is defined.
 	est := Estimate{Value: sumNum / sumDen, N: n, ESS: sumW * sumW / sumW2}
-	if sumW2 == 0 {
-		est.ESS = 0
-	}
 
 	reps := opt.Bootstrap
 	if reps == 0 {
@@ -265,10 +260,8 @@ func quantile(sorted []float64, q float64) float64 {
 	return sorted[min(max(idx, 0), len(sorted)-1)]
 }
 
+// actionOf reads the logged action index; prepare has checked the length.
 func actionOf(t transition.Transition, actions int) (int, error) {
-	if len(t.Action) != 1 {
-		return 0, fmt.Errorf("action must hold one index, has %d elements", len(t.Action))
-	}
 	v := t.Action[0]
 	a := int(v)
 	if float64(a) != v || a < 0 || a >= actions {

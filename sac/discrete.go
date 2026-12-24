@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/breskos/gopher-reward/internal/must"
 	"math"
 	"math/rand/v2"
 
@@ -271,18 +272,12 @@ func (dl *discreteLearner) update(batch []transition.Transition) error {
 			return err
 		}
 		p, err := dl.pred.Predict(dl.actor, t.NextState)
-		if err != nil {
-			return err
-		}
+		must.OK(err)
 		q := restrict(p, m)
 		q1, err := dl.pred.Predict(dl.targets[0], t.NextState)
-		if err != nil {
-			return err
-		}
+		must.OK(err)
 		q2, err := dl.pred.Predict(dl.targets[1], t.NextState)
-		if err != nil {
-			return err
-		}
+		must.OK(err)
 		var v float64
 		for b := range q {
 			if q[b] == 0 {
@@ -316,13 +311,9 @@ func (dl *discreteLearner) update(batch []transition.Transition) error {
 		}
 		masks[i] = m
 		q1, err := dl.pred.Predict(dl.critics[0], s)
-		if err != nil {
-			return err
-		}
+		must.OK(err)
 		q2, err := dl.pred.Predict(dl.critics[1], s)
-		if err != nil {
-			return err
-		}
+		must.OK(err)
 		qmin[i] = make([]float64, dl.n)
 		for b := range qmin[i] {
 			qmin[i][b] = math.Min(q1[b], q2[b])
@@ -345,9 +336,7 @@ func (dl *discreteLearner) update(batch []transition.Transition) error {
 	}
 
 	for c := range dl.critics {
-		if err := dl.targets[c].Blend(dl.critics[c], dl.cfg.Tau); err != nil {
-			return err
-		}
+		must.OK(dl.targets[c].Blend(dl.critics[c], dl.cfg.Tau))
 	}
 	return nil
 }

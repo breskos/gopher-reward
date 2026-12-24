@@ -60,10 +60,7 @@ func trainCommand(args []string, stdout, stderr io.Writer) error {
 	var policy func([]float64) []float64
 	switch *algo {
 	case "dqn":
-		n := *steps
-		if n == 0 {
-			n = 80_000
-		}
+		n := orDefault(*steps, 80_000)
 		res, err := dqn.Train(ctx, e, dqn.Config{
 			TotalSteps: n, Double: true, TargetTau: 0.01, LearningRate: 1e-3, Seed: *seed,
 		})
@@ -72,20 +69,14 @@ func trainCommand(args []string, stdout, stderr io.Writer) error {
 		}
 		net, policy = res.Q, dqn.Greedy(res.Q)
 	case "sac":
-		n := *steps
-		if n == 0 {
-			n = 15_000
-		}
+		n := orDefault(*steps, 15_000)
 		res, err := sac.Train(ctx, e, sac.Config{TotalSteps: n, Seed: *seed})
 		if err != nil {
 			return fmt.Errorf("sac: %w", err)
 		}
 		net, policy = res.Actor, sac.Deterministic(res)
 	case "ppo", "a2c":
-		n := *steps
-		if n == 0 {
-			n = 300_000
-		}
+		n := orDefault(*steps, 300_000)
 		method := pg.PPO
 		if *algo == "a2c" {
 			method = pg.A2C
@@ -136,4 +127,12 @@ func makeEnv(name string) (env.Env, error) {
 		return nil, errors.New("train needs -env: cartpole, pendulum or mountaincar")
 	}
 	return nil, fmt.Errorf("unknown -env %q: use cartpole, pendulum or mountaincar", name)
+}
+
+// orDefault returns n, or fallback when n is zero.
+func orDefault(n, fallback int) int {
+	if n == 0 {
+		return fallback
+	}
+	return n
 }

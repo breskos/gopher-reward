@@ -1,6 +1,7 @@
 package usecase
 
 import (
+	"fmt"
 	"math"
 	"math/rand/v2"
 
@@ -121,6 +122,9 @@ func RunPricingAlpha(seed uint64, rounds int, alpha float64) ([]LearnerResult, e
 
 // RunPricingTuned is RunPricing with the exploration of LinUCB and Thompson given.
 func RunPricingTuned(seed uint64, rounds int, alpha, scale float64) ([]LearnerResult, error) {
+	if rounds < 1 {
+		return nil, fmt.Errorf("usecase: pricing needs at least one round, got %d", rounds)
+	}
 	p := DefaultPricing()
 	cfg := bandit.Config{Actions: p.Actions(), Dim: 2, Seed: seed}
 	eg, err := bandit.NewEpsilonGreedy(cfg, 0.1)

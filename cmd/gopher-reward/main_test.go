@@ -369,3 +369,28 @@ func TestEvalCommandErrors(t *testing.T) {
 		t.Error("a missing log was accepted")
 	}
 }
+
+func TestMainExitsWithStatusTwoOnErrors(t *testing.T) {
+	savedArgs, savedExit := os.Args, exit
+	defer func() { os.Args, exit = savedArgs, savedExit }()
+	status := 0
+	exit = func(code int) { status = code }
+
+	os.Args = []string{"gopher-reward", "bogus"}
+	main()
+	if status != 2 {
+		t.Fatalf("exit status %d, want 2", status)
+	}
+	status = 0
+	os.Args = []string{"gopher-reward", "help"}
+	main()
+	if status != 0 {
+		t.Fatalf("help exited with %d", status)
+	}
+}
+
+func TestOrDefault(t *testing.T) {
+	if orDefault(0, 7) != 7 || orDefault(3, 7) != 3 {
+		t.Fatal("orDefault does not pick the fallback for zero only")
+	}
+}

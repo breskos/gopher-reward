@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/breskos/gopher-reward/internal/must"
 	"math"
 	"math/rand/v2"
 
@@ -41,6 +42,15 @@ type Config struct {
 	// Warmup is the number of steps with uniformly random actions before the
 	// policy acts and learns. Default 1000.
 	Warmup int
+	// WarmupCorrelation, between 0 and 1, makes the warm-up actions correlated in
+	// time: a_t = ρ·a_{t−1} + (1−ρ)·noise, clipped to the box in normalized units.
+	// Uniform independent actions never reach the flag of the mountain car; the
+	// correlated ones do, and the replay then holds the goal. Zero keeps the
+	// uniform independent actions. Default 0.
+	WarmupCorrelation float64
+	// UpdatesPerStep is the number of gradient updates after every environment
+	// step, each on its own batch. Default 1.
+	UpdatesPerStep int
 	// Alpha fixes the entropy temperature. Zero learns it, starting at 1, so
 	// that the policy's entropy approaches TargetEntropy.
 	Alpha float64
@@ -52,6 +62,21 @@ type Config struct {
 	// Seed drives the environment, the exploration, the initialization and the
 	// sampling of the replay buffer.
 	Seed uint64
+
+	// Critics is the number of critics. Zero takes 2, or 5 with Quantiles. Only
+	// 2 is allowed without Quantiles.
+	Critics int
+	// Quantiles, when positive, turns the critics into truncated quantile critics
+	// (TQC): each outputs this many quantiles, and the target drops the largest
+	// Drop values of each critic. Zero keeps the scalar critics.
+	Quantiles int
+	// Drop is the number of quantiles of each critic that the target drops, with
+	// Quantiles. Zero takes 2; it must be less than Quantiles.
+	Drop int
+	// CrossQ removes the target networks: the Bellman target is computed by the
+	// critics themselves (see ensemble.go). The critics use layer normalization,
+	// not the batch normalization of the paper. Tau is not used.
+	CrossQ bool
 }
 
 // Result is the outcome of a run.
@@ -96,6 +121,7 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 	envRng := rand.New(rand.NewPCG(cfg.Seed, 11))
 	netRng := rand.New(rand.NewPCG(cfg.Seed, 22))
 	exploreRng := rand.New(rand.NewPCG(cfg.Seed, 33))
+	warmPrev := make([]float64, dim) // normalized previous warm-up action
 	batchRng := rand.New(rand.NewPCG(cfg.Seed, 44))
 	var batchBuf []transition.Transition // reused by every update
 
@@ -111,30 +137,33 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 	if err != nil {
 		return nil, fmt.Errorf("sac: actor: %w", err)
 	}
-	newCritic := func() (*nn.Network, error) {
-		return nn.New(nn.Config{
-			Inputs: od + dim, Hidden: cfg.Hidden, Outputs: 1,
-			HiddenActivation: nn.ReLU, OutputActivation: nn.Linear, Rand: netRng,
-		})
+	pred := infer.NewCache()
+	var ens *ensemble
+	var c1, c2, t1, t2 *nn.Network
+	var step1, step2, actorStep nn.Step
+	if cfg.ensembleOn() {
+		ens = newEnsemble(cfg, pred, actor, od, dim, center, scale, netRng, exploreRng)
+		actorStep = ens.actorStep
+	} else {
+		newCritic := func() (*nn.Network, error) {
+			return nn.New(nn.Config{
+				Inputs: od + dim, Hidden: cfg.Hidden, Outputs: 1,
+				HiddenActivation: nn.ReLU, OutputActivation: nn.Linear, Rand: netRng,
+			})
+		}
+		c1, err = newCritic()
+		must.OK(err)
+		c2, err = newCritic()
+		must.OK(err)
+		t1, t2 = c1.Clone(), c2.Clone()
+		stepOf := func() nn.Step {
+			return nn.Step{Optimizer: nn.DefaultAdam(), LearningRate: cfg.LearningRate, ClipNorm: cfg.MaxGradNorm, Rand: netRng}
+		}
+		actorStep, step1, step2 = stepOf(), stepOf(), stepOf()
 	}
-	c1, err := newCritic()
-	if err != nil {
-		return nil, fmt.Errorf("sac: critic: %w", err)
-	}
-	c2, err := newCritic()
-	if err != nil {
-		return nil, fmt.Errorf("sac: critic: %w", err)
-	}
-	t1, t2 := c1.Clone(), c2.Clone()
-	stepOf := func() nn.Step {
-		return nn.Step{Optimizer: nn.DefaultAdam(), LearningRate: cfg.LearningRate, ClipNorm: cfg.MaxGradNorm, Rand: netRng}
-	}
-	actorStep, step1, step2 := stepOf(), stepOf(), stepOf()
 
-	buffer, err := transition.NewLog(cfg.BufferSize)
-	if err != nil {
-		return nil, err
-	}
+	buffer, err := transition.NewLog(cfg.BufferSize) // BufferSize is positive after the defaults
+	must.OK(err)
 	logAlpha := 0.0
 	if cfg.Alpha > 0 {
 		logAlpha = math.Log(cfg.Alpha)
@@ -142,7 +171,6 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 	var alphaOpt scalarAdam
 	learnAlpha := cfg.Alpha == 0
 
-	pred := infer.NewCache()
 	res := &Result{Actor: actor, Center: center, Scale: scale}
 	episode := 0.0
 	for res.Steps < cfg.TotalSteps {
@@ -153,8 +181,17 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 		var action []float64
 		if res.Steps < cfg.Warmup {
 			action = make([]float64, dim)
-			for j := range dim {
-				action[j] = low[j] + exploreRng.Float64()*(high[j]-low[j])
+			if cfg.WarmupCorrelation == 0 {
+				for j := range dim {
+					action[j] = low[j] + exploreRng.Float64()*(high[j]-low[j])
+				}
+			} else {
+				rho := cfg.WarmupCorrelation
+				for j := range dim {
+					n := rho*warmPrev[j] + (1-rho)*2*(exploreRng.Float64()*2-1)
+					warmPrev[j] = max(-1, min(1, n))
+					action[j] = center[j] + scale[j]*warmPrev[j]
+				}
 			}
 		} else {
 			action, _, err = sampleAction(pred, actor, obs, exploreRng, center, scale)
@@ -191,31 +228,44 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 		if res.Steps < cfg.Warmup || buffer.Len() < cfg.BatchSize {
 			continue
 		}
-		alpha := math.Exp(logAlpha)
-		batch, err := buffer.SampleInto(batchRng, batchBuf, cfg.BatchSize)
-		if err != nil {
-			return res, fmt.Errorf("sac: sample: %w", err)
-		}
-		batchBuf = batch
-		g, err := update(batch, update3{
-			pred: pred, actor: actor, c1: c1, c2: c2, t1: t1, t2: t2,
-			step1: step1, step2: step2, actorStep: actorStep,
-			center: center, scale: scale, alpha: alpha, cfg: cfg, rng: exploreRng,
-		})
-		if err != nil {
-			return res, err
-		}
-		res.Updates++
-		if learnAlpha {
-			// The temperature descends the loss −α·(log π + H_target), whose
-			// gradient in log α is −α·(mean log π + H_target).
-			logAlpha = alphaOpt.step(logAlpha, g.dLogAlpha, cfg.LearningRate)
-		}
-		if err := t1.Blend(c1, cfg.Tau); err != nil {
-			return res, err
-		}
-		if err := t2.Blend(c2, cfg.Tau); err != nil {
-			return res, err
+		for range cfg.UpdatesPerStep {
+			alpha := math.Exp(logAlpha)
+			batch, err := buffer.SampleInto(batchRng, batchBuf, cfg.BatchSize)
+			if err != nil {
+				return res, fmt.Errorf("sac: sample: %w", err)
+			}
+			batchBuf = batch
+			var g updateStats
+			if ens != nil {
+				g, err = ens.update(batch, alpha)
+			} else {
+				g, err = update(batch, update3{
+					pred: pred, actor: actor, c1: c1, c2: c2, t1: t1, t2: t2,
+					step1: step1, step2: step2, actorStep: actorStep,
+					center: center, scale: scale, alpha: alpha, cfg: cfg, rng: exploreRng,
+				})
+			}
+			if err != nil {
+				return res, err
+			}
+			res.Updates++
+			if learnAlpha {
+				// The temperature descends the loss −α·(log π + H_target), whose
+				// gradient in log α is −α·(mean log π + H_target).
+				logAlpha = alphaOpt.step(logAlpha, g.dLogAlpha, cfg.LearningRate)
+			}
+			if ens != nil {
+				if err := ens.blend(); err != nil {
+					return res, err
+				}
+			} else {
+				if err := t1.Blend(c1, cfg.Tau); err != nil {
+					return res, err
+				}
+				if err := t2.Blend(c2, cfg.Tau); err != nil {
+					return res, err
+				}
+			}
 		}
 	}
 	res.Alpha = math.Exp(logAlpha)
@@ -304,21 +354,15 @@ func update(batch []transition.Transition, u update3) (updateStats, error) {
 			continue
 		}
 		y, err := u.pred.Predict(u.actor, t.NextState)
-		if err != nil {
-			return stats, fmt.Errorf("sac: act: %w", err)
-		}
+		must.OK(err)
 		normalInto(u.rng, teps)
 		logp := squashInto(a, scratchU, y, teps, u.center, u.scale)
 		copy(x, t.NextState)
 		copy(x[len(t.NextState):], a)
 		q1, err := u.pred.Predict(u.t1, x)
-		if err != nil {
-			return stats, err
-		}
+		must.OK(err)
 		q2, err := u.pred.Predict(u.t2, x)
-		if err != nil {
-			return stats, err
-		}
+		must.OK(err)
 		ys[i] += u.cfg.Gamma * (math.Min(q1[0], q2[0]) - u.alpha*logp)
 	}
 
@@ -337,10 +381,10 @@ func update(batch []transition.Transition, u update3) (updateStats, error) {
 		return 0.5 * e * e
 	}
 	if _, err := u.c1.TrainBatchGradient(xs, grad, u.step1); err != nil {
-		return stats, fmt.Errorf("sac: critic: %w", err)
+		return updateStats{}, fmt.Errorf("sac: critic: %w", err)
 	}
 	if _, err := u.c2.TrainBatchGradient(xs, grad, u.step2); err != nil {
-		return stats, fmt.Errorf("sac: critic: %w", err)
+		return updateStats{}, fmt.Errorf("sac: critic: %w", err)
 	}
 
 	// Actor: the policy follows the reparameterized gradient through the critic
@@ -357,9 +401,7 @@ func update(batch []transition.Transition, u update3) (updateStats, error) {
 		e := epsFlat[i*dim : (i+1)*dim]
 		normalInto(u.rng, e)
 		y, err := u.pred.Predict(u.actor, states[i])
-		if err != nil {
-			return stats, err
-		}
+		must.OK(err)
 		squashInto(a, scratchU, y, e, u.center, u.scale)
 		ys2[i] = ys2flat[i*od : (i+1)*od]
 		copy(ys2[i], y)
@@ -370,23 +412,19 @@ func update(batch []transition.Transition, u update3) (updateStats, error) {
 	}
 	dq1, err := inputActionGradients(u.c1, ax, dim)
 	if err != nil {
-		return stats, err
+		return updateStats{}, err
 	}
 	dq2, err := inputActionGradients(u.c2, ax, dim)
 	if err != nil {
-		return stats, err
+		return updateStats{}, err
 	}
 	dq := make([][]float64, n)
 	logps := make([]float64, n)
 	for i := range batch {
 		q1, err := u.pred.Predict(u.c1, ax[i])
-		if err != nil {
-			return stats, err
-		}
+		must.OK(err)
 		q2, err := u.pred.Predict(u.c2, ax[i])
-		if err != nil {
-			return stats, err
-		}
+		must.OK(err)
 		if q1[0] <= q2[0] {
 			dq[i] = dq1[i]
 		} else {
@@ -399,7 +437,7 @@ func update(batch []transition.Transition, u update3) (updateStats, error) {
 		return actorLoss(y, eps[i], dq[i], u.center, u.scale, u.alpha)
 	}
 	if _, err := u.actor.TrainBatchGradient(states, actorGradFn, u.actorStep); err != nil {
-		return stats, fmt.Errorf("sac: actor: %w", err)
+		return updateStats{}, fmt.Errorf("sac: actor: %w", err)
 	}
 
 	if u.cfg.Alpha == 0 {
@@ -422,7 +460,7 @@ func inputActionGradients(c *nn.Network, xs [][]float64, dim int) ([][]float64, 
 		return 0
 	})
 	if err != nil {
-		return nil, fmt.Errorf("sac: critic gradient: %w", err)
+		return nil, fmt.Errorf("sac: input gradients: %w", err)
 	}
 	out := make([][]float64, len(grads))
 	for i, g := range grads {
@@ -430,6 +468,39 @@ func inputActionGradients(c *nn.Network, xs [][]float64, dim int) ([][]float64, 
 	}
 	return out, nil
 }
+
+// withEnsemble fills in the defaults of the critics and checks them.
+func (c Config) withEnsemble() (Config, error) {
+	if c.Quantiles < 0 || c.Critics < 0 || c.Drop < 0 {
+		return c, errors.New("sac: Quantiles, Critics and Drop must not be negative")
+	}
+	if c.Quantiles == 0 {
+		if c.Drop != 0 {
+			return c, errors.New("sac: Drop needs Quantiles")
+		}
+		if c.Critics != 0 && c.Critics != 2 {
+			return c, fmt.Errorf("sac: %d critics need Quantiles (TQC); scalar critics are twins", c.Critics)
+		}
+		c.Critics = 2
+		return c, nil
+	}
+	if c.Critics == 0 {
+		c.Critics = 5
+	}
+	if c.Critics < 2 {
+		return c, fmt.Errorf("sac: TQC needs at least 2 critics, got %d", c.Critics)
+	}
+	if c.Drop == 0 {
+		c.Drop = 2
+	}
+	if c.Drop >= c.Quantiles {
+		return c, fmt.Errorf("sac: Drop %d must be less than Quantiles %d", c.Drop, c.Quantiles)
+	}
+	return c, nil
+}
+
+// ensembleOn reports whether the run uses the ensemble variants (TQC or CrossQ).
+func (c Config) ensembleOn() bool { return c.Quantiles > 0 || c.CrossQ }
 
 func (c Config) withDefaults(dim int) (Config, error) {
 	if c.TotalSteps <= 0 {
@@ -465,11 +536,24 @@ func (c Config) withDefaults(dim int) (Config, error) {
 	if c.BatchSize < 1 || c.BufferSize < c.BatchSize {
 		return c, errors.New("sac: BufferSize must be at least BatchSize, and BatchSize positive")
 	}
+	if c.UpdatesPerStep == 0 {
+		c.UpdatesPerStep = 1
+	}
+	if c.UpdatesPerStep < 0 {
+		return c, errors.New("sac: UpdatesPerStep must be positive")
+	}
+	if !(c.WarmupCorrelation >= 0 && c.WarmupCorrelation < 1) {
+		return c, errors.New("sac: WarmupCorrelation must be in [0, 1)")
+	}
 	if c.Warmup == 0 {
 		c.Warmup = 1000
 	}
 	if c.Alpha < 0 || math.IsNaN(c.Alpha) || math.IsInf(c.Alpha, 0) {
 		return c, errors.New("sac: Alpha must be finite and not negative")
+	}
+	c, err := c.withEnsemble()
+	if err != nil {
+		return c, err
 	}
 	if c.TargetEntropy == 0 {
 		c.TargetEntropy = -float64(dim)

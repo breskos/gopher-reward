@@ -34,14 +34,24 @@ func hvacEnv() (env.Env, error) {
 // RunHVAC trains SAC on the room for steps environment steps and compares it with
 // the heater rules. Every score is the mean over episodes days.
 func RunHVAC(seed uint64, steps, episodes int) (HVACReport, error) {
+	trainEnv, err := hvacEnv()
+	if err != nil {
+		return HVACReport{}, err
+	}
+	evalEnv, err := hvacEnv()
+	if err != nil {
+		return HVACReport{}, err
+	}
+	return runHVAC(trainEnv, evalEnv, seed, steps, episodes)
+}
+
+// runHVAC trains SAC on trainEnv and evaluates on evalEnv, which must be a
+// separate instance so that the evaluation can be tested in isolation.
+func runHVAC(trainEnv, evalEnv env.Env, seed uint64, steps, episodes int) (HVACReport, error) {
 	h := DefaultHVAC()
 	var rep HVACReport
-	e, err := hvacEnv()
-	if err != nil {
-		return rep, err
-	}
 	// SAC learns from rewards scaled by 0.1; the evaluation uses the unscaled environment.
-	train, err := env.ScaleReward(e, 0.1)
+	train, err := env.ScaleReward(trainEnv, 0.1)
 	if err != nil {
 		return rep, err
 	}
@@ -50,12 +60,12 @@ func RunHVAC(seed uint64, steps, episodes int) (HVACReport, error) {
 		return rep, err
 	}
 	const gamma = 1.0
-	rep.SAC, err = Discounted(e, sac.Deterministic(res), episodes, h.Horizon, gamma, seed+1)
+	rep.SAC, err = Discounted(evalEnv, sac.Deterministic(res), episodes, h.Horizon, gamma, seed+1)
 	if err != nil {
 		return rep, err
 	}
 	plan := SolveHVAC(h)
-	rep.Optimal, err = Discounted(e, func(obs []float64) []float64 {
+	rep.Optimal, err = Discounted(evalEnv, func(obs []float64) []float64 {
 		return []float64{plan.Power(hourOf(obs, h.Horizon), 20+5*obs[0])}
 	}, episodes, h.Horizon, gamma, seed+7)
 	if err != nil {
@@ -65,7 +75,7 @@ func RunHVAC(seed uint64, steps, episodes int) (HVACReport, error) {
 	for j, z := range nodes {
 		rep.OptimalExact += weights[j] * plan.Value(0, 18+0.5*z)
 	}
-	rep.Thermostat, err = Discounted(e, func(obs []float64) []float64 {
+	rep.Thermostat, err = Discounted(evalEnv, func(obs []float64) []float64 {
 		temp := 20 + 5*obs[0]
 		if temp < h.Comfort {
 			return []float64{1}
@@ -75,20 +85,20 @@ func RunHVAC(seed uint64, steps, episodes int) (HVACReport, error) {
 	if err != nil {
 		return rep, err
 	}
-	rep.Off, err = Discounted(e, func([]float64) []float64 { return []float64{0} }, episodes, h.Horizon, gamma, seed+3)
+	rep.Off, err = Discounted(evalEnv, func([]float64) []float64 { return []float64{0} }, episodes, h.Horizon, gamma, seed+3)
 	if err != nil {
 		return rep, err
 	}
 	// Random power, uniform in [0, 1], from a seeded source.
 	rng := rand.New(rand.NewPCG(seed+4, 7))
-	rep.Random, err = Discounted(e, func([]float64) []float64 { return []float64{rng.Float64()} }, episodes, h.Horizon, gamma, seed+4)
+	rep.Random, err = Discounted(evalEnv, func([]float64) []float64 { return []float64{rng.Float64()} }, episodes, h.Horizon, gamma, seed+4)
 	if err != nil {
 		return rep, err
 	}
 	bestU, best := 0.0, math.Inf(-1)
 	for i := 0; i <= 20; i++ {
 		u := float64(i) * 0.05
-		s, err := Discounted(e, func([]float64) []float64 { return []float64{u} }, 200, h.Horizon, gamma, seed+5)
+		s, err := Discounted(evalEnv, func([]float64) []float64 { return []float64{u} }, 200, h.Horizon, gamma, seed+5)
 		if err != nil {
 			return rep, err
 		}
@@ -97,7 +107,7 @@ func RunHVAC(seed uint64, steps, episodes int) (HVACReport, error) {
 		}
 	}
 	rep.ConstantU = bestU
-	rep.Constant, err = Discounted(e, func([]float64) []float64 { return []float64{bestU} }, episodes, h.Horizon, gamma, seed+6)
+	rep.Constant, err = Discounted(evalEnv, func([]float64) []float64 { return []float64{bestU} }, episodes, h.Horizon, gamma, seed+6)
 	return rep, err
 }
 

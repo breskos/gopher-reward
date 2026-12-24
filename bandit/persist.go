@@ -3,6 +3,7 @@ package bandit
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/breskos/gopher-reward/internal/must"
 	"io"
 	"math/rand/v2"
 
@@ -40,10 +41,8 @@ func Save(l Learner, w io.Writer) error {
 	for k, m := range b.models {
 		env.Models[k] = m.State()
 	}
-	rng, err := b.src.MarshalBinary()
-	if err != nil {
-		return fmt.Errorf("bandit: random source: %w", err)
-	}
+	rng, err := b.src.MarshalBinary() // a PCG source always marshals
+	must.OK(err)
 	env.RNG = rng
 	return json.NewEncoder(w).Encode(env)
 }

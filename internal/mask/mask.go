@@ -98,13 +98,15 @@ func Random(rng *rand.Rand, m []bool, n int) int {
 		}
 	}
 	k := rng.IntN(allowed)
-	for a, ok := range m {
+	a := 0
+	for i, ok := range m {
 		if ok {
+			a = i
 			if k == 0 {
-				return a
+				break
 			}
 			k--
 		}
 	}
-	return 0 // unreachable: the mask allows at least one action
+	return a
 }

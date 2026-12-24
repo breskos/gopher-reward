@@ -19,6 +19,9 @@ type Score struct {
 // from the state e resets to, and returns the mean and standard error of the
 // discounted return. The random source is seeded, so the same seed gives the same score.
 func Discounted(e env.Env, policy func(obs []float64) []float64, episodes, horizon int, gamma float64, seed uint64) (Score, error) {
+	if episodes < 1 || horizon < 1 {
+		return Score{}, fmt.Errorf("usecase: evaluation needs at least one episode and one step, got %d episodes and horizon %d", episodes, horizon)
+	}
 	rng := rand.New(rand.NewPCG(seed, 99))
 	var sum, sumSq float64
 	for range episodes {
@@ -119,6 +122,12 @@ func randomIn(n int, seed uint64) func([]float64) []float64 {
 // environment (costs are negative rewards).
 func RunInventory(seed uint64, steps, episodes int) (MDPReport, error) {
 	in := DefaultInventory()
+	mk := func() (env.Env, error) { return NewInventoryEnv(in) }
+	return runInventory(in, mk, mk, seed, steps, episodes)
+}
+
+// runInventory trains on trainMk and evaluates on evalMk, a separate instance.
+func runInventory(in Inventory, trainMk, evalMk func() (env.Env, error), seed uint64, steps, episodes int) (MDPReport, error) {
 	values, _, err := in.Solve()
 	if err != nil {
 		return MDPReport{}, err
@@ -126,15 +135,11 @@ func RunInventory(seed uint64, steps, episodes int) (MDPReport, error) {
 	start := InventoryStart
 	rep := MDPReport{Start: start, Optimal: values[start], TrainSteps: steps}
 
-	mk := func() (env.Env, error) {
-		e, err := NewInventoryEnv(in)
-		return e, err
-	}
-	e, err := mk()
+	e, err := evalMk()
 	if err != nil {
 		return rep, err
 	}
-	res, err := trainMDP(scaledTimed(mk), in.Gamma, steps, seed)
+	res, err := trainMDP(scaledTimed(trainMk), in.Gamma, steps, seed)
 	if err != nil {
 		return rep, err
 	}
@@ -170,20 +175,22 @@ func RunInventory(seed uint64, steps, episodes int) (MDPReport, error) {
 // exact optimum and the best threshold policy.
 func RunMaintenance(seed uint64, steps, episodes int) (MDPReport, error) {
 	m := DefaultMaintenance()
+	mk := func() (env.Env, error) { return NewMaintenanceEnv(m) }
+	return runMaintenance(m, mk, mk, seed, steps, episodes)
+}
+
+// runMaintenance trains on trainMk and evaluates on evalMk, a separate instance.
+func runMaintenance(m Maintenance, trainMk, evalMk func() (env.Env, error), seed uint64, steps, episodes int) (MDPReport, error) {
 	values, _, err := m.Solve()
 	if err != nil {
 		return MDPReport{}, err
 	}
 	rep := MDPReport{Start: 0, Optimal: values[0], TrainSteps: steps}
-	mk := func() (env.Env, error) {
-		e, err := NewMaintenanceEnv(m)
-		return e, err
-	}
-	e, err := mk()
+	e, err := evalMk()
 	if err != nil {
 		return rep, err
 	}
-	res, err := trainMDP(scaledTimed(mk), m.Gamma, steps, seed)
+	res, err := trainMDP(scaledTimed(trainMk), m.Gamma, steps, seed)
 	if err != nil {
 		return rep, err
 	}

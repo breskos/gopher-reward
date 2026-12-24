@@ -26,12 +26,15 @@ when it exists and saved there on shutdown. train learns DQN on cart-pole or SAC
 on the pendulum, prints the greedy return and writes the network.
 `
 
+// exit ends the program with the status; tests replace it.
+var exit = os.Exit
+
 func main() {
 	if err := run(os.Args[1:], os.Stdout, os.Stderr); err != nil {
 		if !errors.Is(err, flag.ErrHelp) {
 			_, _ = fmt.Fprintln(os.Stderr, "gopher-reward:", err)
 		}
-		os.Exit(2)
+		exit(2)
 	}
 }
 

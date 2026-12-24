@@ -14,6 +14,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/breskos/gopher-reward/internal/must"
 	"math"
 	"math/rand/v2"
 
@@ -148,10 +149,7 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 				action[j] = low[j] + u.rng.Float64()*(high[j]-low[j])
 			}
 		} else {
-			action, err = u.explore(obs)
-			if err != nil {
-				return res, err
-			}
+			action = u.explore(obs)
 		}
 
 		st, err := e.Step(action)
@@ -187,9 +185,7 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 			return res, fmt.Errorf("td3: sample: %w", err)
 		}
 		batchBuf = batch
-		if err := u.update(batch); err != nil {
-			return res, err
-		}
+		u.update(batch)
 		res.Updates++
 	}
 	return res, nil
@@ -229,9 +225,7 @@ func TrainOffline(ctx context.Context, data []transition.Transition, box space.B
 		for k := range idx {
 			idx[k] = data[rng.IntN(len(data))]
 		}
-		if err := u.update(idx); err != nil {
-			return res, err
-		}
+		u.update(idx)
 		res.Updates++
 	}
 	res.Steps = 0
@@ -303,22 +297,20 @@ type updater struct {
 }
 
 // explore returns the action for obs with exploration noise, clipped to the box.
-func (u *updater) explore(obs []float64) ([]float64, error) {
-	y, err := u.pred.Predict(u.actor, obs)
-	if err != nil {
-		return nil, fmt.Errorf("td3: act: %w", err)
-	}
+func (u *updater) explore(obs []float64) []float64 {
+	y, err := u.pred.Predict(u.actor, obs) // the observation has the size of the network's input
+	must.OK(err)
 	a := squash(y, u.center, u.scale)
 	for j := range a {
 		a[j] += u.cfg.ExplorationNoise * u.scale[j] * u.rng.NormFloat64()
 		a[j] = clamp(a[j], u.low[j], u.high[j])
 	}
-	return a, nil
+	return a
 }
 
 // update makes one critic step on a batch and, every PolicyDelay updates, one
 // policy step and one target step.
-func (u *updater) update(batch []transition.Transition) error {
+func (u *updater) update(batch []transition.Transition) {
 	n := len(batch)
 	dim := len(u.scale)
 
@@ -331,18 +323,13 @@ func (u *updater) update(batch []transition.Transition) error {
 		if t.Done {
 			continue
 		}
-		a, err := u.smoothedTargetAction(t.NextState)
-		if err != nil {
-			return err
-		}
+		a := u.smoothedTargetAction(t.NextState)
 		copy(x, t.NextState)
 		copy(x[len(t.NextState):], a)
 		best := math.Inf(1)
 		for _, c := range u.targetCritics {
 			q, err := u.pred.Predict(c, x)
-			if err != nil {
-				return err
-			}
+			must.OK(err)
 			best = math.Min(best, q[0])
 		}
 		ys[i] += u.cfg.Gamma * best
@@ -357,9 +344,7 @@ func (u *updater) update(batch []transition.Transition) error {
 		copy(xs[i][len(t.State):], t.Action)
 	}
 	if u.cfg.ConservativeWeight > 0 {
-		if err := u.conservativeCriticStep(batch, xs, ys); err != nil {
-			return err
-		}
+		u.conservativeCriticStep(batch, xs, ys)
 	} else {
 		for k, c := range u.critics {
 			grad := func(i int, y, dz []float64) float64 {
@@ -367,14 +352,13 @@ func (u *updater) update(batch []transition.Transition) error {
 				dz[0] = e
 				return 0.5 * e * e
 			}
-			if _, err := c.TrainBatchGradient(xs, grad, u.criticSteps[k]); err != nil {
-				return fmt.Errorf("td3: critic: %w", err)
-			}
+			_, err := c.TrainBatchGradient(xs, grad, u.criticSteps[k])
+			must.OK(err)
 		}
 	}
 	u.updates++
 	if u.updates%u.cfg.PolicyDelay != 0 {
-		return nil
+		return
 	}
 
 	// Policy: ascend the first critic along the gradient with respect to the action.
@@ -385,23 +369,16 @@ func (u *updater) update(batch []transition.Transition) error {
 	for i, t := range batch {
 		states[i] = t.State
 		y, err := u.pred.Predict(u.actor, t.State)
-		if err != nil {
-			return err
-		}
+		must.OK(err)
 		acts[i] = squash(y, u.center, u.scale)
 	}
-	dqda, err := actionGradients(u.critics[0], states, acts, dim)
-	if err != nil {
-		return err
-	}
+	dqda := actionGradients(u.critics[0], states, acts, dim)
 	lambda := 1.0
 	if u.cfg.BehaviourWeight > 0 {
 		var mag float64
 		for i := range batch {
 			q, err := u.pred.Predict(u.critics[0], concat(states[i], acts[i]))
-			if err != nil {
-				return err
-			}
+			must.OK(err)
 			mag += math.Abs(q[0])
 		}
 		lambda = u.cfg.BehaviourWeight / math.Max(mag/float64(n), 1e-8)
@@ -420,18 +397,12 @@ func (u *updater) update(batch []transition.Transition) error {
 		}
 		return 0
 	}
-	if _, err := u.actor.TrainBatchGradient(states, actorGrad, u.actorStep); err != nil {
-		return fmt.Errorf("td3: actor: %w", err)
-	}
-	if err := u.targetActor.Blend(u.actor, u.cfg.Tau); err != nil {
-		return err
-	}
+	_, err := u.actor.TrainBatchGradient(states, actorGrad, u.actorStep)
+	must.OK(err)
+	must.OK(u.targetActor.Blend(u.actor, u.cfg.Tau))
 	for i, c := range u.critics {
-		if err := u.targetCritics[i].Blend(c, u.cfg.Tau); err != nil {
-			return err
-		}
+		must.OK(u.targetCritics[i].Blend(c, u.cfg.Tau))
 	}
-	return nil
 }
 
 // conservativeCriticStep updates the critics with the conservative penalty. For
@@ -439,7 +410,7 @@ func (u *updater) update(batch []transition.Transition) error {
 // actions; the penalty α·(log Σ exp Q over the samples − Q of the logged action)
 // gives the logged action the gradient −α and the samples the softmax weights
 // times α. The rows of the batch and of the samples go through one update.
-func (u *updater) conservativeCriticStep(batch []transition.Transition, xs [][]float64, ys []float64) error {
+func (u *updater) conservativeCriticStep(batch []transition.Transition, xs [][]float64, ys []float64) {
 	n := len(batch)
 	dim := len(u.scale)
 	k := u.cfg.ConservativeSamples
@@ -457,9 +428,7 @@ func (u *updater) conservativeCriticStep(batch []transition.Transition, xs [][]f
 			rows = append(rows, concat(t.State, a))
 		}
 		y, err := u.pred.Predict(u.actor, t.State)
-		if err != nil {
-			return err
-		}
+		must.OK(err)
 		pa := squash(y, u.center, u.scale)
 		for range k {
 			rows = append(rows, concat(t.State, pa))
@@ -470,9 +439,7 @@ func (u *updater) conservativeCriticStep(batch []transition.Transition, xs [][]f
 		q := make([]float64, len(rows))
 		for r := range rows {
 			out, err := u.pred.Predict(c, rows[r])
-			if err != nil {
-				return err
-			}
+			must.OK(err)
 			q[r] = out[0]
 		}
 		weights := make([]float64, n*m)
@@ -500,23 +467,19 @@ func (u *updater) conservativeCriticStep(batch []transition.Transition, xs [][]f
 			dz[0] = alpha * weights[r-n]
 			return 0
 		}
-		if _, err := c.TrainBatchGradient(rows, grad, u.criticSteps[ci]); err != nil {
-			return fmt.Errorf("td3: critic: %w", err)
-		}
+		_, err := c.TrainBatchGradient(rows, grad, u.criticSteps[ci])
+		must.OK(err)
 	}
-	return nil
 }
 
 // smoothedTargetAction returns the target policy's action in the next state with
 // clipped Gaussian noise, clipped to the box.
-func (u *updater) smoothedTargetAction(next []float64) ([]float64, error) {
+func (u *updater) smoothedTargetAction(next []float64) []float64 {
 	y, err := u.pred.Predict(u.targetActor, next)
-	if err != nil {
-		return nil, err
-	}
+	must.OK(err)
 	a := squash(y, u.center, u.scale)
 	if u.cfg.PolicyNoise <= 0 {
-		return a, nil
+		return a
 	}
 	for j := range a {
 		noise := u.cfg.PolicyNoise * u.scale[j] * u.rng.NormFloat64()
@@ -524,12 +487,12 @@ func (u *updater) smoothedTargetAction(next []float64) ([]float64, error) {
 		noise = clamp(noise, -lim, lim)
 		a[j] = clamp(a[j]+noise, u.low[j], u.high[j])
 	}
-	return a, nil
+	return a
 }
 
 // actionGradients returns, for every sample, the gradient of the critic's output
 // with respect to the action.
-func actionGradients(c *nn.Network, states, acts [][]float64, dim int) ([][]float64, error) {
+func actionGradients(c *nn.Network, states, acts [][]float64, dim int) [][]float64 {
 	xs := make([][]float64, len(states))
 	for i := range states {
 		xs[i] = concat(states[i], acts[i])
@@ -538,14 +501,12 @@ func actionGradients(c *nn.Network, states, acts [][]float64, dim int) ([][]floa
 		dz[0] = 1
 		return 0
 	})
-	if err != nil {
-		return nil, fmt.Errorf("td3: critic gradient: %w", err)
-	}
+	must.OK(err)
 	out := make([][]float64, len(grads))
 	for i, g := range grads {
 		out[i] = g[len(g)-dim:]
 	}
-	return out, nil
+	return out
 }
 
 // squash maps the actor's outputs to the action box with tanh.

@@ -42,9 +42,27 @@ GAIL is adversarial, and its results depend on the discriminator's strength. The
 
 The 16-neuron discriminator has the smallest worst-case gap on the tuning seeds, so it was chosen. The other settings are not robust: a discriminator that is too strong gives no signal to the policy, and one that is too weak does not separate the pairs. Expect to tune the discriminator for a new environment.
 
-The gate test (`TestGAILMatchesTheExpertOnPendulum`) runs the full training and checks each seed. It skips with the failing seeds in its message if a seed falls out of the tolerance.
+The gate test (`TestGAILMatchesTheExpertOnPendulum`) runs the full training and checks each seed. It fails, and names the seeds, if a seed falls out of the tolerance.
+
+## Stability across seeds
+
+The gate uses seeds 1 to 3, and they pass. Six other seeds, 11 to 16, were run afterwards with the same expert and 10 demonstration episodes. The difference of the imitator's return to the expert's return:
+
+| Discriminator | Seeds 11 to 16 | Worst | Mean of the absolute differences |
+| --- | --- | --- | --- |
+| 16 neurons, rate 1e-3, 10 steps (the gate setting) | −9, −33, −10, −26, **−388**, +18 | −388 | 81 |
+| 16 neurons, rate 1e-3, 3 steps | +2, −16, −65, −9, **−1177**, −131 | −1177 | 233 |
+| 32 neurons, rate 1e-3, 5 steps | −9, −8, −145, −336, −20, −8 | −336 | 88 |
+| 16 neurons, rate 3e-4, 20 steps | 0, −10, +1, −31, **−326**, +6 | −326 | 62 |
+| 8 neurons, rate 1e-3, 10 steps | −23, **−384**, −17, −117, **−846**, +18 | −846 | 234 |
+| 16 neurons, rate 1e-3, 10 steps, 4096 samples per rollout | −483, −378, −248, −216, −593, −56 | −593 | 329 |
+
+Clipping the discriminator's logit at 3 or at 5 before the reward (`softplus` of the clipped logit) did not change the result: seed 15 stays near −550 at 5. So the reward's size is not the cause.
+
+**Status: open.** Seed 15 fails under every setting tried, between 326 and 1177 below its expert (the expert's return is −167; random play is about −1200 on this task). The imitator on that seed finds a policy that the discriminator scores well and the expert does not take. Tuning the discriminator size or rate, the number of its steps or the rollout length does not remove it. The gate on seeds 1 to 3 does not show this, so GAIL should be called unstable across seeds, not solved. Remedies that are not built yet: a gradient penalty on the discriminator (needs second derivatives, which gopher-learn does not provide), an expert with more demonstrations, and a check of the demonstrations' coverage of the action range.
 
 ## Not yet
 
 - Discrete actions are not encoded: the demonstrations must have one number per action dimension.
-- The reward is a fixed function of the discriminator. Reward normalization and a gradient penalty are not in.
+- The reward is a fixed function of the discriminator. A gradient penalty is not in (see the stability section): gopher-learn has no second derivatives.
+- Seed 15 of the tuning seeds collapses under every setting tried.

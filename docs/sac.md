@@ -99,6 +99,23 @@ On the pendulum the variants are indistinguishable: the seed-to-seed spread is l
 
 The v0.16 gate asks for the same return as SAC in fewer steps. It is not met: neither TQC nor CrossQ is faster than SAC on either environment.
 
+### More updates per step: tuning seeds 11 to 16
+
+The variants are meant for sample efficiency, which is clearest with more gradient updates per environment step. The same pendulum runs were repeated with one and with four updates per step, on the tuning seeds 11 to 16 (25,000 steps, threshold −200, steps to the threshold):
+
+| Updates per step | Variant | Steps to −200 (seeds 11 to 16) | Mean |
+| --- | --- | --- | --- |
+| 1 | SAC | 8,800, 5,800, 9,600, 5,800, 6,400, 6,800 | 7,200 |
+| 1 | TQC | 8,600, 5,800, 7,600, 5,800, 6,600, 10,000 | 7,400 |
+| 1 | CrossQ | 8,000, 8,400, 17,800, 9,000, 14,200, 9,400 | 11,133 |
+| 4 | SAC | 3,600, 3,600, 4,400, 4,200, 4,400, 3,800 | 4,000 |
+| 4 | TQC | 5,600, 3,800, 5,600, 4,200, 4,400, 3,800 | 4,566 |
+| 4 | CrossQ | 4,200, 4,600, 6,600, 4,200, 5,200, 4,000 | 4,800 |
+
+At four updates per step all three reach the threshold on every seed, and none is faster than SAC. CrossQ with layer normalization is the slowest at one update per step. The paper's CrossQ uses batch normalization, which gopher-learn does not have, so this is the variant's known deviation and a plausible cause; it is not confirmed.
+
+**Gate status.** The v0.16 gate is not met. Neither TQC nor CrossQ reaches the return of SAC in fewer steps on the pendulum, at one or at four updates per step, and on the mountain car the variants solve the same three of five seeds as SAC, not faster (see the table above). The gate test for the variants is not in the suite, because the claim it would test is negative: it would fail. The measurements above are the record. Options that remain open: batch normalization in gopher-learn for CrossQ, and a check of TQC with other quantile and drop settings on the mountain car.
+
 ## Not yet
 
 - Only the pendulum is tested. SAC runs on any Box action space; no other continuous environment is checked yet.

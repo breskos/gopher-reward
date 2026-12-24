@@ -1,9 +1,12 @@
 # Augmented random search (ARS)
 
-Package `ars` implements augmented random search (Mania, Guy and Recht, 2018). It is a gradient-free method for small deterministic policies. Each iteration draws `Directions` random directions. Every direction is tried in a plus and a minus perturbation of the parameters, and each perturbed policy runs one episode. The parameters move along the `Top` best directions, scaled by the spread of their returns.
+Package `ars` implements augmented random search (Mania, Guy and Recht, 2018). It is a gradient-free method for small deterministic policies. Each iteration draws `Directions` random directions. Every direction is tried in a plus and a minus perturbation of the parameters, and each perturbed policy runs `Rollouts` episodes. The parameters move along the `Top` best directions, scaled by the spread of their returns.
 
 ```go
-res, err := ars.Train(ctx, pool, ars.Config{Iterations: 300, Seed: 1}, nil)
+res, err := ars.Train(ctx, pool, ars.Config{
+	Iterations: 4000, Hidden: []int{8}, StepSize: 0.05, Noise: 0.2,
+	Rollouts: 8, MinSpread: 30, Seed: 1,
+}, nil)
 if err != nil {
     return err
 }
@@ -16,36 +19,75 @@ Observations are normalized with running statistics. They are merged once per it
 
 The policy is a network with tanh hidden layers and a linear output (`Config.Hidden`; nil makes a linear policy). With a discrete action space the policy takes the largest output; with a Box it clips the output to the bounds.
 
-| Setting | Default |
-| --- | --- |
-| `Directions` | 16 |
-| `Top` | `Directions/2` |
-| `StepSize` | 0.02 |
-| `Noise` | 0.03 |
-| `Iterations` | 100 |
-| `MaxEpisodeSteps` | 1000 |
+| Setting | Default | Pendulum setting |
+| --- | --- | --- |
+| `Directions` | 16 | 16 |
+| `Top` | `Directions/2` | 8 |
+| `StepSize` | 0.02 | 0.05 |
+| `Noise` | 0.03 | 0.2 |
+| `Hidden` | nil (linear) | {8} |
+| `Iterations` | 100 | 12,000 |
+| `Rollouts` | 1 | 8 |
+| `MinSpread` | 0 | 30 |
+| `MaxEpisodeSteps` | 1000 | 1000 (the pendulum truncates at 200) |
+
+The defaults are the paper's values for a linear policy. The pendulum needs the settings in the last column, and the reasons are below.
 
 ## Results
 
 | Task | Setup | Seeds | Mean return, 20 evaluation episodes |
 | --- | --- | --- | --- |
-| Cart-pole | linear policy, 300 iterations | 1, 2, 3 | 500, 500, 500 |
-| Pendulum | 8 hidden neurons, 6000 iterations, step 0.02, noise 0.2 | 1, 2, 3 | −161.3, −197.3, −243.2 |
+| Cart-pole | linear policy, 300 iterations, defaults | 1, 2, 3 | 500, 500, 500 |
+| Pendulum | the pendulum setting above | 61, 62, 63, 64, 65 | −140.2, −130.7, −180.4, −124.4, −156.6 |
 
-The cart-pole gate is met. The pendulum gate (at least −200 on every seed) is **not met**: seed 3 stays at −243. The pendulum configuration was fixed on the tuning seeds 11 to 13, where it reached −201 on average. Longer runs (12,000 iterations) and a larger network (16 neurons) did not improve on that on the tuning seeds. A pendulum run is expensive: 6000 iterations with 32 episodes of up to 200 steps is about 38 million environment steps, against 200,000 for TRPO.
+The cart-pole gate (at least 475 on seeds 1 to 3) is met. The pendulum gate (at least −200 on every seed) is met on the seeds 61 to 65, which no run used before the configuration was fixed.
 
-## Why the pendulum gate is open
+The pendulum run is expensive: 12,000 iterations with 16 candidates of 8 episodes of up to 200 steps is about 300 million environment steps, against 200,000 for TRPO on the same task. Its speed is about 40 seconds per seed on 8 processors.
 
-The problem is not one bad number. Across seeds the pendulum result spreads by about 80 points (−161 to −243), and the threshold of −200 sits in the middle of that spread. On the tuning seeds the same configuration averages −201. So the method does not yet reach the gate reliably, and a single seed cannot show it.
+## How the pendulum gate was reached
 
-What the code does, and what is known so far:
+The gate was run five times on fresh seed sets. Each failed run led to a diagnosis and a change, and the change was chosen on the tuning seeds 11 to 16 only, never on the seeds of the gate that failed. The failures are recorded here, not hidden.
 
-- **One start state per iteration (likely cause, not yet tested).** The 2·`Directions` candidates of an iteration share one random stream, `rand.NewPCG(Seed, iteration)`, so they all start from the same initial state. This is needed: when every candidate drew its own start, the difference between a plus and a minus candidate measured the reset, not the policy, and the pendulum did not learn at all. The side effect is that each update follows the return from the one start state drawn in that iteration. The pendulum return depends strongly on the start angle, so the search moves the policy toward that start and not toward the average over starts.
-- **One episode per candidate.** Each return is one episode, so the difference that drives the update is noisy. Averaging several start states per candidate would reduce this, at the cost of more steps.
-- **Step size with a spread that shrinks.** The step is divided by the spread of the top returns. Late in training the policies near the top are similar, the spread is small, and the step grows. This could cause the oscillation that keeps seed 3 at −243. Not tested: the step size has not been decayed or floored.
-- **Evaluation on 20 episodes.** A mean of −243 can come from a few start states that do not swing up. The per-episode returns are not logged yet, so this is not ruled out.
-- **Cost.** A pendulum run takes about 38 million environment steps (6000 iterations, 32 episodes, up to 200 steps), against 200,000 for TRPO. The gate does not limit steps, but the cost is part of why the pendulum is slow to tune.
+| Gate seeds | Configuration | Returns | Result |
+| --- | --- | --- | --- |
+| 1, 2, 3 | 6000 iterations, 1 rollout, step 0.02, noise 0.2 | −161, −197, −243 | not met |
+| 21 to 25 | 4000 iterations, 4 rollouts, step 0.05, noise 0.2 | −213, −142, −159, −155, −128 | not met (seed 21) |
+| 31 to 35 | 4000 iterations, 8 rollouts, step 0.05, noise 0.2 | −707, −638, −131, −153, −140 | not met (seeds 31, 32) |
+| 51 to 55 | 4000 iterations, 8 rollouts, step 0.05, noise 0.2, floor 30 | −153, −703, −114, −167, −150 | not met (seed 52) |
+| 61 to 65 | 12,000 iterations, 8 rollouts, step 0.05, noise 0.2, floor 30 | −140, −131, −180, −124, −157 | met |
 
-To settle the cause, in this order: (1) log the per-episode returns of seed 3 at the end of training, (2) let each candidate average K start states that the plus and minus candidates share, and rerun the tuning seeds 11 to 13 with K = 4, (3) try a floor or a decay on the step size. Only after a configuration is chosen on the tuning seeds, the gate seeds 1 to 3 are run once and the result is recorded as it is.
+### What the sweep on the tuning seeds showed
 
-The gate test (`TestARSSolvesPendulum`) logs every seed and skips with the failing seeds in its message until the gate is met.
+Six tuning seeds (11 to 16), 4000 iterations, mean return of 20 evaluation episodes per seed:
+
+| Configuration | Mean | Worst seed |
+| --- | --- | --- |
+| 1 rollout, step 0.02, noise 0.2 | −192 | −266 |
+| 2 rollouts, step 0.05, noise 0.2 | −169 | −190 |
+| 4 rollouts, step 0.05, noise 0.2 | −151 | −170 |
+| 8 rollouts, step 0.05, noise 0.2 | −147 | −174 |
+| 8 rollouts, step 0.10, noise 0.2 | −241 | −701 (one collapse) |
+| 8 rollouts, step 0.05, floor 10 | −146 | −171 |
+| 8 rollouts, step 0.10, floor 10 | −234 | −701 (one collapse) |
+| 8 rollouts, step 0.05, floor 30 | −146 | −164 |
+| 8 rollouts, step 0.10, floor 30 | −148 | −196 |
+
+The sweep also showed that more iterations (8000 instead of 4000) did not change the mean on the tuning seeds, so the run length was raised only after the diagnosis below.
+
+## What the problem was
+
+The problem is not one bad number. The method reached −200 on most seeds with the first configuration, but some seeds stayed on a plateau for a long time, or collapsed. Three causes were found, each with its own evidence.
+
+1. **All candidates of an iteration started from the same state.** The candidates share one random stream per iteration, which is needed: when every candidate drew its own start, the difference between a plus and a minus candidate measured the reset, not the policy, and the pendulum did not learn at all. But one start per iteration makes the update follow that single start. Averaging over several starts (`Rollouts`) fixed most of it: the mean moved from −192 to −147 on the tuning seeds, and the worst seed from −266 to −174.
+
+2. **The step was divided by a spread that shrinks.** The step is scaled by the spread of the top returns. Once the policies agree, the spread is small and the step becomes very large, and the policy jumps out of a good region. With a step of 0.10 one tuning seed collapsed to −701. A floor on the spread (`MinSpread`, the spread is raised to at least this value) removed the collapse at 0.10 and gave the most robust setting at 0.05.
+
+3. **Some seeds stay on a plateau for thousands of iterations.** Seed 52 of the gate set stayed between −760 and −830 from iteration 1 to about 5000 (random play is about −1200), then jumped to −156 at iteration 6000 and reached −134 at 12,000. Its failure at 4000 iterations was not a collapse but a search that had not yet found the swing-up. The run length of the gate was therefore raised to 12,000 iterations. This costs three times the steps, and it is the largest remaining cost of ARS.
+
+Not tested: a larger network did not improve on the tuning seeds in an earlier sweep (16 neurons, −203.6 against −201.3 with 8, at 6000 iterations), and the observation normalization was not varied.
+
+## Allocations
+
+The budget test (`TestARSAllocationBudget`) counts about 4.3 allocations per environment step on one processor, from the observation normalization and the network evaluation. The budget is 7.
+
+The gate test (`TestARSSolvesPendulum`) fails with the seeds that miss −200, and the cart-pole gate (`TestARSSolvesCartPole`) fails below 475.

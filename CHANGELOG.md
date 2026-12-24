@@ -1,6 +1,12 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [Unreleased] Second continuous environment and parallel environments
+
+### Added
+- **`envs.NewMountainCar`:** the continuous mountain car with a sparse goal, tested for its reward, goal, limit and reproducibility.
+- **`env.Pool`:** several independent environments stepped in parallel, with per-environment random sources and error reporting. Benchmarks in `envs` show when it pays off.
+
 ## [Unreleased] Prioritized replay
 
 ### Added

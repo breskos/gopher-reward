@@ -20,7 +20,7 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | v0.4.0 | Value-based learning: DQN with a replay buffer | done |
 | v0.5.0 | Agents in production | done |
 | v0.6.0 | Temporal context: stacked states and recurrent policies | done; recurrent layers open (only if needed) |
-| v0.7.0 | Continuous control: SAC | open: second continuous environment, parallel environments |
+| v0.7.0 | Continuous control: SAC | done |
 | v0.8.0 | Interop and tooling | open: policy-gradient training command, ONNX reader |
 | v0.9.0 | Developer experience | in progress: examples and use cases done, guides open |
 | v1.0.0 | Stable API | planned |
@@ -94,7 +94,8 @@ Goal: decisions that depend on more than the current state.
 Goal: an off-policy algorithm for continuous actions. Soft actor-critic with two critics and a learned entropy temperature, on the replay buffer of v0.4.
 
 - **Done:** `sac.Train` with a squashed Gaussian policy, two critics and target critics, the reparameterized actor gradient (checked numerically), and a learned temperature. The pendulum environment `envs.NewPendulum` is the test problem: about −177 per episode with seed 1 after 15,000 steps (random play about −1200), and −175 to −183 over eight seeds. See [docs/sac.md](docs/sac.md).
-- **Open:** a second continuous environment as a test; parallel environments.
+- **Done:** a second continuous environment, the mountain car (`envs.NewMountainCar`), with a sparse goal; PPO with a Gaussian policy reaches the flag on seed 2 (see [docs/environments.md](docs/environments.md)).
+- **Done:** parallel environments: `env.Pool` steps several environments on all cores; the benchmarks show when it helps.
 
 ## v0.8.0 — Interop and tooling
 

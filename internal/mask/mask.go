@@ -21,14 +21,14 @@ const minProb = 1e-12
 // least one of them.
 func Check(m []bool, n int) error {
 	if len(m) != n {
-		return fmt.Errorf("ActionMask returned %d entries for %d actions", len(m), n)
+		return fmt.Errorf("ActionMask returned %d entries for %d actions; return one bool per action", len(m), n)
 	}
 	for _, ok := range m {
 		if ok {
 			return nil
 		}
 	}
-	return errors.New("ActionMask allows no action")
+	return errors.New("ActionMask allows no action; at least one action must be allowed in every state")
 }
 
 // Renormalize restricts the distribution p to the allowed actions and renormalizes

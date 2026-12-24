@@ -68,7 +68,7 @@ func TrainContinuousIQL(ctx context.Context, data []transition.Transition, box s
 		return nil, err
 	}
 	if len(data) == 0 {
-		return nil, errors.New("offline: the log is empty")
+		return nil, errors.New("offline: the log is empty; pass at least one logged transition")
 	}
 	dim := box.Dim()
 	d := len(data[0].State)
@@ -82,7 +82,7 @@ func TrainContinuousIQL(ctx context.Context, data []transition.Transition, box s
 		center[j] = (low[j] + high[j]) / 2
 		scale[j] = (high[j] - low[j]) / 2
 		if !(scale[j] > 0) {
-			return nil, fmt.Errorf("offline: action dimension %d has an empty range", j)
+			return nil, fmt.Errorf("offline: action dimension %d has an empty range; its low and high bounds must differ", j)
 		}
 	}
 	rng := rand.New(rand.NewPCG(cfg.Seed, 11))
@@ -211,10 +211,10 @@ func (c ContinuousConfig) withDefaults() (ContinuousConfig, error) {
 	defaultFloat(&c.Expectile, 0.7)
 	defaultFloat(&c.Temperature, 3)
 	if !(c.Gamma > 0 && c.Gamma <= 1) || !(c.Tau > 0 && c.Tau <= 1) || !(c.LearningRate > 0) || c.BatchSize < 1 || c.Steps < 1 {
-		return c, errors.New("offline: Gamma in (0, 1], Tau in (0, 1], and LearningRate, BatchSize, Steps positive")
+		return c, errors.New("offline: Gamma must be in (0, 1], Tau in (0, 1], and LearningRate, BatchSize and Steps positive")
 	}
 	if !(c.Expectile > 0.5 && c.Expectile < 1) || c.Temperature < 0 {
-		return c, errors.New("offline: Expectile must be in (0.5, 1) and Temperature not negative")
+		return c, errors.New("offline: Expectile must be in (0.5, 1), 0.7 is the usual value, and Temperature must not be negative")
 	}
 	return c, nil
 }

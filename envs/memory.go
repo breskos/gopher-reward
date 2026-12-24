@@ -31,7 +31,7 @@ type DelayedCue struct {
 	actSpace space.Discrete
 }
 
-var errDelay = errors.New("envs: DelayedCue needs a delay of at least 1")
+var errDelay = errors.New("envs: DelayedCue needs a delay of at least 1; the cue is shown that many steps before the choice")
 
 // NewDelayedCue returns the memory task with the given delay, at least 1. r is
 // the reward, or nil for the default.

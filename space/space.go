@@ -40,7 +40,7 @@ type Discrete struct {
 // NewDiscrete returns the space {0, …, n-1}. It returns an error if n < 1.
 func NewDiscrete(n int) (Discrete, error) {
 	if n < 1 {
-		return Discrete{}, fmt.Errorf("space: Discrete needs n >= 1, got %d", n)
+		return Discrete{}, fmt.Errorf("space: Discrete needs n >= 1, got %d; n is the number of choices", n)
 	}
 	return Discrete{n: n}, nil
 }
@@ -88,18 +88,18 @@ type Box struct {
 // slices are copied.
 func NewBox(low, high []float64) (Box, error) {
 	if len(low) == 0 {
-		return Box{}, errors.New("space: Box needs at least one element")
+		return Box{}, errors.New("space: Box needs at least one element; a Box has one low and one high bound per dimension")
 	}
 	if len(low) != len(high) {
-		return Box{}, fmt.Errorf("space: Box bounds differ in length: %d and %d", len(low), len(high))
+		return Box{}, fmt.Errorf("space: Box bounds differ in length: %d and %d; low and high need one entry per dimension", len(low), len(high))
 	}
 	for i := range low {
 		l, h := low[i], high[i]
 		if !finite(l) || !finite(h) || math.IsInf(h-l, 0) {
-			return Box{}, fmt.Errorf("space: Box bound %d is not finite: [%v, %v]", i, l, h)
+			return Box{}, fmt.Errorf("space: Box bound %d is not finite: [%v, %v]; use finite bounds, the action and observation ranges are scaled to them", i, l, h)
 		}
 		if l > h {
-			return Box{}, fmt.Errorf("space: Box bound %d has low %v above high %v", i, l, h)
+			return Box{}, fmt.Errorf("space: Box bound %d has low %v above high %v; swap them", i, l, h)
 		}
 	}
 	return Box{low: slices.Clone(low), high: slices.Clone(high)}, nil

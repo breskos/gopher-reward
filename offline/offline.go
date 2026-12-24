@@ -24,21 +24,21 @@ import (
 // state length.
 func checkDiscrete(data []transition.Transition, n int) (int, error) {
 	if len(data) == 0 {
-		return 0, errors.New("offline: the log is empty")
+		return 0, errors.New("offline: the log is empty; pass at least one logged transition")
 	}
 	if n < 2 {
-		return 0, fmt.Errorf("offline: need at least two actions, got %d", n)
+		return 0, fmt.Errorf("offline: need at least two actions, got %d; with one action there is nothing to choose", n)
 	}
 	d := len(data[0].State)
 	for i, t := range data {
 		if len(t.State) != d || len(t.NextState) != d {
-			return 0, fmt.Errorf("offline: transition %d has a state of length %d, want %d", i, len(t.State), d)
+			return 0, fmt.Errorf("offline: transition %d has a state of length %d, want %d; every transition must have the same observation size", i, len(t.State), d)
 		}
 		if len(t.Action) != 1 {
-			return 0, fmt.Errorf("offline: transition %d needs one action", i)
+			return 0, fmt.Errorf("offline: transition %d needs one action, the index of the action taken", i)
 		}
 		if a := int(t.Action[0]); float64(a) != t.Action[0] || a < 0 || a >= n {
-			return 0, fmt.Errorf("offline: transition %d has action %v, want an integer in [0, %d)", i, t.Action[0], n)
+			return 0, fmt.Errorf("offline: transition %d has action %v, want an integer in [0, %d); the action indices must match the number of actions", i, t.Action[0], n)
 		}
 	}
 	return d, nil

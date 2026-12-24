@@ -36,7 +36,7 @@ type Thompson struct {
 // posterior and must be positive; 1 is the usual choice.
 func NewThompson(cfg Config, scale float64) (*Thompson, error) {
 	if math.IsNaN(scale) || math.IsInf(scale, 0) || scale <= 0 {
-		return nil, fmt.Errorf("bandit: scale must be positive and finite, got %v", scale)
+		return nil, fmt.Errorf("bandit: scale must be positive and finite, got %v; it sets the width of the posterior samples, 1 is a common choice", scale)
 	}
 	b, err := newBase(cfg)
 	if err != nil {

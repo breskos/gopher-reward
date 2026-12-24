@@ -9,13 +9,13 @@ import (
 
 var (
 	// ErrNotReset is returned by Step before the first Reset.
-	ErrNotReset = errors.New("env: Step called before Reset")
+	ErrNotReset = errors.New("env: Step called before Reset; call Reset first to get the first observation")
 	// ErrEpisodeOver is returned by Step after an episode ended, until Reset is called.
-	ErrEpisodeOver = errors.New("env: the episode is over, call Reset")
+	ErrEpisodeOver = errors.New("env: the episode is over; call Reset to start a new one")
 	// ErrInvalidAction is returned by Step for an action outside the action space.
-	ErrInvalidAction = errors.New("env: action is not in the action space")
+	ErrInvalidAction = errors.New("env: action is not in the action space; check its size, its bounds for a Box or its range for a Discrete")
 	// ErrNilRand is returned by Reset when no random source is given.
-	ErrNilRand = errors.New("env: Reset needs a random source")
+	ErrNilRand = errors.New("env: Reset needs a random source; pass a seeded *rand.Rand so episodes are reproducible")
 )
 
 // Env is an environment an agent acts in.

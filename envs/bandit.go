@@ -54,10 +54,10 @@ func NewDriftingBandit(before, after []float64, changeAt int, r reward.Reward) (
 		return nil, err
 	}
 	if len(before) != len(after) {
-		return nil, fmt.Errorf("envs: drifting bandit has %d arms before and %d after", len(before), len(after))
+		return nil, fmt.Errorf("envs: drifting bandit has %d arms before and %d after; both lists need one probability per arm", len(before), len(after))
 	}
 	if changeAt < 0 {
-		return nil, fmt.Errorf("envs: changeAt must not be negative, got %d", changeAt)
+		return nil, fmt.Errorf("envs: changeAt must not be negative, got %d; it is the step at which the arms change", changeAt)
 	}
 	return newBandit(before, after, changeAt, r)
 }
@@ -155,11 +155,11 @@ func (b *Bandit) current() []float64 {
 
 func checkProbs(probs []float64) error {
 	if len(probs) == 0 {
-		return errors.New("envs: a bandit needs at least one arm")
+		return errors.New("envs: a bandit needs at least one arm; pass one success probability per arm")
 	}
 	for k, p := range probs {
 		if !(p >= 0 && p <= 1) {
-			return fmt.Errorf("envs: probability of arm %d is %v, must be in [0, 1]", k, p)
+			return fmt.Errorf("envs: probability of arm %d is %v, must be in [0, 1]; it is the chance that pulling the arm pays 1", k, p)
 		}
 	}
 	return nil

@@ -333,7 +333,7 @@ func (c DiscreteConfig) withDefaults() (DiscreteConfig, error) {
 		c.Algorithm = CQL
 	}
 	if c.Algorithm != CQL && c.Algorithm != IQL && c.Algorithm != BCQ {
-		return c, fmt.Errorf("offline: unknown algorithm %q, want cql, iql or bcq", c.Algorithm)
+		return c, fmt.Errorf("offline: unknown algorithm %q, want cql, iql or bcq; there is no default, set Algorithm explicitly", c.Algorithm)
 	}
 	if c.Hidden == nil {
 		c.Hidden = []int{64, 64}
@@ -348,13 +348,13 @@ func (c DiscreteConfig) withDefaults() (DiscreteConfig, error) {
 	defaultFloat(&c.Temperature, 3)
 	defaultFloat(&c.BCQThreshold, 0.3)
 	if !(c.Gamma > 0 && c.Gamma <= 1) || !(c.LearningRate > 0) || c.BatchSize < 1 || c.Steps < 1 || c.TargetEvery < 1 {
-		return c, errors.New("offline: Gamma in (0, 1], and LearningRate, BatchSize, Steps and TargetEvery positive")
+		return c, errors.New("offline: Gamma must be in (0, 1], and LearningRate, BatchSize, Steps and TargetEvery positive; Gamma 0.99 is a common choice")
 	}
 	if !(c.Expectile > 0.5 && c.Expectile < 1) {
-		return c, errors.New("offline: Expectile must be in (0.5, 1)")
+		return c, errors.New("offline: Expectile must be in (0.5, 1); 0.7 is the usual IQL value, and 0.5 would be plain behaviour cloning")
 	}
 	if c.CQLAlpha < 0 || c.Temperature < 0 || c.BCQThreshold < 0 || c.BCQThreshold > 1 {
-		return c, errors.New("offline: CQLAlpha and Temperature must not be negative, BCQThreshold in [0, 1]")
+		return c, errors.New("offline: CQLAlpha and Temperature must not be negative, and BCQThreshold must be in [0, 1]; the threshold is the share of the best action's probability an action needs")
 	}
 	return c, nil
 }

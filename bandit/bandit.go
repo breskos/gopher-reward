@@ -56,10 +56,10 @@ type base struct {
 
 func newBase(cfg Config) (base, error) {
 	if cfg.Actions < 1 {
-		return base{}, fmt.Errorf("bandit: need at least one action, got %d", cfg.Actions)
+		return base{}, fmt.Errorf("bandit: need at least one action, got %d; set Actions to the number of choices", cfg.Actions)
 	}
 	if cfg.Dim < 1 {
-		return base{}, fmt.Errorf("bandit: need at least one feature, got %d", cfg.Dim)
+		return base{}, fmt.Errorf("bandit: need at least one feature, got %d; set Dim to the length of the context vector, or 1 with no context", cfg.Dim)
 	}
 	lambda := cfg.Lambda
 	if lambda == 0 {
@@ -129,18 +129,18 @@ func (b *base) Count(action int) (int, error) {
 
 func (b *base) checkAction(a int) error {
 	if a < 0 || a >= b.actions {
-		return fmt.Errorf("bandit: action %d outside [0, %d)", a, b.actions)
+		return fmt.Errorf("bandit: action %d outside [0, %d); actions are indices from 0 to %d", a, b.actions, b.actions-1)
 	}
 	return nil
 }
 
 func (b *base) checkContext(x []float64) error {
 	if len(x) != b.dim {
-		return fmt.Errorf("bandit: context has %d features, the learner expects %d", len(x), b.dim)
+		return fmt.Errorf("bandit: context has %d features, the learner expects %d; pass one value per feature", len(x), b.dim)
 	}
 	for i, v := range x {
 		if math.IsNaN(v) || math.IsInf(v, 0) {
-			return fmt.Errorf("bandit: feature %d is not finite: %v", i, v)
+			return fmt.Errorf("bandit: feature %d is not finite: %v; replace NaN and infinite features before the call", i, v)
 		}
 	}
 	return nil

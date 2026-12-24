@@ -82,7 +82,7 @@ func SNIPS(data []transition.Transition, target Policy, opt Options) (Estimate, 
 // correction of its error on the logged action.
 func DR(data []transition.Transition, target Policy, model RewardModel, opt Options) (Estimate, error) {
 	if model == nil {
-		return Estimate{}, errors.New("ope: DR needs a reward model")
+		return Estimate{}, errors.New("ope: DR needs a reward model; fit one on the logged data with FitRewardModel, or use IPS or SNIPS, which need no model")
 	}
 	recs, err := prepare(data, target, opt, model, false)
 	if err != nil {
@@ -98,10 +98,10 @@ func DR(data []transition.Transition, target Policy, model RewardModel, opt Opti
 // consistent when the propensities are right.
 func FitRewardModel(data []transition.Transition, actions int, lambda float64) (RewardModel, error) {
 	if actions < 1 {
-		return nil, fmt.Errorf("ope: need at least one action, got %d", actions)
+		return nil, fmt.Errorf("ope: need at least one action, got %d; the actions are indices 0 to n-1, so n is the number of choices", actions)
 	}
 	if len(data) == 0 {
-		return nil, errors.New("ope: no data to fit the reward model")
+		return nil, errors.New("ope: no data to fit the reward model; pass the logged transitions, one per decision")
 	}
 	dim := len(data[0].State)
 	models := make([]*linalg.Ridge, actions)
@@ -137,23 +137,23 @@ func FitRewardModel(data []transition.Transition, actions int, lambda float64) (
 // denominator. The importance weights are clipped at opt.MaxWeight.
 func prepare(data []transition.Transition, target Policy, opt Options, model RewardModel, normalized bool) ([]record, error) {
 	if len(data) == 0 {
-		return nil, errors.New("ope: no data")
+		return nil, errors.New("ope: no data; pass at least one logged transition")
 	}
 	if target == nil {
-		return nil, errors.New("ope: no target policy")
+		return nil, errors.New("ope: no target policy; pass the policy to evaluate as a function from state to action probabilities")
 	}
 	if opt.MaxWeight < 0 || math.IsNaN(opt.MaxWeight) {
-		return nil, fmt.Errorf("ope: MaxWeight must not be negative, got %v", opt.MaxWeight)
+		return nil, fmt.Errorf("ope: MaxWeight must not be negative, got %v; use 0 for no clipping of the importance weights", opt.MaxWeight)
 	}
 	if opt.Bootstrap < 0 {
-		return nil, fmt.Errorf("ope: Bootstrap must not be negative, got %d", opt.Bootstrap)
+		return nil, fmt.Errorf("ope: Bootstrap must not be negative, got %d; use 0 for no confidence interval", opt.Bootstrap)
 	}
 
 	var actions int
 	recs := make([]record, len(data))
 	for i, t := range data {
 		if len(t.Action) != 1 {
-			return nil, fmt.Errorf("ope: record %d: action must hold one index, has %d elements", i, len(t.Action))
+			return nil, fmt.Errorf("ope: record %d: the action must hold one index for a discrete choice, has %d elements", i, len(t.Action))
 		}
 		if err := checkFinite(t); err != nil {
 			return nil, fmt.Errorf("ope: record %d: %w", i, err)
@@ -162,11 +162,11 @@ func prepare(data []transition.Transition, target Policy, opt Options, model Rew
 		if i == 0 {
 			actions = len(pi)
 			if actions == 0 {
-				return nil, errors.New("ope: target policy returned no actions")
+				return nil, errors.New("ope: target policy returned no probabilities; it must return one per action")
 			}
 		}
 		if len(pi) != actions {
-			return nil, fmt.Errorf("ope: record %d: target has %d actions, first record %d", i, len(pi), actions)
+			return nil, fmt.Errorf("ope: record %d: the target policy returns %d probabilities, the first record had %d; it must cover the same actions", i, len(pi), actions)
 		}
 		if err := checkDistribution(pi); err != nil {
 			return nil, fmt.Errorf("ope: record %d: target policy: %w", i, err)
@@ -176,7 +176,7 @@ func prepare(data []transition.Transition, target Policy, opt Options, model Rew
 			return nil, fmt.Errorf("ope: record %d: %w", i, err)
 		}
 		if !(t.Probability > 0 && t.Probability <= 1) {
-			return nil, fmt.Errorf("ope: record %d: logged probability %v must be in (0, 1]", i, t.Probability)
+			return nil, fmt.Errorf("ope: record %d: logged probability %v must be in (0, 1]; record the probability with which the logging policy chose the action", i, t.Probability)
 		}
 
 		w := pi[a] / t.Probability
@@ -215,7 +215,7 @@ func summarize(recs []record, opt Options) (Estimate, error) {
 		sumW2 += r.w * r.w
 	}
 	if sumW == 0 {
-		return Estimate{}, errors.New("ope: no overlap: the target policy never takes a logged action, all importance weights are zero")
+		return Estimate{}, errors.New("ope: no overlap: the target policy never takes a logged action, so all importance weights are zero; the logging policy must explore the actions the target takes")
 	}
 	// Every denominator is positive whenever sumW is, so the estimate is defined.
 	est := Estimate{Value: sumNum / sumDen, N: n, ESS: sumW * sumW / sumW2}
@@ -246,7 +246,7 @@ func summarize(recs []record, opt Options) (Estimate, error) {
 		}
 	}
 	if len(valid) == 0 {
-		return Estimate{}, errors.New("ope: bootstrap produced no valid estimates")
+		return Estimate{}, errors.New("ope: bootstrap produced no valid estimates; the data has too little overlap for a confidence interval")
 	}
 	sort.Float64s(valid)
 	est.Low = quantile(valid, 0.025)

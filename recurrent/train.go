@@ -68,13 +68,13 @@ type Result struct {
 
 func (c Config) withDefaults() (Config, error) {
 	if c.TotalSteps <= 0 {
-		return c, errors.New("recurrent: TotalSteps must be positive")
+		return c, errors.New("recurrent: TotalSteps must be positive; set it to the number of environment steps to train for")
 	}
 	if c.Cell == "" {
 		c.Cell = "gru"
 	}
 	if c.Cell != "gru" && c.Cell != "lstm" {
-		return c, fmt.Errorf("recurrent: unknown cell %q, want gru or lstm", c.Cell)
+		return c, fmt.Errorf("recurrent: unknown cell %q, want gru or lstm; there is no default, set Cell explicitly", c.Cell)
 	}
 	def := func(v *int, d int) {
 		if *v == 0 {
@@ -100,13 +100,13 @@ func (c Config) withDefaults() (Config, error) {
 		c.EntropyCoef = 0
 	}
 	if c.Hidden < 1 || c.EpisodesPerUpdate < 1 || c.Epochs < 1 || c.MiniBatch < 1 {
-		return c, errors.New("recurrent: Hidden, EpisodesPerUpdate, Epochs and MiniBatch must be positive")
+		return c, errors.New("recurrent: Hidden, EpisodesPerUpdate, Epochs and MiniBatch must be positive; the hidden size, the episodes per update, the passes over them and the minibatch size")
 	}
 	if !(c.Gamma > 0 && c.Gamma <= 1) || !(c.Lambda >= 0 && c.Lambda <= 1) {
-		return c, errors.New("recurrent: Gamma must be in (0, 1] and Lambda in [0, 1]")
+		return c, errors.New("recurrent: Gamma must be in (0, 1] and Lambda in [0, 1]; gamma is the discount and lambda the GAE smoothing")
 	}
 	if !(c.ClipEpsilon > 0 && c.ClipEpsilon < 1) {
-		return c, errors.New("recurrent: ClipEpsilon must be in (0, 1)")
+		return c, errors.New("recurrent: ClipEpsilon must be in (0, 1); 0.2 is the usual PPO value")
 	}
 	return c, nil
 }
@@ -171,7 +171,7 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 	}
 	d, ok := e.ActionSpace().(space.Discrete)
 	if !ok {
-		return nil, errors.New("recurrent: the action space must be discrete or a Box")
+		return nil, errors.New("recurrent: the action space must be discrete or a Box; other spaces are not supported")
 	}
 	rng := rand.New(rand.NewPCG(cfg.Seed, 11))
 	obs0, err := e.Reset(rng)

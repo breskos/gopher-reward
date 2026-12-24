@@ -28,7 +28,7 @@ type DelayedTarget struct {
 	actSpace space.Box
 }
 
-var errTargetDelay = errors.New("envs: DelayedTarget needs a delay of at least 1")
+var errTargetDelay = errors.New("envs: DelayedTarget needs a delay of at least 1; the target is shown that many steps before it must be matched")
 
 // NewDelayedTarget returns the continuous memory task with the given delay, at
 // least 1.

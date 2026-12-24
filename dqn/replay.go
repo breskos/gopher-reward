@@ -95,7 +95,7 @@ func (r *replay) sample(rng *rand.Rand, n int, beta float64) ([]transition.Trans
 		return batch, nil, w, nil
 	}
 	if r.count == 0 || n < 1 {
-		return nil, nil, nil, errors.New("dqn: sample from an empty replay buffer")
+		return nil, nil, nil, errors.New("dqn: sample from an empty replay buffer; add transitions before sampling")
 	}
 	total := r.tree.Total()
 	if !(total > 0) {
@@ -144,20 +144,20 @@ func (r *replay) updatePriorities(slots []int, errs []float64) error {
 // two buffers accept the same transitions.
 func checkTransition(t transition.Transition) error {
 	if len(t.Action) != 1 {
-		return errors.New("dqn: transition needs one action")
+		return errors.New("dqn: transition needs one action, the index of the action taken")
 	}
 	for _, v := range t.State {
 		if math.IsNaN(v) || math.IsInf(v, 0) {
-			return errors.New("dqn: non-finite state")
+			return errors.New("dqn: non-finite state; replace NaN and infinite observations before the call")
 		}
 	}
 	for _, v := range t.NextState {
 		if math.IsNaN(v) || math.IsInf(v, 0) {
-			return errors.New("dqn: non-finite next state")
+			return errors.New("dqn: non-finite next state; replace NaN and infinite observations before the call")
 		}
 	}
 	if math.IsNaN(t.Reward) || math.IsInf(t.Reward, 0) {
-		return errors.New("dqn: non-finite reward")
+		return errors.New("dqn: non-finite reward; replace NaN and infinite rewards before the call")
 	}
 	return nil
 }

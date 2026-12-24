@@ -56,19 +56,19 @@ type Sum struct {
 // finite.
 func NewSum(terms ...Term) (*Sum, error) {
 	if len(terms) == 0 {
-		return nil, errors.New("reward: NewSum needs at least one term")
+		return nil, errors.New("reward: NewSum needs at least one term; a sum of no terms is always zero")
 	}
 	seen := make(map[string]bool, len(terms))
 	for _, t := range terms {
 		switch {
 		case t.Name == "":
-			return nil, errors.New("reward: a term has an empty name")
+			return nil, errors.New("reward: a term has an empty name; names label the terms in reports")
 		case seen[t.Name]:
-			return nil, fmt.Errorf("reward: term %q is given twice", t.Name)
+			return nil, fmt.Errorf("reward: term %q is given twice; each term needs its own name", t.Name)
 		case t.Reward == nil:
-			return nil, fmt.Errorf("reward: term %q has no Reward: %w", t.Name, errNilReward)
+			return nil, fmt.Errorf("reward: term %q has no Reward: %w; give every term a reward function", t.Name, errNilReward)
 		case !finite(t.Weight):
-			return nil, fmt.Errorf("reward: term %q has weight %v, which is not finite", t.Name, t.Weight)
+			return nil, fmt.Errorf("reward: term %q has weight %v, which is not finite; use a finite weight, 1 keeps the term as it is", t.Name, t.Weight)
 		}
 		seen[t.Name] = true
 	}
@@ -111,13 +111,13 @@ func (s *Sum) Breakdown(c Context) (float64, map[string]float64) {
 // must be finite and penalty must be finite and not negative.
 func NewLimit(cost func(Context) float64, budget, penalty float64) (Reward, error) {
 	if cost == nil {
-		return nil, errors.New("reward: NewLimit needs a cost function")
+		return nil, errors.New("reward: NewLimit needs a cost function; it returns the cost of a step that counts against the budget")
 	}
 	if !finite(budget) {
-		return nil, fmt.Errorf("reward: NewLimit budget %v is not finite", budget)
+		return nil, fmt.Errorf("reward: NewLimit budget %v is not finite; set a finite budget for the total cost", budget)
 	}
 	if !finite(penalty) || penalty < 0 {
-		return nil, fmt.Errorf("reward: NewLimit penalty must be finite and not negative, got %v", penalty)
+		return nil, fmt.Errorf("reward: NewLimit penalty must be finite and not negative, got %v; it is subtracted when the budget is exceeded", penalty)
 	}
 	return Func(func(c Context) float64 {
 		over := cost(c) - budget
@@ -132,10 +132,10 @@ func NewLimit(cost func(Context) float64, budget, penalty float64) (Reward, erro
 // and zero otherwise. penalty must be finite and not negative.
 func NewForbid(forbidden func(Context) bool, penalty float64) (Reward, error) {
 	if forbidden == nil {
-		return nil, errors.New("reward: NewForbid needs a predicate")
+		return nil, errors.New("reward: NewForbid needs a predicate; it returns true for a forbidden state or action")
 	}
 	if !finite(penalty) || penalty < 0 {
-		return nil, fmt.Errorf("reward: NewForbid penalty must be finite and not negative, got %v", penalty)
+		return nil, fmt.Errorf("reward: NewForbid penalty must be finite and not negative, got %v; it is subtracted for each forbidden step", penalty)
 	}
 	return Func(func(c Context) float64 {
 		if forbidden(c) {
@@ -152,7 +152,7 @@ func NewClip(r Reward, lo, hi float64) (Reward, error) {
 		return nil, errNilReward
 	}
 	if math.IsNaN(lo) || math.IsNaN(hi) || lo > hi {
-		return nil, fmt.Errorf("reward: NewClip needs lo <= hi, got [%v, %v]", lo, hi)
+		return nil, fmt.Errorf("reward: NewClip needs lo <= hi, got [%v, %v]; swap the bounds", lo, hi)
 	}
 	return Func(func(c Context) float64 {
 		return math.Min(math.Max(r.Score(c), lo), hi)
@@ -181,7 +181,7 @@ func NewNormalizer(r Reward, eps float64) (*Normalizer, error) {
 		return nil, errNilReward
 	}
 	if !finite(eps) || eps <= 0 {
-		return nil, fmt.Errorf("reward: NewNormalizer eps must be positive, got %v", eps)
+		return nil, fmt.Errorf("reward: NewNormalizer eps must be positive, got %v; it keeps the division safe, 1e-8 is a common choice", eps)
 	}
 	return &Normalizer{inner: r, eps: eps}, nil
 }
@@ -227,10 +227,10 @@ func NewShaping(r Reward, potential func([]float64) float64, gamma float64) (Rew
 		return nil, errNilReward
 	}
 	if potential == nil {
-		return nil, errors.New("reward: NewShaping needs a potential function")
+		return nil, errors.New("reward: NewShaping needs a potential function; it maps a state to its potential")
 	}
 	if !finite(gamma) || gamma < 0 || gamma > 1 {
-		return nil, fmt.Errorf("reward: NewShaping gamma must be in [0, 1], got %v", gamma)
+		return nil, fmt.Errorf("reward: NewShaping gamma must be in [0, 1], got %v; it must match the discount of the learner", gamma)
 	}
 	return Func(func(c Context) float64 {
 		next := 0.0

@@ -86,7 +86,7 @@ type Advantages struct {
 // bootstraps from its NextValue.
 func (b *Buffer) GAE(gamma, lambda float64) (Advantages, error) {
 	if !(gamma >= 0 && gamma <= 1) || !(lambda >= 0 && lambda <= 1) {
-		return Advantages{}, fmt.Errorf("rollout: gamma %v and lambda %v must be in [0, 1]", gamma, lambda)
+		return Advantages{}, fmt.Errorf("rollout: gamma %v and lambda %v must be in [0, 1]; gamma is the discount, lambda the GAE smoothing", gamma, lambda)
 	}
 	n := len(b.steps)
 	out := Advantages{Advantage: make([]float64, n), Return: make([]float64, n)}

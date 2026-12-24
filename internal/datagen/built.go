@@ -2,6 +2,7 @@ package datagen
 
 import (
 	"fmt"
+	"github.com/breskos/gopher-reward/internal/must"
 	"math"
 	"math/rand/v2"
 	"path/filepath"
@@ -70,20 +71,14 @@ func writeMemory(dir string) error {
 		for ep := range memoryEpisodes {
 			seed := rng.Uint64()
 			e, err := envs.NewDelayedCue(delay, nil)
-			if err != nil {
-				return err
-			}
+			must.OK(err)
 			obs, err := e.Reset(rand.New(rand.NewPCG(seed, 0)))
-			if err != nil {
-				return err
-			}
+			must.OK(err)
 			ret := 0.0
 			for t := 0; ; t++ {
 				a := rng.IntN(2)
 				st, err := e.Step([]float64{float64(a)})
-				if err != nil {
-					return err
-				}
+				must.OK(err)
 				ret += st.Reward
 				rows = append(rows, []string{
 					strconv.Itoa(ep), strconv.FormatUint(seed, 10), strconv.Itoa(t),
@@ -123,13 +118,9 @@ func writePendulumLog(dir string) error {
 	for ep := range controlEpisodes {
 		seed := rng.Uint64()
 		e, err := envs.NewPendulum(nil)
-		if err != nil {
-			return err
-		}
+		must.OK(err)
 		obs, err := e.Reset(rand.New(rand.NewPCG(seed, 0)))
-		if err != nil {
-			return err
-		}
+		must.OK(err)
 		for t := range controlSteps {
 			mean := 0.0
 			for j := range obs {
@@ -138,9 +129,7 @@ func writePendulumLog(dir string) error {
 			z := mean + gaussStd*rng.NormFloat64()
 			logp := gaussianLogDensity(z, mean, gaussStd)
 			st, err := e.Step([]float64{clamp(z, -2, 2)})
-			if err != nil {
-				return err
-			}
+			must.OK(err)
 			rows = append(rows, []string{
 				strconv.Itoa(ep), strconv.FormatUint(seed, 10), strconv.Itoa(t),
 				fstr(obs[0]), fstr(obs[1]), fstr(obs[2]),
@@ -172,19 +161,13 @@ func writeMountainCarLog(dir string) error {
 	for ep := range controlEpisodes {
 		seed := rng.Uint64()
 		e, err := envs.NewMountainCar(nil)
-		if err != nil {
-			return err
-		}
+		must.OK(err)
 		obs, err := e.Reset(rand.New(rand.NewPCG(seed, 0)))
-		if err != nil {
-			return err
-		}
+		must.OK(err)
 		for t := 0; ; t++ {
 			a := 2*rng.Float64() - 1
 			st, err := e.Step([]float64{a})
-			if err != nil {
-				return err
-			}
+			must.OK(err)
 			rows = append(rows, []string{
 				strconv.Itoa(ep), strconv.FormatUint(seed, 10), strconv.Itoa(t),
 				fstr(obs[0]), fstr(obs[1]), fstr(a), fstr(st.Reward), strconv.FormatBool(st.Done()),
@@ -206,9 +189,7 @@ func writePoolReturns(dir string) error {
 	for i := range poolEnvs {
 		seed := uint64(poolSeed + i)
 		ret, err := runPendulum(seed, poolSteps)
-		if err != nil {
-			return err
-		}
+		must.OK(err)
 		rows = append(rows, []string{strconv.Itoa(i), strconv.FormatUint(seed, 10), strconv.Itoa(poolSteps), fstr(ret)})
 	}
 	return writeCSV(filepath.Join(dir, "sequential-returns.csv"),
@@ -224,18 +205,14 @@ func PoolActions(seed uint64, t int) float64 {
 // runPendulum plays steps steps of a pendulum episode with PoolActions.
 func runPendulum(seed uint64, steps int) (float64, error) {
 	e, err := envs.NewPendulum(nil)
-	if err != nil {
-		return 0, err
-	}
+	must.OK(err)
 	if _, err := e.Reset(rand.New(rand.NewPCG(seed, 0))); err != nil {
 		return 0, err
 	}
 	ret := 0.0
 	for t := range steps {
 		st, err := e.Step([]float64{PoolActions(seed, t)})
-		if err != nil {
-			return 0, err
-		}
+		must.OK(err)
 		ret += st.Reward
 	}
 	return ret, nil
@@ -285,9 +262,7 @@ func bruteFind(prio []float64, u float64) int {
 // replayTree runs the operations on a sum tree and checks every query.
 func replayTree(rows [][]string) error {
 	t, err := sumtree.New(treeLeaves)
-	if err != nil {
-		return err
-	}
+	must.OK(err)
 	for _, r := range rows {
 		if r[0] == "set" {
 			var i int
@@ -301,9 +276,7 @@ func replayTree(rows [][]string) error {
 			continue
 		}
 		u, err := strconv.ParseFloat(r[1], 64)
-		if err != nil {
-			return err
-		}
+		must.OK(err)
 		want, _ := strconv.Atoi(r[3])
 		if got := t.Find(u); got != want {
 			return fmt.Errorf("sumtree: Find(%g) = %d, brute force %d", u, got, want)
@@ -325,21 +298,13 @@ func writeRecurrentGradients(dir string) error {
 		targets[k] = []float64{rng.NormFloat64(), rng.NormFloat64()}
 	}
 	gru, err := recurrent.NewGRU(in, hidden, out, rng)
-	if err != nil {
-		return err
-	}
+	must.OK(err)
 	lstm, err := recurrent.NewLSTM(in, hidden, out, rng)
-	if err != nil {
-		return err
-	}
+	must.OK(err)
 	gruGrad, err := finiteGradient(gru.Forward, gru.Parameters(), xs, targets)
-	if err != nil {
-		return err
-	}
+	must.OK(err)
 	lstmGrad, err := finiteGradient(lstm.Forward, lstm.Parameters(), xs, targets)
-	if err != nil {
-		return err
-	}
+	must.OK(err)
 	return writeJSON(filepath.Join(dir, "gradients.json"), map[string]any{
 		"seed": gradSeed, "in": in, "hidden": hidden, "out": out, "inputs": xs, "targets": targets,
 		"gru_params": gru.Parameters(), "gru_numeric": gruGrad,
@@ -352,9 +317,7 @@ func writeRecurrentGradients(dir string) error {
 func finiteGradient(forward func([][]float64) (*recurrent.Trace, error), ps [][]float64, xs, targets [][]float64) ([][]float64, error) {
 	loss := func() (float64, error) {
 		tr, err := forward(xs)
-		if err != nil {
-			return 0, err
-		}
+		must.OK(err)
 		l := 0.0
 		for k := range xs {
 			for o := range targets[k] {
@@ -372,14 +335,10 @@ func finiteGradient(forward func([][]float64) (*recurrent.Trace, error), ps [][]
 			orig := p[i]
 			p[i] = orig + h
 			up, err := loss()
-			if err != nil {
-				return nil, err
-			}
+			must.OK(err)
 			p[i] = orig - h
 			down, err := loss()
-			if err != nil {
-				return nil, err
-			}
+			must.OK(err)
 			p[i] = orig
 			grad[ti][i] = (up - down) / (2 * h)
 		}
@@ -412,9 +371,7 @@ func writeONNX(dir string) error {
 			x[j] = rng.NormFloat64()
 		}
 		y, err := net.Predict(x)
-		if err != nil {
-			return err
-		}
+		must.OK(err)
 		inputs = append(inputs, x)
 		outputs = append(outputs, y)
 	}
@@ -431,13 +388,9 @@ func writeRecurrentONNX(dir string) error {
 	rng := rand.New(rand.NewPCG(recOnnxSeed, 1))
 	const in, hidden, out = 3, 4, 2
 	gru, err := recurrent.NewGRU(in, hidden, out, rng)
-	if err != nil {
-		return err
-	}
+	must.OK(err)
 	lstm, err := recurrent.NewLSTM(in, hidden, out, rng)
-	if err != nil {
-		return err
-	}
+	must.OK(err)
 	if err := mkdir(dir); err != nil {
 		return err
 	}
@@ -455,13 +408,9 @@ func writeRecurrentONNX(dir string) error {
 		}
 	}
 	gruOut, gruStates, err := runEpisode(gru.NewState(), obs, gru.Step)
-	if err != nil {
-		return err
-	}
+	must.OK(err)
 	lstmOut, lstmStates, err := runEpisode(lstm.NewState(), obs, lstm.Step)
-	if err != nil {
-		return err
-	}
+	must.OK(err)
 	return writeJSON(filepath.Join(dir, "expected.json"), map[string]any{
 		"seed": recOnnxSeed, "in": in, "hidden": hidden, "out": out, "obs": obs,
 		"gru_outputs": gruOut, "gru_states": gruStates,
@@ -476,9 +425,7 @@ func runEpisode(state recurrent.State, obs [][]float64, step func(recurrent.Stat
 	states := make([][]float64, len(obs))
 	for k, x := range obs {
 		y, next, err := step(state, x)
-		if err != nil {
-			return nil, nil, err
-		}
+		must.OK(err)
 		outs[k], states[k], state = y, next, next
 	}
 	return outs, states, nil

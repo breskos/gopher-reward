@@ -1,6 +1,16 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [Unreleased] GAIL
+
+### Added
+- **`gail` package:** generative adversarial imitation learning. `gail.Collect` records an expert's state-action pairs; `gail.Train` runs `pg.Train` on the environment with the discriminator's reward −log(1 − D(s, a)) and updates the discriminator after every rollout. Guide: [docs/gail.md](docs/gail.md).
+- Gate: on the pendulum, a TRPO imitator reaches the expert's return within 50 on seeds 1 to 3 (differences +7, −35 and −18).
+
+### Known limits
+- GAIL is unstable across seeds. Over the tuning seeds the discriminator size and learning rate decide whether the policy learns; the chosen 16-neuron discriminator was the most robust of those tried, not a universal setting.
+- Discrete actions are not encoded: the demonstrations need one number per action dimension.
+
 ## [Unreleased] TRPO and ARS
 
 ### Added

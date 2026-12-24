@@ -80,6 +80,12 @@ type Config struct {
 	// Seed drives the environment, the exploration, the initialization and the
 	// sampling of the replay buffer.
 	Seed uint64
+	// Relabel, when set, is called at the end of every episode with the
+	// episode's transitions in order. The transitions it returns are added to the
+	// replay buffer after the episode's own. Hindsight experience replay uses it
+	// (see her.Hook). The slice passed in is reused for the next episode, so
+	// Relabel must not keep it. Nil adds nothing.
+	Relabel func(episode []transition.Transition) []transition.Transition
 }
 
 // Result is the outcome of a run.
@@ -112,7 +118,7 @@ func Deterministic(r *Result) func(obs []float64) []float64 {
 func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 	box, ok := e.ActionSpace().(space.Box)
 	if !ok {
-		return nil, fmt.Errorf("td3: the action space must be a Box, got %T", e.ActionSpace())
+		return nil, fmt.Errorf("td3: the action space must be a Box, got %T; use dqn for discrete actions", e.ActionSpace())
 	}
 	cfg, err := cfg.withDefaults()
 	if err != nil {
@@ -138,6 +144,7 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 	}
 	res := &Result{Actor: u.actor, Center: u.center, Scale: u.scale}
 	episode := 0.0
+	var episodeLog []transition.Transition // kept only for Config.Relabel
 	for res.Steps < cfg.TotalSteps {
 		if err := ctx.Err(); err != nil {
 			return res, err
@@ -160,15 +167,27 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 		episode += st.Reward
 		// Done means termination only: a truncated episode is bootstrapped from
 		// its last observation.
-		if err := buffer.Append(transition.Transition{
+		tr := transition.Transition{
 			State: obs, Action: action, Reward: st.Reward,
 			NextState: st.Observation, Done: st.Terminated, Probability: 1,
-		}); err != nil {
+		}
+		if err := buffer.Append(tr); err != nil {
 			return res, fmt.Errorf("td3: transition: %w", err)
+		}
+		if cfg.Relabel != nil {
+			episodeLog = append(episodeLog, tr)
 		}
 		if st.Done() {
 			res.Returns = append(res.Returns, episode)
 			episode = 0
+			if cfg.Relabel != nil {
+				for _, extra := range cfg.Relabel(episodeLog) {
+					if err := buffer.Append(extra); err != nil {
+						return res, fmt.Errorf("td3: relabelled transition: %w", err)
+					}
+				}
+				episodeLog = episodeLog[:0]
+			}
 			obs, err = e.Reset(envRng)
 			if err != nil {
 				return res, fmt.Errorf("td3: reset: %w", err)
@@ -558,7 +577,7 @@ func (c Config) critics() int {
 
 func (c Config) withDefaults() (Config, error) {
 	if c.TotalSteps <= 0 {
-		return c, errors.New("td3: TotalSteps must be positive")
+		return c, errors.New("td3: TotalSteps must be positive; set it to the number of environment steps to train for")
 	}
 	if c.Hidden == nil {
 		c.Hidden = []int{64, 64}
@@ -567,19 +586,19 @@ func (c Config) withDefaults() (Config, error) {
 		c.Gamma = 0.99
 	}
 	if !(c.Gamma > 0 && c.Gamma <= 1) {
-		return c, errors.New("td3: Gamma must be in (0, 1]")
+		return c, errors.New("td3: Gamma must be in (0, 1], the discount factor; 0.99 is the usual choice")
 	}
 	if c.Tau == 0 {
 		c.Tau = 0.005
 	}
 	if !(c.Tau > 0 && c.Tau <= 1) {
-		return c, errors.New("td3: Tau must be in (0, 1]")
+		return c, errors.New("td3: Tau must be in (0, 1], the soft-update rate of the target networks; 0.005 is the default")
 	}
 	if c.LearningRate == 0 {
 		c.LearningRate = 1e-3
 	}
 	if !(c.LearningRate > 0) || math.IsInf(c.LearningRate, 0) {
-		return c, errors.New("td3: LearningRate must be positive and finite")
+		return c, errors.New("td3: LearningRate must be positive and finite; 1e-3 is the default")
 	}
 	if c.BufferSize == 0 {
 		c.BufferSize = 100_000
@@ -588,7 +607,7 @@ func (c Config) withDefaults() (Config, error) {
 		c.BatchSize = 128
 	}
 	if c.BatchSize < 1 || c.BufferSize < c.BatchSize {
-		return c, errors.New("td3: BufferSize must be at least BatchSize, and BatchSize positive")
+		return c, errors.New("td3: BufferSize must be at least BatchSize, and BatchSize positive; raise BufferSize or lower BatchSize")
 	}
 	if c.Warmup == 0 {
 		c.Warmup = 1000
@@ -597,7 +616,7 @@ func (c Config) withDefaults() (Config, error) {
 		c.ExplorationNoise = 0.1
 	}
 	if c.ExplorationNoise < 0 {
-		return c, errors.New("td3: ExplorationNoise must not be negative")
+		return c, errors.New("td3: ExplorationNoise must not be negative; 0.1 is the default, 0 turns the noise off")
 	}
 	if c.PolicyNoise == 0 {
 		c.PolicyNoise = 0.2
@@ -613,19 +632,19 @@ func (c Config) withDefaults() (Config, error) {
 		c.PolicyNoise = -1
 	}
 	if c.PolicyDelay < 1 {
-		return c, errors.New("td3: PolicyDelay must be at least 1")
+		return c, errors.New("td3: PolicyDelay must be at least 1; 2 is the paper's value, 1 updates the policy at every step")
 	}
 	if c.MaxGradNorm == 0 {
 		c.MaxGradNorm = 10
 	}
 	if c.BehaviourWeight < 0 || c.ConservativeWeight < 0 {
-		return c, errors.New("td3: BehaviourWeight and ConservativeWeight must not be negative")
+		return c, errors.New("td3: BehaviourWeight and ConservativeWeight must not be negative; 0 turns each off")
 	}
 	if c.ConservativeSamples == 0 {
 		c.ConservativeSamples = 4
 	}
 	if c.ConservativeSamples < 1 {
-		return c, errors.New("td3: ConservativeSamples must be positive")
+		return c, errors.New("td3: ConservativeSamples must be positive; 4 is the default")
 	}
 	return c, nil
 }

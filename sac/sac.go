@@ -77,6 +77,12 @@ type Config struct {
 	// critics themselves (see ensemble.go). The critics use layer normalization,
 	// not the batch normalization of the paper. Tau is not used.
 	CrossQ bool
+	// Relabel, when set, is called at the end of every episode with the
+	// episode's transitions in order. The transitions it returns are added to the
+	// replay buffer after the episode's own. Hindsight experience replay uses it
+	// (see her.Hook). The slice passed in is reused for the next episode, so
+	// Relabel must not keep it. Nil adds nothing.
+	Relabel func(episode []transition.Transition) []transition.Transition
 }
 
 // Result is the outcome of a run.
@@ -100,7 +106,7 @@ type Result struct {
 func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 	box, ok := e.ActionSpace().(space.Box)
 	if !ok {
-		return nil, fmt.Errorf("sac: the action space must be a Box, got %T", e.ActionSpace())
+		return nil, fmt.Errorf("sac: the action space must be a Box, got %T; use TrainDiscrete for discrete actions", e.ActionSpace())
 	}
 	cfg, err := cfg.withDefaults(box.Dim())
 	if err != nil {
@@ -173,6 +179,7 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 
 	res := &Result{Actor: actor, Center: center, Scale: scale}
 	episode := 0.0
+	var episodeLog []transition.Transition // kept only for Config.Relabel
 	for res.Steps < cfg.TotalSteps {
 		if err := ctx.Err(); err != nil {
 			res.Alpha = math.Exp(logAlpha)
@@ -208,15 +215,27 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 		episode += st.Reward
 		// Done means termination only: a truncated episode is bootstrapped from
 		// its last observation.
-		if err := buffer.Append(transition.Transition{
+		tr := transition.Transition{
 			State: obs, Action: action, Reward: st.Reward,
 			NextState: st.Observation, Done: st.Terminated, Probability: 1,
-		}); err != nil {
+		}
+		if err := buffer.Append(tr); err != nil {
 			return res, fmt.Errorf("sac: transition: %w", err)
+		}
+		if cfg.Relabel != nil {
+			episodeLog = append(episodeLog, tr)
 		}
 		if st.Done() {
 			res.Returns = append(res.Returns, episode)
 			episode = 0
+			if cfg.Relabel != nil {
+				for _, extra := range cfg.Relabel(episodeLog) {
+					if err := buffer.Append(extra); err != nil {
+						return res, fmt.Errorf("sac: relabelled transition: %w", err)
+					}
+				}
+				episodeLog = episodeLog[:0]
+			}
 			obs, err = e.Reset(envRng)
 			if err != nil {
 				return res, fmt.Errorf("sac: reset: %w", err)
@@ -472,14 +491,14 @@ func inputActionGradients(c *nn.Network, xs [][]float64, dim int) ([][]float64, 
 // withEnsemble fills in the defaults of the critics and checks them.
 func (c Config) withEnsemble() (Config, error) {
 	if c.Quantiles < 0 || c.Critics < 0 || c.Drop < 0 {
-		return c, errors.New("sac: Quantiles, Critics and Drop must not be negative")
+		return c, errors.New("sac: Quantiles, Critics and Drop must not be negative; 0 takes the default")
 	}
 	if c.Quantiles == 0 {
 		if c.Drop != 0 {
-			return c, errors.New("sac: Drop needs Quantiles")
+			return c, errors.New("sac: Drop needs Quantiles; set Quantiles (25 in the paper) or leave Drop at 0")
 		}
 		if c.Critics != 0 && c.Critics != 2 {
-			return c, fmt.Errorf("sac: %d critics need Quantiles (TQC); scalar critics are twins", c.Critics)
+			return c, fmt.Errorf("sac: %d critics need Quantiles (TQC); the scalar twin critics take Critics 0 or 2", c.Critics)
 		}
 		c.Critics = 2
 		return c, nil
@@ -488,13 +507,13 @@ func (c Config) withEnsemble() (Config, error) {
 		c.Critics = 5
 	}
 	if c.Critics < 2 {
-		return c, fmt.Errorf("sac: TQC needs at least 2 critics, got %d", c.Critics)
+		return c, fmt.Errorf("sac: TQC needs at least 2 critics, got %d; 5 is the default with Quantiles", c.Critics)
 	}
 	if c.Drop == 0 {
 		c.Drop = 2
 	}
 	if c.Drop >= c.Quantiles {
-		return c, fmt.Errorf("sac: Drop %d must be less than Quantiles %d", c.Drop, c.Quantiles)
+		return c, fmt.Errorf("sac: Drop %d must be less than Quantiles %d; the paper drops 2 of 25", c.Drop, c.Quantiles)
 	}
 	return c, nil
 }
@@ -504,7 +523,7 @@ func (c Config) ensembleOn() bool { return c.Quantiles > 0 || c.CrossQ }
 
 func (c Config) withDefaults(dim int) (Config, error) {
 	if c.TotalSteps <= 0 {
-		return c, errors.New("sac: TotalSteps must be positive")
+		return c, errors.New("sac: TotalSteps must be positive; set it to the number of environment steps to train for")
 	}
 	if c.Hidden == nil {
 		c.Hidden = []int{64, 64}
@@ -513,19 +532,19 @@ func (c Config) withDefaults(dim int) (Config, error) {
 		c.Gamma = 0.99
 	}
 	if !(c.Gamma > 0 && c.Gamma <= 1) {
-		return c, errors.New("sac: Gamma must be in (0, 1]")
+		return c, errors.New("sac: Gamma must be in (0, 1], the discount factor; 0.99 is the usual choice")
 	}
 	if c.Tau == 0 {
 		c.Tau = 0.005
 	}
 	if !(c.Tau > 0 && c.Tau <= 1) {
-		return c, errors.New("sac: Tau must be in (0, 1]")
+		return c, errors.New("sac: Tau must be in (0, 1], the soft-update rate of the target critics; 0.005 is the default")
 	}
 	if c.LearningRate == 0 {
 		c.LearningRate = 1e-3
 	}
 	if !(c.LearningRate > 0) || math.IsInf(c.LearningRate, 0) {
-		return c, errors.New("sac: LearningRate must be positive and finite")
+		return c, errors.New("sac: LearningRate must be positive and finite; 1e-3 is the default")
 	}
 	if c.BufferSize == 0 {
 		c.BufferSize = 100_000
@@ -534,22 +553,22 @@ func (c Config) withDefaults(dim int) (Config, error) {
 		c.BatchSize = 128
 	}
 	if c.BatchSize < 1 || c.BufferSize < c.BatchSize {
-		return c, errors.New("sac: BufferSize must be at least BatchSize, and BatchSize positive")
+		return c, errors.New("sac: BufferSize must be at least BatchSize, and BatchSize positive; raise BufferSize or lower BatchSize")
 	}
 	if c.UpdatesPerStep == 0 {
 		c.UpdatesPerStep = 1
 	}
 	if c.UpdatesPerStep < 0 {
-		return c, errors.New("sac: UpdatesPerStep must be positive")
+		return c, errors.New("sac: UpdatesPerStep must be positive; 1 is the default, 4 gives four updates per environment step")
 	}
 	if !(c.WarmupCorrelation >= 0 && c.WarmupCorrelation < 1) {
-		return c, errors.New("sac: WarmupCorrelation must be in [0, 1)")
+		return c, errors.New("sac: WarmupCorrelation must be in [0, 1); 0 keeps the uniform warm-up actions")
 	}
 	if c.Warmup == 0 {
 		c.Warmup = 1000
 	}
 	if c.Alpha < 0 || math.IsNaN(c.Alpha) || math.IsInf(c.Alpha, 0) {
-		return c, errors.New("sac: Alpha must be finite and not negative")
+		return c, errors.New("sac: Alpha must be finite and not negative; 0 learns the entropy temperature")
 	}
 	c, err := c.withEnsemble()
 	if err != nil {

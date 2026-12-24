@@ -162,14 +162,14 @@ func Train(ctx context.Context, e env.Env, cfg Config, progress func(Iteration))
 		dim = sp.Dim()
 		lo, hi = sp.Low(), sp.High()
 	default:
-		return nil, errors.New("pg: the action space must be discrete or a Box")
+		return nil, errors.New("pg: the action space must be discrete or a Box; other spaces are not supported")
 	}
 	cfg, err := cfg.withDefaults()
 	if err != nil {
 		return nil, err
 	}
 	if cfg.ActionMask != nil && dim != 0 {
-		return nil, errors.New("pg: ActionMask needs a discrete action space")
+		return nil, errors.New("pg: ActionMask needs a discrete action space; a Box has no actions to mask")
 	}
 
 	envRng := rand.New(rand.NewPCG(cfg.Seed, 101))
@@ -321,10 +321,10 @@ func Train(ctx context.Context, e env.Env, cfg Config, progress func(Iteration))
 // withDefaults fills in the defaults and checks the values.
 func (c Config) withDefaults() (Config, error) {
 	if c.Method != PPO && c.Method != A2C && c.Method != TRPO {
-		return c, errors.New("pg: Method must be PPO, A2C or TRPO")
+		return c, errors.New("pg: Method must be PPO, A2C or TRPO; there is no default, set Method explicitly")
 	}
 	if c.TotalSteps <= 0 {
-		return c, errors.New("pg: TotalSteps must be positive")
+		return c, errors.New("pg: TotalSteps must be positive; set it to the number of environment steps to train for")
 	}
 	if c.Rollout == 0 {
 		c.Rollout = 1024
@@ -333,7 +333,7 @@ func (c Config) withDefaults() (Config, error) {
 		}
 	}
 	if c.Rollout < 1 {
-		return c, errors.New("pg: Rollout must be positive")
+		return c, errors.New("pg: Rollout must be positive; the steps collected per update, 2048 is a common choice")
 	}
 	if c.Hidden == nil {
 		c.Hidden = []int{64, 64}
@@ -345,13 +345,13 @@ func (c Config) withDefaults() (Config, error) {
 		c.Lambda = 0.95
 	}
 	if !(c.Gamma > 0 && c.Gamma <= 1) || !(c.Lambda >= 0 && c.Lambda <= 1) {
-		return c, errors.New("pg: Gamma must be in (0, 1] and Lambda in [0, 1]")
+		return c, errors.New("pg: Gamma must be in (0, 1] and Lambda in [0, 1]; 0.99 and 0.95 are the usual values")
 	}
 	if c.LearningRate == 0 {
 		c.LearningRate = 3e-4
 	}
 	if !(c.LearningRate > 0) || math.IsInf(c.LearningRate, 0) {
-		return c, errors.New("pg: LearningRate must be positive and finite")
+		return c, errors.New("pg: LearningRate must be positive and finite; set it explicitly, the value depends on the task")
 	}
 	if c.Epochs == 0 {
 		c.Epochs = 10
@@ -387,13 +387,13 @@ func (c Config) withDefaults() (Config, error) {
 		c.MaxKL = 0.01
 	}
 	if c.Method == TRPO && (!(c.MaxKL > 0) || math.IsInf(c.MaxKL, 0)) {
-		return c, errors.New("pg: MaxKL must be positive and finite")
+		return c, errors.New("pg: MaxKL must be positive and finite; 0.01 is the default for TRPO")
 	}
 	if c.Epochs < 1 || c.MiniBatch < 1 {
-		return c, errors.New("pg: Epochs and MiniBatch must be positive")
+		return c, errors.New("pg: Epochs and MiniBatch must be positive; the number of passes over a rollout and the batch size per update")
 	}
 	if c.Method == PPO && !(c.ClipEpsilon > 0 && c.ClipEpsilon < 1) {
-		return c, errors.New("pg: ClipEpsilon must be in (0, 1)")
+		return c, errors.New("pg: ClipEpsilon must be in (0, 1); 0.2 is the usual PPO value")
 	}
 	return c, nil
 }

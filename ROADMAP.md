@@ -190,7 +190,7 @@ Goal: measured efficiency, not claims. The numbers go into the documentation and
 - **Gate met for TRPO:** cart-pole reaches 500 on seeds 1 to 3. The pendulum reaches −159 to −175 on seeds 1 to 3, but only with the reward scaled by 0.1 during training. On seeds 4 to 6, a further check gives −169, −173 and −207.
 - **Done:** ARS in package `ars` for small policies, parallel over an environment pool, reproducible across worker counts. Guide: [docs/ars.md](docs/ars.md).
 - **Gate met for ARS on cart-pole:** a linear policy reaches 500 on seeds 1 to 3.
-- **Gate not met for ARS on the pendulum:** −161, −197 and −243 on seeds 1 to 3 (threshold −200). The configuration was fixed on the tuning seeds 11 to 13; longer runs and a larger network did not get past −200 there. The gate test skips with the failing seeds until this is solved.
+- **Gate not met for ARS on the pendulum:** −161, −197 and −243 on seeds 1 to 3 (threshold −200). The configuration was fixed on the tuning seeds 11 to 13; longer runs and a larger network did not get past −200 there. The likely cause is that all candidates of an iteration share one start state, and that each return is a single episode; both are untested. The analysis and the next experiments are in [docs/ars.md](docs/ars.md#why-the-pendulum-gate-is-open). The gate test skips with the failing seeds until this is solved.
 
 ## v0.18.0 — Imitation with demonstrations
 

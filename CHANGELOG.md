@@ -30,7 +30,7 @@ All notable changes to this project will be documented in this file.
 - Gates: TRPO solves cart-pole (500 on seeds 1 to 3) and the pendulum with reward scaling by 0.1 (−159 to −175 on seeds 1 to 3); the KL of every accepted step stays within the limit.
 
 ### Known limits
-- **ARS on the pendulum:** the gate is not met. Seeds 1 and 2 reach −161 and −197; seed 3 reaches −243 (threshold −200). The gate test logs the numbers and skips with the failing seeds.
+- **ARS on the pendulum:** the gate is not met. Seeds 1 and 2 reach −161 and −197; seed 3 reaches −243 (threshold −200). The gate test logs the numbers and skips with the failing seeds. The likely cause, not yet tested, is that all candidates of an iteration share one start state and each return is one episode; the analysis and the next experiments are in [docs/ars.md](docs/ars.md#why-the-pendulum-gate-is-open).
 - **TRPO on the pendulum:** it needs the reward scaling. Without it, the same seeds reach −257, −222 and −161 at 200,000 steps. On seeds 4 to 6 the scaled setting reaches −169, −173 and −207.
 
 ## [Unreleased] Test coverage and error handling

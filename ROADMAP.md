@@ -204,7 +204,7 @@ Goal: measured efficiency, not claims. The numbers go into the documentation and
 
 - All algorithms of v0.10 to v0.19 done, with their gates
 - No breaking changes without a major version
-- Test coverage above 85 % in every package
+- Test coverage of at least 95 % in every package (the examples excluded)
 - Complete documentation and guides
 - The benchmark comparison of v0.15 is current
 

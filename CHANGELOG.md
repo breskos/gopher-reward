@@ -1,6 +1,23 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [Unreleased] Test coverage and error handling
+
+### Changed
+- **Training divergence is an error, not a panic.** When a gradient or a loss is not finite, `sac`, `td3` and `offline` return an error that wraps `nn.ErrNonFinite`, and the message names the stage that failed. Before, the classic, ensemble and discrete SAC learners and TD3 panicked on it.
+- **`internal/must`:** errors that the algorithms' own shapes or constants make impossible panic with an internal-invariant message. Errors caused by the caller stay errors.
+- **`usecase`:** `Discounted` rejects fewer than one episode or horizon step, and `RunPricingTuned` rejects fewer than one round. Before, zero episodes returned NaN.
+- **`mask.Random`** is rewritten without an unreachable fallback; the choice it makes is the same.
+- **`ope`:** the branches that never run, for a zero denominator and for a zero effective sample size, are removed. The weights are non-negative, so the denominator is never zero there.
+
+### Fixed
+- `examplesets` and the agent test ignored errors of their output and of the retraining callback; both are checked now.
+
+### Tests
+- Every package other than the examples is at 95 % statement coverage or more (total 96.6 %). The lowest are the transition and rollout packages at 95.2 %, and the environments at 95.1 %.
+- Tests for divergence (`sac`, `td3`, `offline`), zero-width layers, cancellation inside each loop, failing files and writers, and the gates behind every error return.
+- Two `offline` branches stay uncovered: the divergence in the IQL policy and in the continuous IQL actor. No learning rate reaches them before the value networks fail.
+
 ## [Unreleased] TQC and CrossQ
 
 ### Added

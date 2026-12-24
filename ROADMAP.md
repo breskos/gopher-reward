@@ -31,7 +31,7 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | v0.15.0 | Performance: benchmarks, allocation budget, profiles | done (allocations per step down 62–74 % for SAC, TD3, DQN; the comparison with other frameworks is kept outside the repository) |
 | v0.16.0 | Sample-efficient SAC variants: TQC and CrossQ | partly done (implemented and tested; the gate is not met yet, see the section) |
 | v0.17.0 | Trust region and gradient-free: TRPO and ARS | partly done, ARS pendulum gate not met |
-| v0.18.0 | Imitation with demonstrations: GAIL | planned |
+| v0.18.0 | Imitation with demonstrations: GAIL | done (gate met on seeds 1 to 3; GAIL is unstable across seeds) |
 | v0.19.0 | Goal-conditioned learning: HER | planned |
 | v1.0.0 | Stable API, all algorithms above complete | planned |
 
@@ -194,8 +194,9 @@ Goal: measured efficiency, not claims. The numbers go into the documentation and
 
 ## v0.18.0 — Imitation with demonstrations
 
-- **Planned:** GAIL with a discriminator, reusing the policy gradient code of PPO.
-- **Gate:** on the pendulum, a policy trained from expert demonstrations reaches the expert's return within a fixed tolerance.
+- **Done:** GAIL in `gail`: a discriminator trained on the expert's and the policy's state-action pairs, updated after every rollout of `pg.Train`; the policy is trained with TRPO or PPO on the reward −log(1 − D). Guide: [docs/gail.md](docs/gail.md).
+- **Gate met:** on the pendulum, a TRPO imitator reaches the expert's return within 50 on seeds 1 to 3 (differences +7, −35 and −18).
+- **Caveat:** GAIL is unstable across seeds; the configuration (16 discriminator neurons, rate 1e-3, 10 steps) was chosen on tuning seeds 11 to 13 and is the most robust one tried there.
 
 ## v0.19.0 — Goal-conditioned learning
 

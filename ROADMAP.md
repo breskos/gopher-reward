@@ -2,7 +2,7 @@
 
 > **Reinforcement learning in pure Go for agents that keep learning safely inside a Go service — no cgo, no GPU.**
 
-gopher-reward does not try to compete with Stable-Baselines3, RLlib or general deep-learning libraries such as GoMLX. It focuses on agents that run inside a service: they act on states as they come in, receive rewards that may arrive much later, notice when the world changes, and put a new policy live only after it was checked on the data the old one collected. Every feature below is judged against that focus.
+gopher-reward is not a general deep-learning library and not a training cluster. It focuses on agents that run inside a service: they act on states as they come in, receive rewards that may arrive much later, notice when the world changes, and put a new policy live only after it was checked on the data the old one collected. Every feature below is judged against that focus. The [README](README.md) says who the library is for; ideas that are not planned yet are collected in [IDEAS.md](IDEAS.md).
 
 The networks, drift detection, evaluation and the persistence of networks come from [gopher-learn](https://github.com/breskos/gopher-learn); gopher-reward adds what is specific to reinforcement learning and does not copy code from it.
 
@@ -34,7 +34,24 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | v0.18.0 | Imitation with demonstrations: GAIL | partly done: gate met on seeds 1 to 3; seed 15 of the tuning seeds fails under every setting tried |
 | v0.19.0 | Goal-conditioned learning: HER | done: online hook for td3, sac and dqn (gates met on fresh seeds), offline for td3 |
 | v0.20.0 | Documentation and guides, before the release | release candidate: the breakdown below lists what is open; v1.0 waits for it |
-| v1.0.0 | Stable API | planned after v0.20.0; no version is 1.0 until the breakdown is done |
+| v0.21.0 | Evaluation across seeds: IQM, bootstrap intervals, performance profiles | planned (A) |
+| v0.22.0 | Sequential off-policy evaluation: per-decision importance sampling, sequential doubly robust, fitted Q evaluation | planned (A) |
+| v0.23.0 | Observation normalization with saved statistics | planned (A) |
+| v0.24.0 | Checkpoints and resume of training runs | planned (A) |
+| v0.25.0 | Constrained reinforcement learning: Lagrangian PPO and SAC | planned (A) |
+| v0.26.0 | Structured spaces: dictionary and tuple observations, multi-discrete actions | planned (A) |
+| v0.27.0 | Rainbow as one configuration, measured | planned (B) |
+| v0.28.0 | Advantage-weighted behaviour cloning (MARWIL) | planned (B) |
+| v0.29.0 | Randomized ensembled double Q-learning (REDQ) | planned (B) |
+| v0.30.0 | Asynchronous actors and learner with V-trace | planned (B) |
+| v0.31.0 | Hyperparameter search without dependencies | planned (B) |
+| v0.32.0 | Bandits with action features and neural bandits | planned (B) |
+| v0.33.0 | Continuous bandit actions with adaptive partitions | planned (B) |
+| v0.34.0 | Metrics for services: counters, gauges, histograms, exposition | planned (B) |
+| v0.35.0 | Recurrent DQN with sequence replay | planned (B) |
+| v0.36.0 | Random network distillation for exploration | planned (B) |
+| v0.37.0 | State-dependent exploration for Gaussian policies | planned (B) |
+| v1.0.0 | Stable API | planned after v0.37.0 and the API review; no version is 1.0 until the breakdown is done |
 
 Performance and efficiency are gates of every version, not only of v0.15: each new algorithm comes with an allocation check per step and a benchmark in `bench_test.go` (see v0.15).
 
@@ -231,6 +248,150 @@ This version is the release candidate of the documentation. The stable API comes
 - **Examples:** the guides link them; each of the 20 example sets has an expected output and a README.
 - **Re-run the gates:** the full test suite with coverage (95 % in every package, the examples excluded), the data tests, the race detector and the allocation budgets, after the last change. The full suite now takes about an hour, because the CrossQ gate is long.
 - **External:** batch normalization in gopher-learn, for CrossQ as in the paper. The goroutine hand-offs of the batch arithmetic in gopher-learn's `nn` (for speed; see [docs/performance.md](docs/performance.md)).
+
+## Versions after the release candidate
+
+The versions v0.21.0 to v0.37.0 come before the stable API. The first six (A) answer what an agent in production still lacks: honest evaluation, evaluation of multi-step policies, the input scale, saved progress, hard limits and structured data. The next eleven (B) extend learning and tooling inside the same focus. Each version keeps the rules of this roadmap: tests of the public behaviour, a guide in [docs/](docs), a runnable example where the feature changes what a user does, the allocation budget of the hot path, and a gate that is written down before the measurement. A gate that is not met is reported as not met; it is not changed to fit the result.
+
+The order follows the priorities of the maintainer. Each version lists its gate; the numbers in the gates are fixed here, and any change of a gate is recorded in the changelog.
+
+## v0.21.0 — Evaluation across seeds
+
+Goal: judge an algorithm on several seeds the way the spread of results demands. A single seed can pass or fail a gate by chance, and so can a mean over three runs.
+
+- **Done in this version:** package `stats` for score matrices (tasks by runs): the interquartile mean (IQM) over all runs of all tasks, stratified bootstrap confidence intervals (resampling within each task), performance profiles with confidence bands, the probability of improvement of one algorithm over another, and the optimality gap.
+- **Done in this version:** the gate tests of the library report IQM and the interval, not only the mean of the last seed.
+- **Gate:** on synthetic data with a known IQM, a 95 % interval contains the true value in between 90 % and 99 % of 200 experiments; the functions reproduce hand-computed values on fixed inputs.
+- **Not included:** plotting. Output is text and plain numbers.
+
+## v0.22.0 — Sequential off-policy evaluation
+
+Goal: judge a policy whose decisions depend on earlier states on logged episodes. The one-step estimators of v0.2 are not enough once an action changes the next state.
+
+- **Done in this version:** per-decision importance sampling (PDIS) over episodes, with cumulative weights and a self-normalized variant.
+- **Done in this version:** the sequential doubly robust estimator, with a Q-function fitted per horizon step.
+- **Done in this version:** fitted Q evaluation (FQE): a Q-function of the target policy fitted on the logged episodes with `nn`.
+- **Done in this version:** episode boundaries come from the `Done` flags of the log; a truncated episode is handled as documented, not silently.
+- **Done in this version:** the guardrail of `agent` can use a sequential estimate as an option; the one-step guardrail stays the default.
+- **Gate:** on a chain environment with known values, each estimator's mean over 50 independent logs is within 0.05 of the true value; the FQE estimate is within 5 % of the exact value; PDIS shows no bias beyond three standard errors.
+
+## v0.23.0 — Observation normalization
+
+Goal: a policy sees inputs on a usable scale, and serving uses exactly the scale that training used.
+
+- **Done in this version:** `env.NormalizeObs`, a wrapper with running mean and variance (Welford), merged correctly across parallel environments, with clipping.
+- **Done in this version:** a frozen mode for evaluation and serving; the statistics are saved and loaded with the policy.
+- **Gate:** cart-pole with observations scaled by 1000 does not reach 500 with PPO on seeds 1 to 3 without normalization, and reaches the unscaled result (within 10 %) with it. A loaded policy in frozen mode gives identical actions.
+
+## v0.24.0 — Checkpoints and resume
+
+Goal: a long training run survives an interruption and continues as if it had not stopped.
+
+- **Done in this version:** a checkpoint holds the networks, the optimizer state (`nn.MarshalOptimizer`), the step and update counters, the returns so far, the generator state, and for off-policy learners the replay log.
+- **Done in this version:** `Config.Checkpoint` for `pg`, `dqn`, `sac` and `td3` writes a checkpoint every N steps, and `Resume` continues from one. Resume happens at iteration boundaries.
+- **Gate:** for each algorithm, a run interrupted at a boundary and resumed gives the same returns as an uninterrupted run with the same seed, bit for bit.
+- **Not included:** resuming in the middle of a rollout.
+
+## v0.25.0 — Constrained reinforcement learning
+
+Goal: a policy that must keep a cost below a limit, not only maximize a reward. Penalties in the reward (v0.1) trade the two off with a fixed weight; a limit needs a multiplier that is learned.
+
+- **Done in this version:** a cost signal: `env.WithCost` exposes a per-step cost next to the reward.
+- **Done in this version:** Lagrangian PPO (`pg`) and Lagrangian SAC (`sac`): a multiplier learned by dual ascent towards the limit, bounded, saved in the checkpoint.
+- **Gate:** on a pendulum with a cost for a high angular speed, the expected cost per episode is at or below the limit in the last 20 % of training on seeds 1 to 3, and the return is within 20 % of the unconstrained run.
+- **Not included:** second-order methods and shields.
+
+## v0.26.0 — Structured spaces
+
+Goal: services have structured inputs and several decisions at once. The spaces of v0.1 are one discrete or one continuous value; that is not enough.
+
+- **Done in this version:** `space.Dict` and `space.Tuple` for observations, flattened in a fixed order with one-hot encoding for discrete parts; `space.MultiDiscrete` and `space.MultiBinary`.
+- **Done in this version:** multi-discrete actions for PPO (one categorical head per dimension) and for DQN (branching: one head per dimension); masks per dimension.
+- **Gate:** a test environment with two discrete dimensions and one best pair is solved by PPO and by branching DQN; the dictionary observation gives the same return as the flat one.
+- **Breaking:** the `Space` interface gains methods. The changelog lists the migration.
+
+## v0.27.0 — Rainbow as one configuration
+
+Goal: the combination of the value-based improvements is a configuration, and its result is measured.
+
+- **Done in this version:** `dqn.Rainbow()`, a preset with double, dueling, n-step, noisy networks, prioritized replay and quantile returns (the quantile variant instead of the categorical one, as documented in v0.10).
+- **Gate:** the preset solves cart-pole on seeds 1 to 3; on the grid goal of v0.19 it is not worse than the best single variant by more than 10 %. Both numbers are reported whether the gate holds or not.
+
+## v0.28.0 — Advantage-weighted behaviour cloning (MARWIL)
+
+Goal: learn from logs that contain good and bad decisions, weighting the good ones.
+
+- **Done in this version:** `offline.MARWIL`: behaviour cloning weighted by the exponential of the advantage, with a value function fitted to the logged returns and a moving normalizer for the advantage. Discrete and continuous actions.
+- **Gate:** on the random cart-pole log of v0.12, the mean return is at least twice that of behaviour cloning on the same log, seeds 1 to 3.
+
+## v0.29.0 — Randomized ensembled double Q-learning (REDQ)
+
+Goal: sample efficiency for SAC from many critics and many updates per step, with a bias control.
+
+- **Done in this version:** `sac.Config.REDQ` with an ensemble of N critics; each target takes the minimum over a random subset of M critics; the update-to-data ratio (`UpdatesPerStep`) up to 20.
+- **Gate:** on the pendulum, the steps needed to reach −200 are reported for SAC and for REDQ on the fresh seeds 91 to 93; the allocation budget of SAC holds for the default configuration.
+
+## v0.30.0 — Asynchronous actors and learner with V-trace
+
+Goal: throughput for a service that can use several cores: actors collect trajectories while the learner trains.
+
+- **Done in this version:** package `async`: actor goroutines run environments with the latest policy snapshot they have; the learner consumes batches and corrects for the policy lag with V-trace, using the logged action probabilities (`transition.Transition.Probability`).
+- **Done in this version:** versioned snapshots; the policy lag of every batch is measured and reported.
+- **Gate:** on cart-pole, the asynchronous learner reaches 500 on seeds 1 to 3 within 1.5 times the steps of synchronous A2C. The throughput with four actors is reported against one actor on the same machine; it is not a pass or fail criterion because it depends on the machine.
+- **Not included:** several machines.
+
+## v0.31.0 — Hyperparameter search
+
+Goal: find a good configuration for a new environment without an external tool.
+
+- **Done in this version:** package `tune`: random search and a tree-structured estimator over a `tune.Space` (uniform, log-uniform, integer, categorical); pruning from intermediate reports (median rule); reproducible for a seed; trials in parallel.
+- **Done in this version:** results saved as JSON; the best configuration is printed as Go code.
+- **Gate:** on a known toy objective the search reaches 95 % of the optimum with 100 trials; on the pendulum the configuration found for SAC beats the default on the fresh seeds 91 to 93. Tuned configurations for cart-pole, pendulum and the grid goal are documented.
+
+## v0.32.0 — Bandits with action features and neural bandits
+
+Goal: decisions where the candidate actions are described by features, such as prices or offers.
+
+- **Done in this version:** action-dependent features: each action gives a feature vector; a shared linear model (LinUCB over features) and a neural model (NeuralUCB) use the same vectors.
+- **Done in this version:** logged learning and the estimators of v0.2 accept the features.
+- **Gate:** on a synthetic pricing bandit with a known optimal price, the shared model needs fewer rounds than separate per-action models to reach 95 % of the optimal reward (seeds 1 to 5); the neural model reaches 90 % of the oracle reward on a non-linear reward within the stated rounds.
+
+## v0.33.0 — Continuous bandit actions
+
+Goal: a price or a dose is a number in an interval, not one of a few arms.
+
+- **Done in this version:** a bandit over an interval with an adaptive partition (a tree of intervals): each leaf is chosen by an upper confidence bound and is split when it has enough data.
+- **Done in this version:** the logged probability of a chosen action is the probability of its leaf; the density is that probability divided by the width of the leaf, which is documented, so the estimators of v0.22 work.
+- **Gate:** on a synthetic pricing task with a known optimal price, the regret of the adaptive partition is below that of a fixed grid with the same number of arms on seeds 1 to 5.
+
+## v0.34.0 — Metrics for services
+
+Goal: an agent in a service can be watched with the tools the service already has.
+
+- **Done in this version:** package `metrics`: counters, gauges and histograms without dependencies, a registry, and a handler in the text exposition format.
+- **Done in this version:** the agent exports decisions, rewards received and expired, drift events, versions, accepted and rejected candidates and the current exploration floor; the training loops export their progress through the callbacks.
+- **Gate:** the output parses with a parser written in the tests; the allocation budget of `Act` is unchanged.
+
+## v0.35.0 — Recurrent DQN with sequence replay
+
+Goal: value-based learning for decisions that depend on the past, without stacking a fixed number of observations.
+
+- **Done in this version:** a recurrent Q-network with a GRU or LSTM layer; sequence replay with fixed-length windows, a burn-in period and value rescaling.
+- **Gate:** on `envs.DelayedCue` with delay 30, recurrent DQN reaches a score of 1.0 over 500 episodes on seeds 1 to 3; feed-forward DQN without stacking stays at chance.
+
+## v0.36.0 — Random network distillation
+
+Goal: exploration when the reward is rare and nothing guides the agent to it.
+
+- **Done in this version:** package `rnd`: an intrinsic reward from the error of a predictor network against a fixed, randomly initialized target network; the observations are normalized with v0.23; the bonus is added with a coefficient.
+- **Gate:** on a 20 × 20 grid with the reward only at the goal and no shaping, PPO with the bonus reaches the goal on at least twice as many of the seeds 1 to 5 as without it.
+
+## v0.37.0 — State-dependent exploration for Gaussian policies
+
+Goal: exploration noise that depends on the state, not one fixed noise per dimension.
+
+- **Done in this version:** `pg.Config.GSDE`: the noise is drawn once every K steps as a matrix applied to the last hidden features; the log-probability uses the Gaussian whose variance depends on the state.
+- **Gate:** the gradient of the log-probability agrees with finite differences; on the pendulum, PPO with the state-dependent noise reaches the return of the default Gaussian on seeds 1 to 3 within the same steps, or the gap is reported.
 
 ## v1.0.0 — Stable API
 

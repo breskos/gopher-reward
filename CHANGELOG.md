@@ -1,6 +1,16 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [Unreleased] v0.26.0 Structured spaces (part: spaces)
+
+### Added
+- **`space.MultiDiscrete`, `space.MultiBinary`:** a value per dimension (integers in range, or flags), with one-hot encoding per dimension.
+- **`space.Dict`, `space.Tuple`:** named or ordered parts, concatenated in the order given; nested parts allowed. Guide: [docs/spaces.md](docs/spaces.md).
+
+### Known limits
+- Algorithms do not train on multi-discrete actions yet (PPO and branching DQN are open within v0.26); `pg.Train` rejects them.
+- The `space.Space` interface did not change, so the change is not breaking.
+
 ## [Unreleased] v0.25.0 Constrained reinforcement learning (PPO)
 
 ### Added

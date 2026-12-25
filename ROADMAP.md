@@ -36,10 +36,10 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | v0.20.0 | Documentation and guides, before the release | release candidate: the breakdown below lists what is open; v1.0 waits for it |
 | v0.21.0 | Evaluation across seeds: IQM, bootstrap intervals, performance profiles | done |
 | v0.22.0 | Sequential off-policy evaluation: per-decision importance sampling, sequential doubly robust, fitted Q evaluation | done |
-| v0.23.0 | Observation normalization with saved statistics | partly met: the second clause of the gate holds, the first does not |
+| v0.23.0 | Observation normalization with saved statistics | done; the scaling gate's first clause is not met, a second gate with shifted inputs is met |
 | v0.24.0 | Checkpoints and resume of training runs | partly done: `pg` (PPO, A2C, TRPO); `dqn`, `sac`, `td3` open |
 | v0.25.0 | Constrained reinforcement learning | partly done: PPO with a cost; the return clause of the gate is not met; SAC open |
-| v0.26.0 | Structured spaces: dictionary and tuple observations, multi-discrete actions | planned (A) |
+| v0.26.0 | Structured spaces | partly done: the spaces are in; PPO and branching DQN on multi-discrete actions are open |
 | v0.27.0 | Rainbow as one configuration, measured | planned (B) |
 | v0.28.0 | Advantage-weighted behaviour cloning (MARWIL) | planned (B) |
 | v0.29.0 | Randomized ensembled double Q-learning (REDQ) | planned (B) |
@@ -283,7 +283,7 @@ Goal: a policy sees inputs on a usable scale, and serving uses exactly the scale
 - **Done in this version:** a frozen mode for evaluation and serving; the statistics are saved and loaded with the policy.
 - **Gate, first clause, not met:** cart-pole with observations scaled by 1000 does not reach 500 with PPO on seeds 1 to 3 without normalization. It does on seeds 1 and 2 and reaches 495.1 on seed 3, so the scale is not hard enough for this network. The result is recorded, the test does not fail on it.
 - **Gate, second clause, met:** with normalization the result equals the unscaled run on seeds 1 to 3 (500, 500, 500).
-- **Exploratory, not a gate:** with the inputs shifted by +100 instead, PPO without normalization reaches 63.6 and 29.3 on seeds 1 and 2, and with normalization 500 and 500. A gate on that setting needs a pre-declared test on seeds 1 to 3. See [docs/normalization.md](docs/normalization.md).
+- **Gate, second gate, met:** with the inputs shifted by +100, declared before its run: without normalization the return is 63.6, 29.3 and 71.8 on seeds 1 to 3 (below 500); with normalization, frozen, it is 500 on all three (at least 90 % of the unshifted run). See [docs/normalization.md](docs/normalization.md).
 - **Done in this version:** a loaded policy in frozen mode gives identical actions (tested).
 
 ## v0.24.0 — Checkpoints and resume
@@ -314,7 +314,8 @@ Goal: services have structured inputs and several decisions at once. The spaces 
 - **Done in this version:** `space.Dict` and `space.Tuple` for observations, flattened in a fixed order with one-hot encoding for discrete parts; `space.MultiDiscrete` and `space.MultiBinary`.
 - **Done in this version:** multi-discrete actions for PPO (one categorical head per dimension) and for DQN (branching: one head per dimension); masks per dimension.
 - **Gate:** a test environment with two discrete dimensions and one best pair is solved by PPO and by branching DQN; the dictionary observation gives the same return as the flat one.
-- **Breaking:** the `Space` interface gains methods. The changelog lists the migration.
+- **Done in this version, not breaking:** the new spaces implement the existing `Space` interface, which did not change. See [docs/spaces.md](docs/spaces.md).
+- **Not done yet, open:** multi-discrete actions for PPO and branching DQN, and their gate.
 
 ## v0.27.0 — Rainbow as one configuration
 

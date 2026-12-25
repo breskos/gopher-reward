@@ -66,6 +66,18 @@ The gate had two clauses, written before the measurement:
 - **Not met:** without normalization the scaled cart-pole does not reach 500 on any seed. It does on seeds 1 and 2 and almost on seed 3. A scale of 1000 is not hard enough for this network. The test records the result and does not fail on it.
 - **Met:** with normalization the result is 90 % of the unscaled run or better on every seed, and it equals the unscaled run.
 
+### Second gate: the shifted inputs (declared before the run)
+
+The first clause is a property of the test setup, not of the normalization, so it is kept as recorded and not changed. A second gate was declared with a harder input: the cart-pole observations shifted by +100 (`TestObservationOffsetGate`, skipped under `-short`). Its clauses were fixed before the run: PPO for 100,000 steps on seeds 1 to 3; without normalization the greedy return is below 500 on every seed; with normalization, frozen after training, it is at least 90 % of the unshifted run on the same seed. Seeds 1 and 2 had been looked at once before (the exploratory numbers below); seed 3 had not.
+
+| Seed | Unshifted | Shifted, without normalization | Shifted, with normalization (frozen) |
+| --- | --- | --- | --- |
+| 1 | 500.0 | 63.6 | 500.0 |
+| 2 | 500.0 | 29.3 | 500.0 |
+| 3 | 500.0 | 71.8 | 500.0 |
+
+Both clauses are met on all three seeds.
+
 ### An additional, exploratory measurement
 
 The first clause pointed to a harder case: the inputs are shifted, not only scaled. This measurement was made after the gate, on seeds 1 and 2 only, and is not a gate:
@@ -75,7 +87,7 @@ The first clause pointed to a harder case: the inputs are shifted, not only scal
 | 1 | 63.6 | 500.0 |
 | 2 | 29.3 | 500.0 |
 
-A shift of this size breaks the unnormalized network, and the normalized one solves the task. Before this is a gate, it needs a pre-declared test on seeds 1 to 3 and a fixed threshold.
+This measurement led to the second gate above, which was declared before its own run.
 
 ## Not included
 

@@ -4,50 +4,91 @@
 [![CI](https://github.com/breskos/gopher-reward/actions/workflows/ci.yml/badge.svg)](https://github.com/breskos/gopher-reward/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 
-Reinforcement learning in pure Go, with no dependencies outside the standard library and [gopher-learn](https://github.com/breskos/gopher-learn): agents that run inside your Go service, act on states as they come in, learn from rewards that arrive later, notice when the world changes and put a new policy live only after it was checked on the data the old one collected. gopher-reward does not compete with Stable-Baselines3, RLlib or GoMLX: no GPUs, no learning from images, but small policies that adapt safely in production and are easy to embed.
+**Reinforcement learning for decisions inside Go services.** Pure Go, no cgo, no GPU, no Python process. The policies are small networks you can embed, save, check and export.
 
-> **Status:** early. Versions v0.1.0 (environments, rewards and transitions), v0.2.0 (bandits and off-policy evaluation), v0.3.0 (policy gradients) and v0.4.0 (DQN) and v0.5.0 (agents in production) and v0.6.0 (temporal context) and v0.7.0 (SAC) and v0.8.0 (tooling) are in progress, and v0.9.0 to v0.19.0 (developer experience, value-based and continuous control, offline learning, masks, export, performance, SAC variants, trust regions, imitation, goals) are in progress too; v0.20.0 is the release candidate of the documentation. Nothing is released yet, and v1.0.0 (the stable API) waits for that candidate. The [roadmap](ROADMAP.md) describes what each version adds and the [changelog](CHANGELOG.md) what has changed.
+> **Status:** early. Versions v0.1.0 to v0.19.0 are in place, v0.20.0 is the release candidate of the documentation, and v0.21.0 to v0.37.0 are planned before the stable API. Nothing is released yet, and v1.0.0 waits for those versions and the API review. The [roadmap](ROADMAP.md) describes what each version adds and the [changelog](CHANGELOG.md) what has changed.
 
-## Features in v0.8.0
+## What it is for
 
-- **Use cases with known truths:** pricing, churn, inventory, maintenance and HVAC, each with a simulator whose optimum is known exactly or on a fine grid, a data set in gopher-reward-data, an example and a measurement over several seeds. They show where the methods work and where they fail. [Guide](docs/usecases.md)
-- **Command:** `gopher-reward eval` estimates a saved bandit policy offline; `gopher-reward serve` runs an agent over HTTP. ONNX export of networks. [Guide](docs/tooling.md)
+gopher-reward builds agents that a Go service runs itself. Such an agent:
 
-## Features in v0.7.0
+- **decides on each request**: it gets a state, returns an action and the probability it chose it with, and records an event ID;
+- **learns from outcomes that arrive later**: a reward can come minutes or days after the decision, and the agent matches it to the event;
+- **notices when the world changes**: a drift detector watches the rewards and retrains only on what came after the change;
+- **changes its policy only after a check**: a new policy goes live only when its estimated value on the data the old policy collected is better, with a stated confidence; versions and rollback are part of the library.
 
-- **Soft actor-critic:** `sac` for continuous actions, with two critics, a squashed Gaussian policy and a learned entropy temperature. The pendulum is the test problem. [Guide](docs/sac.md)
+The same library also covers the steps before and around that: estimating a policy on logged data before it runs, learning from logs without touching the live system, and judging an algorithm on several seeds before anyone believes it.
 
-## Features in v0.6.0
+## Who it is for
 
-- **Stacked observations:** `env.Stack` gives a policy the last k observations. [Guide](docs/temporal.md)
+| You are | You want | Start with |
+| --- | --- | --- |
+| A backend developer with a decision in your service (price, offer, ranking, slot, rate limit, schedule) | A decision that improves from its outcomes, runs in your process and does not break when the world changes | [Agents in production](docs/agents.md), [use cases](docs/usecases.md) |
+| A data or ML engineer with logs and no live experiments yet | Learning and evaluation from the logs, before a policy goes live | [Offline learning](docs/offline.md), [Off-policy evaluation](docs/ope.md) |
+| An operator of such agents | Versions, rollback, drift alerts and metrics you can scrape | [Agents in production](docs/agents.md), [Tooling](docs/tooling.md) |
+| A researcher or teacher who wants small, reproducible RL | Seeded runs that repeat bit for bit, environments with a known best policy | [Environments](docs/environments.md), [Evaluation](docs/evaluation.md) |
 
-## Features in v0.5.0
+## What it is not for
 
-- **Agents in production:** `agent` serves decisions with event IDs, learns from the rewards that arrive later, detects drift with ADWIN, retrains in the background and swaps in a new policy only when a guardrail on held-out data says it is better. Versions and rollback. Exploration limits (`MinProbability`) are in. [Guide](docs/agents.md)
+- Learning from images, video or Atari-style inputs. Observations are vectors of numbers.
+- Large training runs on clusters or GPUs.
+- Several agents that act together or against each other.
+- Model-based learning with learned world models of images.
 
-## Features in v0.4.0
+These are listed in [IDEAS.md](IDEAS.md) with the reason and what would have to change. The ideas that could still be built are listed there too.
 
-- **Deep Q-learning:** DQN and Double DQN with a replay buffer that is safe for concurrent use, a target network and the Huber loss. Not yet robust across seeds: cart-pole is solved for about half of the seeds tested. [Guide](docs/dqn.md)
+## Start here
 
-## Features in v0.3.0
+1. [Quick start](#quick-start) below runs a policy on cart-pole in a few lines.
+2. [Agents in production](docs/agents.md) shows the service loop: act, reward later, drift, guardrail.
+3. [Use cases](docs/usecases.md) shows five decision problems with a known best policy: pricing, churn, inventory, maintenance and HVAC.
+4. [Examples](examples) are runnable programs, each with its expected output in the data repository.
 
-- **Imitation with demonstrations:** GAIL in `gail`: a discriminator learns the expert's state-action pairs and the policy, trained with TRPO or PPO, is rewarded by how expert-like its pairs look. The pendulum policy reaches the expert's return within 50 on three seeds, but GAIL is unstable across seeds (seed 15 of the tuning seeds fails). [Guide](docs/gail.md)
-- **Goal-conditioned learning:** `envs.GoalEnv` (a continuous point and a discrete grid) and hindsight experience replay in `her`: episodes are relabelled with goals reached later, so a sparse reward gives a signal. TD3, SAC and DQN learn their goals online with the `Relabel` hook; TD3 also learns offline from relabelled episodes. [Guide](docs/her.md)
-- **Trust-region and gradient-free policies:** TRPO in `pg` with a KL limit and a line search, and augmented random search in `ars` for small policies, parallel over an environment pool. Cart-pole is solved by both; the pendulum is solved by ARS with 12,000 iterations and 8 rollouts per candidate, and by TRPO only with the reward scaled by 0.1 (unscaled, three of five fresh seeds miss the threshold). [Guide](docs/policy-gradients.md) and [ARS](docs/ars.md)
-- **Policy gradients:** PPO and advantage actor-critic for discrete actions, with generalized advantage estimation, a clipped objective, an entropy bonus with a schedule and an early stop at a target KL divergence. The networks come from [gopher-learn](https://github.com/breskos/gopher-learn). Cart-pole is solved by PPO in 100,000 steps. [Guide](docs/policy-gradients.md)
+## Features
 
-## Features in v0.2.0
+### Agents in production
 
-- **Contextual bandits:** epsilon-greedy, LinUCB and Thompson sampling with linear models that learn one record at a time; every choice reports the probability it was made with. [Guide](docs/bandits.md)
-- **Off-policy evaluation:** judge a new policy on logged data before it goes live: inverse propensity scoring, self-normalized and doubly robust estimates with bootstrap intervals and the effective sample size. [Guide](docs/ope.md)
+- `agent`: actions with probabilities and event IDs, rewards attached later, expiry of rewards that never arrive, training in the background, a guardrail with versions and rollback, a floor on exploration (`MinProbability`), save and load of the whole state. [Guide](docs/agents.md)
+- Drift detection with ADWIN on the rewards; retraining after a change uses only the events since the change. [Guide](docs/agents.md)
+- Bandits that learn one record at a time: epsilon-greedy, LinUCB and Thompson sampling, with the probability of every choice. [Guide](docs/bandits.md)
 
-## Features in v0.1.0
+### Judging an algorithm
 
-- **Spaces and environments:** `Discrete` and `Box` spaces; the `Env` interface with `Reset` and `Step`; wrappers for a time limit, scaled observations and scaled rewards. [Guide](docs/environments.md)
-- **Test environments with a known best policy:** cart-pole, multi-armed and contextual bandits, a bandit whose reward drifts at a known step, and a chain with a delayed reward. All are seeded: the same seed gives the same episodes, bit for bit. [Guide](docs/environments.md)
-- **Reward functions as tested building blocks:** weighted sums of named terms that show their breakdown, penalties for limits and forbidden actions, clipping, running normalization and potential-based shaping, which does not change which policy is best. [Guide](docs/rewards.md)
-- **A log of transitions:** each transition keeps the probability of its action; the log is bounded, safe for concurrent use and saved as versioned, validated JSON. [Guide](docs/transitions.md)
-- **Evaluation:** run a policy for episodes and get returns, lengths and a running mean, record the steps as transitions, and measure the prequential reward of a stream. [Guide](docs/evaluation.md)
+- Results across tasks and seeds: interquartile mean, stratified bootstrap intervals, performance profiles, probability of improvement and the optimality gap, in package `stats`. [Guide](docs/stats.md)
+
+### Estimating before deployment
+
+- Off-policy evaluation on logged data: inverse propensity, self-normalized and doubly robust estimates with bootstrap intervals and the effective sample size. For episodes, per-decision importance sampling, a sequential doubly robust estimate and fitted Q evaluation. [Guide](docs/ope.md)
+- Command `gopher-reward eval` estimates a saved bandit policy on a CSV log. [Guide](docs/tooling.md)
+
+### Learning from logs
+
+- Behaviour cloning, CQL, IQL, BCQ, TD3+BC and continuous IQL, all learning from transitions with their probabilities. [Guide](docs/offline.md)
+- Action masks for every learner, so a forbidden action is never chosen. [Guide](docs/masks.md)
+
+### Learning from interaction
+
+- **Discrete and continuous control:** PPO, A2C, TRPO and augmented random search (ARS); SAC with TQC and CrossQ; TD3 and DDPG; DQN with double, dueling, n-step, noisy, prioritized and quantile variants. [Policy gradients](docs/policy-gradients.md), [ARS](docs/ars.md), [SAC](docs/sac.md), [TD3](docs/td3.md), [DQN](docs/dqn.md)
+- **Memory:** stacked observations (`env.Stack`) and recurrent PPO with GRU and LSTM layers. [Guide](docs/temporal.md)
+- **Goals:** hindsight experience replay for TD3, SAC and DQN, online and offline. [Guide](docs/her.md)
+- **Imitation:** GAIL with TRPO or PPO. [Guide](docs/gail.md)
+
+### Rewards and environments
+
+- Rewards built from named, logged terms; penalties for limits; shaping that keeps the best policy. [Guide](docs/rewards.md)
+- Environments with a known best policy for tests, and seeded: the same seed gives the same episodes, bit for bit. [Guide](docs/environments.md)
+- Observation normalization with running statistics that are saved with the policy and frozen for serving. [Guide](docs/normalization.md)
+- Checkpoints of policy-gradient runs (PPO, A2C, TRPO): interrupted training resumes bit for bit, with the networks, the optimizers and the episode in progress. [Guide](docs/checkpoints.md)
+- Constrained PPO: a cost per step next to the reward, and a limit on the mean cost per episode learned with a Lagrange multiplier. [Guide](docs/constraints.md)
+
+### Tooling and interop
+
+- Networks are saved in the gopher-learn format and exported to ONNX: dense networks, GRU and LSTM layers. [Guide](docs/tooling.md)
+- Command `gopher-reward serve` runs an agent over HTTP. [Guide](docs/tooling.md)
+
+### Performance
+
+- Allocation budgets for the hot paths of every algorithm, benchmarks, and profiles. [Performance](docs/performance.md)
 
 ## Quick start
 
@@ -83,22 +124,18 @@ shaped, _ := reward.NewShaping(sum, distance, 0.95) // same best policy, faster 
 chain, _ := envs.NewChain(6, shaped)
 ```
 
-## Planned
-
-- Prioritized replay for DQN
-- Gaussian policies for continuous actions (with the continuous control work of v0.7)
-- DQN and Double DQN with a replay buffer, soft actor-critic for continuous actions
-- Agents in production: actions and delayed rewards by event ID, training in the background, drift detection on the reward that starts fine-tuning, a guardrail with versions and rollback
-- Stacked states and recurrent policies (GRU, LSTM) for decisions that depend on the past
-- ONNX export of policies and a `gopher-reward` command
-
 ## Examples
 
-The [examples](examples) need no data files: [cart-pole](examples/cartpole) compares a random and a balancing policy, [reward-shaping](examples/reward-shaping) builds a reward from parts and shows its terms, [bandit-ope](examples/bandit-ope) learns a contextual bandit and judges a policy on a log.
+The [examples](examples) need no data files to run. Some show a feature in a few lines, for example [cart-pole](examples/cartpole), [reward shaping](examples/reward-shaping) and [bandit off-policy evaluation](examples/bandit-ope). Each algorithm has its own example, with its expected output in [gopher-reward-data](https://github.com/breskos/gopher-reward-data).
 
 ## Relation to gopher-learn
 
-gopher-learn is machine learning for tabular data and streams; gopher-reward builds on it for decisions. Networks, optimizers, drift detection (ADWIN, Page-Hinkley), evaluation and the persistence of networks come from gopher-learn and are imported, not copied. v0.1.0 needs nothing from gopher-learn yet.
+gopher-learn is machine learning for tabular data and streams; gopher-reward builds on it for decisions. Networks, optimizers, drift detection (ADWIN, Page-Hinkley), evaluation and the persistence of networks come from gopher-learn and are imported, not copied.
+
+## Roadmap and ideas
+
+- [ROADMAP.md](ROADMAP.md): the versions, their goals and their gates.
+- [IDEAS.md](IDEAS.md): what could be built next, what is not planned, and the longer directions.
 
 ## Contributing
 

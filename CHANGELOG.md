@@ -1,6 +1,44 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [Unreleased] v0.25.0 Constrained reinforcement learning (PPO)
+
+### Added
+- **`env.WithCost` and `env.CostReporter`:** a cost per step next to the reward; snapshots delegate to the wrapped environment.
+- **`pg.Constraint`:** Lagrangian PPO. A second critic predicts the cost, the policy is trained on `(A_reward − λ·A_cost) / (1 + λ)`, and the multiplier moves by dual ascent towards the limit. `Iteration.Cost` and `Iteration.Lambda` report it; the multiplier is in checkpoints. Guide: [docs/constraints.md](docs/constraints.md).
+
+### Known limits
+- Only PPO supports a constraint. Soft actor-critic (`sac`) is open.
+- Gate result: the cost clause holds on seeds 1 to 3 (12 to 27 against a limit of 40). The return clause does not: the constrained return is 17 to 33 % below the unconstrained one. The gate is kept as written and reported as not met.
+
+## [Unreleased] v0.24.0 Checkpoints and resume (pg)
+
+### Added
+- **`pg.Checkpoint`, `pg.Resume`, `pg.ReadCheckpoint`:** `pg.Config.CheckpointEvery` with `OnCheckpoint` writes a checkpoint every N updates; `Resume` continues a run from one. A checkpoint holds the networks, the optimizers, the random sources, the counters, the returns and, for an environment with a snapshot, the episode in progress. Guide: [docs/checkpoints.md](docs/checkpoints.md).
+- **`env.Snapshotter`:** the optional interface for saving an environment's state; the cart-pole and `env.TimeLimit` (over a snapshotting environment) implement it.
+
+### Known limits
+- Only `pg` (PPO, A2C, TRPO) supports checkpoints. `dqn`, `sac` and `td3` follow when their replay logs can be saved.
+- Without an environment snapshot a resume starts a new episode.
+
+## [Unreleased] v0.22.0 Sequential off-policy evaluation
+
+### Added
+- **Episode estimators in `ope`:** `PDIS`, `SelfNormalized`, `SequentialDR`, `DirectMethod` and `FQE` (fitted Q evaluation with `nn`), with `Episodes` to split a log at `Done`. Gate on a tabular chain with a known value over 50 logs: differences of at most 0.02 for the estimators, FQE within 0.1 %. Guide: [docs/ope.md](docs/ope.md#sequential-estimates).
+
+## [Unreleased] v0.23.0 Observation normalization
+
+### Added
+- **`env.NormalizeObs`:** a wrapper that centres, scales and clips observations with running statistics (`env.ObsStats`, Welford's update, exact merge of parallel statistics), with a frozen mode for serving and a versioned, validated save and load. Guide: [docs/normalization.md](docs/normalization.md).
+
+### Known limits
+- The first clause of the normalization gate is not met: PPO solves cart-pole scaled by 1000 without normalization on seeds 1 and 2 and reaches 495.1 on seed 3. The second clause (with normalization equal to the unscaled run) is met.
+
+## [Unreleased] v0.21.0 Evaluation across seeds
+
+### Added
+- **Package `stats`:** the interquartile mean, stratified bootstrap intervals, performance profiles with bands, the probability of improvement and the optimality gap for score matrices of tasks by runs. No dependencies. Guide: [docs/stats.md](docs/stats.md).
+
 ## [Unreleased] Release candidate of the documentation (v0.20)
 
 ### Added

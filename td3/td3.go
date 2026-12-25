@@ -86,6 +86,12 @@ type Config struct {
 	// (see her.Hook). The slice passed in is reused for the next episode, so
 	// Relabel must not keep it. Nil adds nothing.
 	Relabel func(episode []transition.Transition) []transition.Transition
+	// CheckpointEvery, when positive, takes a checkpoint every that many steps
+	// and passes it to OnCheckpoint. Zero takes none.
+	CheckpointEvery int
+	// OnCheckpoint receives each checkpoint; a non-nil error stops the run. It
+	// must be set when CheckpointEvery is positive.
+	OnCheckpoint func(*Checkpoint) error
 }
 
 // Result is the outcome of a run.
@@ -116,6 +122,23 @@ func Deterministic(r *Result) func(obs []float64) []float64 {
 
 // Train learns the policy on e. The action space must be a Box.
 func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
+	return run(ctx, e, cfg, nil)
+}
+
+// Resume continues a run from a checkpoint taken by an earlier run with the same
+// environment and configuration. The networks, the optimizers, the replay log,
+// the random sources and the counters are restored, so the continued run makes
+// the same steps and updates an uninterrupted run would make, provided the
+// environment has a snapshot (see [Checkpoint.HasEnvState]). Without one the
+// episode in progress is replaced by a new one.
+func Resume(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result, error) {
+	if from == nil {
+		return nil, errors.New("td3: Resume needs a checkpoint; use Train to start a run without one")
+	}
+	return run(ctx, e, cfg, from)
+}
+
+func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result, error) {
 	box, ok := e.ActionSpace().(space.Box)
 	if !ok {
 		return nil, fmt.Errorf("td3: the action space must be a Box, got %T; use dqn for discrete actions", e.ActionSpace())
@@ -124,30 +147,78 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	envRng := rand.New(rand.NewPCG(cfg.Seed, 11))
-	batchRng := rand.New(rand.NewPCG(cfg.Seed, 44))
+	envSrc := rand.NewPCG(cfg.Seed, 11)
+	netSrc := rand.NewPCG(cfg.Seed, 22)
+	exploreSrc := rand.NewPCG(cfg.Seed, 33)
+	batchSrc := rand.NewPCG(cfg.Seed, 44)
+	envRng := rand.New(envSrc)
+	netRng := rand.New(netSrc)
+	exploreRng := rand.New(exploreSrc)
+	batchRng := rand.New(batchSrc)
 	var batchBuf []transition.Transition // reused by every update
-	obs, err := e.Reset(envRng)
-	if err != nil {
-		return nil, fmt.Errorf("td3: reset: %w", err)
-	}
-	u, err := newUpdater(cfg, box, len(obs))
-	if err != nil {
-		return nil, err
+
+	var (
+		obs        []float64
+		u          *updater
+		buffer     *transition.Log
+		res        *Result
+		episode    float64
+		episodeLog []transition.Transition // kept only for Config.Relabel
+		lastCP     = -1                    // the step of the last checkpoint, so a resume does not write it again
+	)
+	if from == nil {
+		obs, err = e.Reset(envRng)
+		if err != nil {
+			return nil, fmt.Errorf("td3: reset: %w", err)
+		}
+		u, err = newUpdater(cfg, box, len(obs), netRng, exploreRng)
+		if err != nil {
+			return nil, err
+		}
+		buffer, err = transition.NewLog(cfg.BufferSize)
+		if err != nil {
+			return nil, err
+		}
+		res = &Result{Actor: u.actor, Center: u.center, Scale: u.scale}
+	} else {
+		rs, err := from.restore(e, cfg, box, runState{
+			envSrc: envSrc, netSrc: netSrc, exploreSrc: exploreSrc, batchSrc: batchSrc,
+			netRng: netRng, exploreRng: exploreRng, e: e,
+		})
+		if err != nil {
+			return nil, err
+		}
+		obs, u, buffer, res = rs.obs, rs.u, rs.buffer, rs.res
+		episode, episodeLog = rs.episode, rs.episodeLog
+		lastCP = from.Steps
+		if obs == nil { // no environment snapshot: the episode in progress starts again
+			obs, err = e.Reset(envRng)
+			if err != nil {
+				return nil, fmt.Errorf("td3: reset: %w", err)
+			}
+			episode, episodeLog = 0, nil
+		}
 	}
 	dim := len(u.scale)
 	low, high := u.low, u.high
 
-	buffer, err := transition.NewLog(cfg.BufferSize)
-	if err != nil {
-		return nil, err
-	}
-	res := &Result{Actor: u.actor, Center: u.center, Scale: u.scale}
-	episode := 0.0
-	var episodeLog []transition.Transition // kept only for Config.Relabel
 	for res.Steps < cfg.TotalSteps {
 		if err := ctx.Err(); err != nil {
 			return res, err
+		}
+		if cfg.CheckpointEvery > 0 && res.Steps > 0 && res.Steps != lastCP && res.Steps%cfg.CheckpointEvery == 0 {
+			cp, err := (runState{
+				obs: obs, u: u, buffer: buffer, res: res, episode: episode, episodeLog: episodeLog,
+				envSrc: envSrc, netSrc: netSrc, exploreSrc: exploreSrc, batchSrc: batchSrc,
+				netRng: netRng, exploreRng: exploreRng, e: e,
+			}).checkpoint()
+			if err != nil {
+				return res, err
+			}
+			if err := cfg.OnCheckpoint(cp); err != nil {
+				return res, fmt.Errorf("td3: checkpoint: %w", err)
+			}
+			lastCP = res.Steps
 		}
 		var action []float64
 		if res.Steps < cfg.Warmup {
@@ -227,12 +298,14 @@ func TrainOffline(ctx context.Context, data []transition.Transition, box space.B
 	}
 	d := len(data[0].State)
 	dim := box.Dim()
+	netRng := rand.New(rand.NewPCG(cfg.Seed, 22))
+	exploreRng := rand.New(rand.NewPCG(cfg.Seed, 33))
 	for i, t := range data {
 		if len(t.State) != d || len(t.NextState) != d || len(t.Action) != dim {
 			return nil, fmt.Errorf("td3: transition %d does not match the state and action sizes %d and %d", i, d, dim)
 		}
 	}
-	u, err := newUpdater(cfg, box, d)
+	u, err := newUpdater(cfg, box, d, netRng, exploreRng)
 	if err != nil {
 		return nil, err
 	}
@@ -256,7 +329,9 @@ func TrainOffline(ctx context.Context, data []transition.Transition, box space.B
 }
 
 // newUpdater builds the networks of a run for the states of length d and the box.
-func newUpdater(cfg Config, box space.Box, d int) (*updater, error) {
+// The random sources netRng and exploreRng are the ones the networks are built
+// with and the exploration draws from; a checkpoint saves them.
+func newUpdater(cfg Config, box space.Box, d int, netRng, exploreRng *rand.Rand) (*updater, error) {
 	dim := box.Dim()
 	low, high := box.Low(), box.High()
 	center := make([]float64, dim)
@@ -268,8 +343,6 @@ func newUpdater(cfg Config, box space.Box, d int) (*updater, error) {
 			return nil, fmt.Errorf("td3: action dimension %d has an empty range", j)
 		}
 	}
-	netRng := rand.New(rand.NewPCG(cfg.Seed, 22))
-	exploreRng := rand.New(rand.NewPCG(cfg.Seed, 33))
 	actor, err := nn.New(nn.Config{
 		Inputs: d, Hidden: cfg.Hidden, Outputs: dim,
 		HiddenActivation: nn.ReLU, OutputActivation: nn.Linear, Rand: netRng,
@@ -581,6 +654,12 @@ func (c Config) withDefaults() (Config, error) {
 	}
 	if c.Hidden == nil {
 		c.Hidden = []int{64, 64}
+	}
+	if c.CheckpointEvery < 0 {
+		return c, errors.New("td3: CheckpointEvery must not be negative; zero takes no checkpoints")
+	}
+	if c.CheckpointEvery > 0 && c.OnCheckpoint == nil {
+		return c, errors.New("td3: CheckpointEvery needs OnCheckpoint, which receives the checkpoints")
 	}
 	if c.Gamma == 0 {
 		c.Gamma = 0.99

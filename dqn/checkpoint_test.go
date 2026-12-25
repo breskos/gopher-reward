@@ -16,7 +16,6 @@ func smallDQN(seed uint64) Config {
 	return Config{
 		TotalSteps: 600, Hidden: []int{16}, BufferSize: 500, BatchSize: 16, Warmup: 50,
 		TargetEvery: 20, LearningRate: 1e-3, Seed: seed, EpsilonSteps: 300,
-		CheckpointEvery: 100,
 	}
 }
 
@@ -24,6 +23,7 @@ func smallDQN(seed uint64) Config {
 // checkpoints, one every CheckpointEvery steps.
 func trainDQN(t *testing.T, cfg Config) (*Result, []*Checkpoint) {
 	t.Helper()
+	cfg.CheckpointEvery = 100
 	e, err := envs.NewCartPole(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -96,6 +96,10 @@ func TestDQNResumeMatchesUninterruptedRun(t *testing.T) {
 		"noisy-dueling":   func(c *Config) { c.Noisy, c.NoisySigma, c.Dueling, c.Quantiles = true, 0.5, true, 4 },
 		"double-n-step":   func(c *Config) { c.Double, c.NSteps = true, 3 },
 		"prioritized-all": func(c *Config) { c.Prioritized, c.PriorityAlpha, c.Dueling, c.Quantiles = true, 0.6, true, 3 },
+		"keep-best": func(c *Config) {
+			c.KeepBest, c.CheckEvery, c.CheckEpisodes = true, 200, 2
+			c.CheckEnv = func() env.Env { return mustCart(t) }
+		},
 	}
 	for name, mod := range variants {
 		t.Run(name, func(t *testing.T) {
@@ -129,6 +133,7 @@ func TestDQNResumeMatchesUninterruptedRun(t *testing.T) {
 // replay buffer but starts a new episode when the environment cannot save itself.
 func TestDQNResumeWithoutEnvironmentSnapshot(t *testing.T) {
 	cfg := smallDQN(6)
+	cfg.CheckpointEvery = 100
 	plain, err := envs.NewCartPole(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -174,6 +179,7 @@ func TestDQNCheckpointErrors(t *testing.T) {
 		t.Error("a negative CheckpointEvery gave no error")
 	}
 	bad = smallDQN(7)
+	bad.CheckpointEvery = 100
 	bad.OnCheckpoint = nil
 	if _, err := Train(context.Background(), mustCart(t), bad); err == nil || !strings.Contains(err.Error(), "OnCheckpoint") {
 		t.Errorf("CheckpointEvery without OnCheckpoint: %v", err)
@@ -181,6 +187,7 @@ func TestDQNCheckpointErrors(t *testing.T) {
 
 	stop := errors.New("disk full")
 	stopping := smallDQN(7)
+	stopping.CheckpointEvery = 100
 	stopping.OnCheckpoint = func(*Checkpoint) error { return stop }
 	if _, err := Train(context.Background(), mustCart(t), stopping); !errors.Is(err, stop) {
 		t.Errorf("an OnCheckpoint error: got %v", err)

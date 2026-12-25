@@ -37,7 +37,7 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | v0.21.0 | Evaluation across seeds: IQM, bootstrap intervals, performance profiles | done |
 | v0.22.0 | Sequential off-policy evaluation: per-decision importance sampling, sequential doubly robust, fitted Q evaluation | done |
 | v0.23.0 | Observation normalization with saved statistics | done; the scaling gate's first clause is not met, a second gate with shifted inputs is met |
-| v0.24.0 | Checkpoints and resume of training runs | partly done: `pg` (PPO, A2C, TRPO); `dqn`, `sac`, `td3` open |
+| v0.24.0 | Checkpoints and resume of training runs | done for `pg` (PPO, A2C, TRPO), `dqn`, `sac` and `td3`; the gates are met; coverage of `sac`, `dqn` and `td3` is below 95 % |
 | v0.25.0 | Constrained reinforcement learning | partly done: PPO with a cost; the return clause of the gate is not met; SAC open |
 | v0.26.0 | Structured spaces | partly done: the spaces are in; PPO and branching DQN on multi-discrete actions are open |
 | v0.27.0 | Rainbow as one configuration, measured | planned (B) |
@@ -293,7 +293,8 @@ Goal: a long training run survives an interruption and continues as if it had no
 - **Done in this version:** a checkpoint holds the networks, the optimizer state (`nn.MarshalOptimizer`), the update and step counters, the returns so far, the three random sources and, when the environment has one, the state of the episode in progress (`env.Snapshotter`; cart-pole and the time limit have one). `pg.Checkpoint` is written and read as versioned JSON and checked on read.
 - **Done in this version:** `Config.CheckpointEvery` with `Config.OnCheckpoint` for `pg` writes a checkpoint every N updates, and `pg.Resume` continues from one. Resume happens at update boundaries.
 - **Gate, `pg`, met:** a run resumed from any of its checkpoints (after a save and a load) gives the same steps, the same returns and the same networks as the uninterrupted run with the same seed, bit for bit, for PPO, A2C and TRPO on cart-pole. Checked also that skipping the restore of the batch generator makes the test fail.
-- **Not done yet, open:** `dqn`, `sac` and `td3` (the replay log is not saved yet, so their gate is not run). Without an environment snapshot a resume starts a new episode; the test shows this path.
+- **Done in this version, dqn, sac, td3:** `dqn.Resume`, `sac.Resume` and `td3.Resume` with `CheckpointEvery`/`OnCheckpoint`; the replay log is saved with its positions, the learners with their noise and targets, the temperature with its optimizer state. Gate: a resume from any checkpoint gives the same steps, updates, returns and network outputs as the uninterrupted run, bit for bit (dqn: five variants and KeepBest; sac: two critics, fixed temperature, quantile critics, CrossQ; td3: twin critics, DDPG, relabel). Mutation checks confirmed that the tests fail when the priorities, the temperature step count or the policy update count are not restored.
+- **Coverage, open:** `sac` 93 %, `dqn` 93 %, `td3` 83 %, `pg` 94.9 % (short mode). The checkpoint code is covered; the gaps are older paths. Without an environment snapshot a resume starts a new episode; the tests show this path.
 - **Not included:** resuming in the middle of a rollout; the normalization statistics (save them with `ObsStats.Save`).
 
 ## v0.25.0 — Constrained reinforcement learning

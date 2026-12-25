@@ -1,0 +1,348 @@
+package sac
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math/rand/v2"
+	"slices"
+
+	"github.com/breskos/gopher-learn/nn"
+	"github.com/breskos/gopher-learn/persist"
+	"github.com/breskos/gopher-reward/env"
+	"github.com/breskos/gopher-reward/internal/infer"
+	"github.com/breskos/gopher-reward/internal/must"
+	"github.com/breskos/gopher-reward/transition"
+)
+
+// checkpointVersion is the version of the checkpoint format.
+const checkpointVersion = 1
+
+// Checkpoint is the state of a soft actor-critic run between two environment
+// steps: the actor, the critics and their targets, the optimizer states, the
+// temperature and its optimizer, the replay log, the random sources, the counters,
+// and the state of the environment when it has a snapshot. Resume continues the
+// run from it. Both the two-critic and the ensemble form are covered (quantile
+// critics and CrossQ, see Config).
+//
+// The fields are exported so that a checkpoint can be inspected; use Write and
+// ReadCheckpoint to store it.
+type Checkpoint struct {
+	Version       int                     `json:"version"`
+	Steps         int                     `json:"steps"`
+	Updates       int                     `json:"updates"`
+	Obs           []float64               `json:"obs,omitempty"`
+	Episode       float64                 `json:"episode"`
+	Returns       []float64               `json:"returns,omitempty"`
+	EpisodeLog    []transition.Transition `json:"episode_log,omitempty"`
+	Buffer        transition.LogState     `json:"buffer"`
+	Ensemble      bool                    `json:"ensemble"`
+	Actor         []byte                  `json:"actor"`
+	ActorOpt      []byte                  `json:"actor_optimizer"`
+	Critics       [][]byte                `json:"critics"`
+	Targets       [][]byte                `json:"targets,omitempty"` // empty entries: no target (CrossQ)
+	CriticOpts    [][]byte                `json:"critic_optimizers"`
+	LogAlpha      float64                 `json:"log_alpha"`
+	AlphaMoment   float64                 `json:"alpha_moment"`
+	AlphaVariance float64                 `json:"alpha_variance"`
+	AlphaStep     int                     `json:"alpha_step"`
+	WarmPrev      []float64               `json:"warm_previous"`
+	EnvRng        []byte                  `json:"env_rng"`
+	NetRng        []byte                  `json:"net_rng"`
+	ExploreRng    []byte                  `json:"explore_rng"`
+	BatchRng      []byte                  `json:"batch_rng"`
+	Env           []byte                  `json:"env,omitempty"`
+}
+
+// HasEnvState reports whether the checkpoint holds the state of the environment.
+func (c *Checkpoint) HasEnvState() bool { return c.Env != nil }
+
+// Write stores the checkpoint as JSON.
+func (c *Checkpoint) Write(w io.Writer) error {
+	c.Version = checkpointVersion
+	return json.NewEncoder(w).Encode(c)
+}
+
+// ReadCheckpoint reads a checkpoint written by Write, checking the version and the
+// fields that can be checked before the run; the networks are checked when the
+// run resumes.
+func ReadCheckpoint(r io.Reader) (*Checkpoint, error) {
+	var c Checkpoint
+	dec := json.NewDecoder(r)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&c); err != nil {
+		return nil, fmt.Errorf("sac: checkpoint: %w", err)
+	}
+	if c.Version != checkpointVersion {
+		return nil, fmt.Errorf("sac: checkpoint version %d is not supported; this library reads version %d", c.Version, checkpointVersion)
+	}
+	if c.Steps < 0 || c.Updates < 0 {
+		return nil, fmt.Errorf("sac: checkpoint has %d steps and %d updates; both must be zero or more", c.Steps, c.Updates)
+	}
+	if len(c.Obs) == 0 {
+		return nil, errors.New("sac: checkpoint has no observation")
+	}
+	if len(c.Actor) == 0 || len(c.ActorOpt) == 0 {
+		return nil, errors.New("sac: checkpoint has no actor or actor optimizer")
+	}
+	if len(c.Critics) == 0 || len(c.CriticOpts) != len(c.Critics) {
+		return nil, fmt.Errorf("sac: checkpoint has %d critics and %d optimizers", len(c.Critics), len(c.CriticOpts))
+	}
+	if len(c.Targets) != 0 && len(c.Targets) != len(c.Critics) {
+		return nil, fmt.Errorf("sac: checkpoint has %d targets for %d critics", len(c.Targets), len(c.Critics))
+	}
+	if c.AlphaVariance < 0 || c.AlphaStep < 0 {
+		return nil, errors.New("sac: checkpoint temperature optimizer state is not valid")
+	}
+	return &c, nil
+}
+
+// netBytes stores a network in the gopher-learn format. Writing to a buffer
+// cannot fail, and the networks of a run are always storable.
+func netBytes(n *nn.Network) []byte {
+	var buf bytes.Buffer
+	must.OK(persist.WriteNetwork(&buf, n))
+	return buf.Bytes()
+}
+
+// readNet reads a stored network; what names it in the error.
+func readNet(b []byte, what string) (*nn.Network, error) {
+	n, err := persist.ReadNetwork(bytes.NewReader(b))
+	if err != nil {
+		return nil, fmt.Errorf("sac: checkpoint %s: %w", what, err)
+	}
+	return n, nil
+}
+
+// optBytes stores an optimizer; every optimizer of a run can be stored.
+func optBytes(s nn.Step) []byte {
+	b, err := nn.MarshalOptimizer(s.Optimizer)
+	must.OK(err)
+	return b
+}
+
+// readOpt reads a stored optimizer; what names it in the error.
+// checkShape refuses a stored network whose sizes differ from the config's.
+func checkShape(n *nn.Network, in, out int, what string) error {
+	if n.InputSize() != in || n.OutputSize() != out {
+		return fmt.Errorf("sac: checkpoint %s takes %d values and gives %d, the config needs %d and %d",
+			what, n.InputSize(), n.OutputSize(), in, out)
+	}
+	return nil
+}
+
+// readOpt reads a stored optimizer; what names it in the error.
+func readOpt(b []byte, what string) (nn.Optimizer, error) {
+	o, err := nn.UnmarshalOptimizer(b)
+	if err != nil {
+		return nil, fmt.Errorf("sac: checkpoint %s optimizer: %w", what, err)
+	}
+	return o, nil
+}
+
+// runState is what a run holds between steps; a checkpoint saves it.
+type runState struct {
+	obs        []float64
+	actor      *nn.Network
+	ens        *ensemble
+	c1, c2     *nn.Network
+	t1, t2     *nn.Network
+	step1      nn.Step
+	step2      nn.Step
+	actorStep  nn.Step
+	logAlpha   float64
+	alphaOpt   scalarAdam
+	buffer     *transition.Log
+	warmPrev   []float64
+	res        *Result
+	episode    float64
+	episodeLog []transition.Transition
+	envSrc     *rand.PCG
+	netSrc     *rand.PCG
+	exploreSrc *rand.PCG
+	batchSrc   *rand.PCG
+	netRng     *rand.Rand
+	exploreRng *rand.Rand
+	pred       *infer.Cache
+	center     []float64
+	scale      []float64
+	e          env.Env
+}
+
+// checkpoint copies the run state into a Checkpoint.
+func (s runState) checkpoint() (*Checkpoint, error) {
+	c := &Checkpoint{
+		Steps: s.res.Steps, Updates: s.res.Updates,
+		Obs:     slices.Clone(s.obs),
+		Episode: s.episode, Returns: slices.Clone(s.res.Returns),
+		EpisodeLog:  slices.Clone(s.episodeLog),
+		Buffer:      s.buffer.State(),
+		Ensemble:    s.ens != nil,
+		LogAlpha:    s.logAlpha,
+		AlphaMoment: s.alphaOpt.m, AlphaVariance: s.alphaOpt.v, AlphaStep: s.alphaOpt.t,
+		WarmPrev: slices.Clone(s.warmPrev),
+	}
+	var err error
+	actor := s.actor
+	if s.ens != nil {
+		actor = s.ens.actor
+	}
+	c.Actor = netBytes(actor)
+	actorStep := s.actorStep
+	if s.ens != nil {
+		actorStep = s.ens.actorStep
+	}
+	c.ActorOpt = optBytes(actorStep)
+	critics, targets, steps := []*nn.Network{s.c1, s.c2}, []*nn.Network{s.t1, s.t2}, []nn.Step{s.step1, s.step2}
+	if s.ens != nil {
+		critics, targets, steps = s.ens.critics, s.ens.targets, s.ens.steps
+	}
+	for i, cr := range critics {
+		c.Critics = append(c.Critics, netBytes(cr))
+		c.CriticOpts = append(c.CriticOpts, optBytes(steps[i]))
+	}
+	for _, t := range targets {
+		if t == nil {
+			c.Targets = append(c.Targets, nil)
+			continue
+		}
+		c.Targets = append(c.Targets, netBytes(t))
+	}
+	if !anyTarget(c.Targets) {
+		c.Targets = nil
+	}
+	// A PCG always marshals.
+	c.EnvRng, _ = s.envSrc.MarshalBinary()
+	c.NetRng, _ = s.netSrc.MarshalBinary()
+	c.ExploreRng, _ = s.exploreSrc.MarshalBinary()
+	c.BatchRng, _ = s.batchSrc.MarshalBinary()
+	c.Env, err = env.SnapshotOf(s.e)
+	if errors.Is(err, errors.ErrUnsupported) {
+		c.Env, err = nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("sac: checkpoint environment: %w", err)
+	}
+	return c, nil
+}
+
+func anyTarget(ts [][]byte) bool {
+	for _, t := range ts {
+		if t != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// restore rebuilds the run state of c for cfg. The random sources are set in
+// place; the networks and optimizers are the stored ones.
+func (c *Checkpoint) restore(e env.Env, cfg Config, dim int, s runState) (runState, error) {
+	for _, src := range []struct {
+		s    *rand.PCG
+		b    []byte
+		what string
+	}{{s.envSrc, c.EnvRng, "environment"}, {s.netSrc, c.NetRng, "network"},
+		{s.exploreSrc, c.ExploreRng, "exploration"}, {s.batchSrc, c.BatchRng, "batch"}} {
+		if err := src.s.UnmarshalBinary(src.b); err != nil {
+			return runState{}, fmt.Errorf("sac: checkpoint %s random source: %w", src.what, err)
+		}
+	}
+	if d := e.ObservationSpace().Dim(); len(c.Obs) != d {
+		return runState{}, fmt.Errorf("sac: checkpoint observation has %d elements, the environment has %d", len(c.Obs), d)
+	}
+	if len(c.WarmPrev) != dim {
+		return runState{}, fmt.Errorf("sac: checkpoint warm-up state has %d elements, the action space has %d", len(c.WarmPrev), dim)
+	}
+	if c.Ensemble != cfg.ensembleOn() {
+		return runState{}, errors.New("sac: checkpoint and config disagree on the critics (quantiles or CrossQ); resume with the config the run was started with")
+	}
+	od := e.ObservationSpace().Dim()
+	actor, err := readNet(c.Actor, "actor")
+	if err != nil {
+		return runState{}, err
+	}
+	if err := checkShape(actor, od, 2*dim, "actor"); err != nil {
+		return runState{}, err
+	}
+	// Critics take the observation and the action and give one value, or one
+	// per quantile in the quantile form.
+	outs := 1
+	if cfg.ensembleOn() {
+		outs = max(cfg.Quantiles, 1)
+	}
+	actorOpt, err := readOpt(c.ActorOpt, "actor")
+	if err != nil {
+		return runState{}, err
+	}
+	out := runState{
+		actor: actor, logAlpha: c.LogAlpha,
+		alphaOpt: scalarAdam{m: c.AlphaMoment, v: c.AlphaVariance, t: c.AlphaStep},
+		warmPrev: slices.Clone(c.WarmPrev), episode: c.Episode,
+		episodeLog: slices.Clone(c.EpisodeLog),
+		res:        &Result{Actor: actor, Steps: c.Steps, Updates: c.Updates, Returns: slices.Clone(c.Returns)},
+		envSrc:     s.envSrc, netSrc: s.netSrc, exploreSrc: s.exploreSrc, batchSrc: s.batchSrc,
+		netRng: s.netRng, exploreRng: s.exploreRng, e: e,
+	}
+	if c.Env != nil {
+		if err := env.RestoreOf(e, c.Env); err != nil {
+			return runState{}, fmt.Errorf("sac: checkpoint environment: %w", err)
+		}
+		out.obs = slices.Clone(c.Obs)
+	} // else obs stays nil: the run starts a new episode
+	if out.buffer, err = transition.RestoreLog(c.Buffer); err != nil {
+		return runState{}, fmt.Errorf("sac: checkpoint replay: %w", err)
+	}
+	if out.buffer.Capacity() != cfg.BufferSize {
+		return runState{}, fmt.Errorf("sac: checkpoint replay holds %d transitions, the config %d", out.buffer.Capacity(), cfg.BufferSize)
+	}
+	actorStep := nn.Step{Optimizer: actorOpt, LearningRate: cfg.LearningRate, ClipNorm: cfg.MaxGradNorm, Rand: s.netRng}
+	critics, steps := make([]*nn.Network, len(c.Critics)), make([]nn.Step, len(c.Critics))
+	for i := range c.Critics {
+		if critics[i], err = readNet(c.Critics[i], "critic"); err != nil {
+			return runState{}, err
+		}
+		if err := checkShape(critics[i], od+dim, outs, "critic"); err != nil {
+			return runState{}, err
+		}
+		o, err := readOpt(c.CriticOpts[i], "critic")
+		if err != nil {
+			return runState{}, err
+		}
+		steps[i] = nn.Step{Optimizer: o, LearningRate: cfg.LearningRate, ClipNorm: cfg.MaxGradNorm, Rand: s.netRng}
+	}
+	targets := make([]*nn.Network, len(c.Critics))
+	for i := range c.Targets {
+		if c.Targets[i] != nil {
+			if targets[i], err = readNet(c.Targets[i], "target"); err != nil {
+				return runState{}, err
+			}
+			if err := checkShape(targets[i], od+dim, outs, "target"); err != nil {
+				return runState{}, err
+			}
+		}
+	}
+	if cfg.ensembleOn() {
+		ens := newEnsemble(cfg, s.pred, actor, e.ObservationSpace().Dim(), dim, s.center, s.scale,
+			rand.New(rand.NewPCG(0, 0)), s.exploreRng)
+		if len(critics) != len(ens.critics) {
+			return runState{}, fmt.Errorf("sac: checkpoint has %d critics, the config builds %d", len(critics), len(ens.critics))
+		}
+		ens.actorStep = actorStep
+		ens.critics, ens.steps, ens.targets = critics, steps, targets
+		if cfg.CrossQ {
+			ens.targets = nil
+		}
+		out.ens = ens
+		return out, nil
+	}
+	if len(critics) != 2 {
+		return runState{}, fmt.Errorf("sac: checkpoint has %d critics, the two-critic form has 2", len(critics))
+	}
+	out.c1, out.c2 = critics[0], critics[1]
+	out.t1, out.t2 = targets[0], targets[1]
+	out.actorStep, out.step1, out.step2 = actorStep, steps[0], steps[1]
+	return out, nil
+}

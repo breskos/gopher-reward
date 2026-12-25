@@ -14,6 +14,7 @@ import (
 	"github.com/breskos/gopher-learn/persist"
 	"github.com/breskos/gopher-reward/env"
 	"github.com/breskos/gopher-reward/internal/infer"
+	"github.com/breskos/gopher-reward/internal/must"
 	"github.com/breskos/gopher-reward/transition"
 )
 
@@ -114,12 +115,10 @@ type learnerState struct {
 	SigOpt []byte    `json:"sig_optimizer,omitempty"`
 }
 
-func netBytes(n *nn.Network) ([]byte, error) {
+func netBytes(n *nn.Network) []byte {
 	var buf bytes.Buffer
-	if err := persist.WriteNetwork(&buf, n); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	must.OK(persist.WriteNetwork(&buf, n)) // writing to a buffer cannot fail
+	return buf.Bytes()
 }
 
 func readNet(b []byte, what string) (*nn.Network, error) {
@@ -133,26 +132,16 @@ func readNet(b []byte, what string) (*nn.Network, error) {
 func saveLearner(l learner) (learnerState, error) {
 	switch v := l.(type) {
 	case *plainLearner:
-		b, err := netBytes(v.q)
-		return learnerState{Kind: "plain", Q: b}, err
+		return learnerState{Kind: "plain", Q: netBytes(v.q)}, nil
 	case *netLearner:
-		trunk, err := netBytes(v.trunk)
-		if err != nil {
-			return learnerState{}, err
-		}
-		head, err := netBytes(v.head)
-		if err != nil {
-			return learnerState{}, err
-		}
-		s := learnerState{Kind: "net", Trunk: trunk, Head: head, Noisy: v.noisy}
+		s := learnerState{Kind: "net", Trunk: netBytes(v.trunk), Head: netBytes(v.head), Noisy: v.noisy}
 		if v.noisy {
 			s.SigW, s.SigB = slices.Clone(v.sigW), slices.Clone(v.sigB)
 			s.EpsIn, s.EpsOut = slices.Clone(v.epsIn), slices.Clone(v.epsOut)
 			if v.sigOpt != nil { // a target network does not train the noise, so it has none
-				s.SigOpt, err = nn.MarshalOptimizer(v.sigOpt)
-				if err != nil {
-					return learnerState{}, err
-				}
+				b, err := nn.MarshalOptimizer(v.sigOpt)
+				must.OK(err) // every optimizer of a run can be stored
+				s.SigOpt = b
 			}
 		}
 		return s, nil
@@ -231,9 +220,7 @@ func saveReplay(r *replay) (replayState, error) {
 
 func restoreReplay(cfg Config, s replayState) (*replay, error) {
 	r, err := newReplay(cfg.BufferSize, cfg.Prioritized, cfg.PriorityAlpha)
-	if err != nil {
-		return nil, err
-	}
+	must.OK(err) // the config was checked: the buffer size and alpha are valid
 	if s.Prioritized != cfg.Prioritized {
 		return nil, errors.New("dqn: checkpoint and config disagree on Prioritized")
 	}
@@ -327,9 +314,8 @@ func (s runState) checkpoint() (*Checkpoint, error) {
 		c.Best, c.BestScore = &b, s.bestScore
 	}
 	c.BestStep = s.res.BestStep
-	if c.Optimizer, err = nn.MarshalOptimizer(s.step.Optimizer); err != nil {
-		return nil, fmt.Errorf("dqn: checkpoint optimizer: %w", err)
-	}
+	c.Optimizer, err = nn.MarshalOptimizer(s.step.Optimizer)
+	must.OK(err) // every optimizer of a run can be stored
 	if c.Replay, err = saveReplay(s.buffer); err != nil {
 		return nil, err
 	}
@@ -337,9 +323,8 @@ func (s runState) checkpoint() (*Checkpoint, error) {
 		dst *[]byte
 		s   *rand.PCG
 	}{{&c.EnvRng, s.envSrc}, {&c.NetRng, s.netSrc}, {&c.ExploreRng, s.exploreSrc}, {&c.BatchRng, s.batchSrc}} {
-		if *src.dst, err = marshalSource(src.s); err != nil {
-			return nil, err
-		}
+		*src.dst, err = marshalSource(src.s)
+		must.OK(err) // a PCG always marshals
 	}
 	c.Env, err = env.SnapshotOf(s.e)
 	if errors.Is(err, errors.ErrUnsupported) {

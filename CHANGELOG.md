@@ -1,6 +1,15 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [Unreleased] v0.24.0 Checkpoints and resume (dqn, sac, td3)
+
+### Added
+- **`dqn.Resume`, `sac.Resume`, `td3.Resume`** with `Config.CheckpointEvery` and `Config.OnCheckpoint`: a run resumes bit for bit from any of its checkpoints. The replay log is saved (`transition.Log.State` and `transition.RestoreLog`), with the priority tree of prioritized replay, the n-step window, the temperature, and the random sources. Guide: [docs/checkpoints.md](docs/checkpoints.md).
+- **`envs.Pendulum` snapshot** (`Snapshot`, `Restore`), so that the pendulum can be resumed mid-episode.
+
+### Known limits
+- Coverage of `sac` (93 %), `dqn` (93 %) and `td3` (83 %) is below the 95 % target; the gaps are older code paths.
+
 ## [Unreleased] v0.26.0 Structured spaces (part: spaces)
 
 ### Added

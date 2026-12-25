@@ -39,7 +39,7 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | v0.23.0 | Observation normalization with saved statistics | done; the scaling gate's first clause is not met, a second gate with shifted inputs is met |
 | v0.24.0 | Checkpoints and resume of training runs | partly done: `pg` (PPO, A2C, TRPO); `dqn`, `sac`, `td3` open |
 | v0.25.0 | Constrained reinforcement learning | partly done: PPO with a cost; the return clause of the gate is not met; SAC open |
-| v0.26.0 | Structured spaces: dictionary and tuple observations, multi-discrete actions | planned (A) |
+| v0.26.0 | Structured spaces | partly done: the spaces are in; PPO and branching DQN on multi-discrete actions are open |
 | v0.27.0 | Rainbow as one configuration, measured | planned (B) |
 | v0.28.0 | Advantage-weighted behaviour cloning (MARWIL) | planned (B) |
 | v0.29.0 | Randomized ensembled double Q-learning (REDQ) | planned (B) |
@@ -314,7 +314,8 @@ Goal: services have structured inputs and several decisions at once. The spaces 
 - **Done in this version:** `space.Dict` and `space.Tuple` for observations, flattened in a fixed order with one-hot encoding for discrete parts; `space.MultiDiscrete` and `space.MultiBinary`.
 - **Done in this version:** multi-discrete actions for PPO (one categorical head per dimension) and for DQN (branching: one head per dimension); masks per dimension.
 - **Gate:** a test environment with two discrete dimensions and one best pair is solved by PPO and by branching DQN; the dictionary observation gives the same return as the flat one.
-- **Breaking:** the `Space` interface gains methods. The changelog lists the migration.
+- **Done in this version, not breaking:** the new spaces implement the existing `Space` interface, which did not change. See [docs/spaces.md](docs/spaces.md).
+- **Not done yet, open:** multi-discrete actions for PPO and branching DQN, and their gate.
 
 ## v0.27.0 — Rainbow as one configuration
 

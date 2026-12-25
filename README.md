@@ -79,6 +79,7 @@ These are listed in [IDEAS.md](IDEAS.md) with the reason and what would have to 
 - Environments with a known best policy for tests, and seeded: the same seed gives the same episodes, bit for bit. [Guide](docs/environments.md)
 - Observation normalization with running statistics that are saved with the policy and frozen for serving. [Guide](docs/normalization.md)
 - Checkpoints of policy-gradient runs (PPO, A2C, TRPO): interrupted training resumes bit for bit, with the networks, the optimizers and the episode in progress. [Guide](docs/checkpoints.md)
+- Structured spaces: multi-discrete and multi-binary values, and dictionary and tuple spaces with one-hot encoding. [Guide](docs/spaces.md). Algorithms train on them once v0.26 is complete.
 - Constrained PPO: a cost per step next to the reward, and a limit on the mean cost per episode learned with a Lagrange multiplier. [Guide](docs/constraints.md)
 
 ### Tooling and interop

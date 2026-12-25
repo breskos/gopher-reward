@@ -1,6 +1,16 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [Unreleased] v0.24.0 Checkpoints and resume (pg)
+
+### Added
+- **`pg.Checkpoint`, `pg.Resume`, `pg.ReadCheckpoint`:** `pg.Config.CheckpointEvery` with `OnCheckpoint` writes a checkpoint every N updates; `Resume` continues a run from one. A checkpoint holds the networks, the optimizers, the random sources, the counters, the returns and, for an environment with a snapshot, the episode in progress. Guide: [docs/checkpoints.md](docs/checkpoints.md).
+- **`env.Snapshotter`:** the optional interface for saving an environment's state; the cart-pole and `env.TimeLimit` (over a snapshotting environment) implement it.
+
+### Known limits
+- Only `pg` (PPO, A2C, TRPO) supports checkpoints. `dqn`, `sac` and `td3` follow when their replay logs can be saved.
+- Without an environment snapshot a resume starts a new episode.
+
 ## [Unreleased] v0.22.0 Sequential off-policy evaluation
 
 ### Added

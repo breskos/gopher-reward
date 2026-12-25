@@ -1,0 +1,277 @@
+package pg
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math/rand/v2"
+
+	"github.com/breskos/gopher-learn/nn"
+	"github.com/breskos/gopher-learn/persist"
+	"github.com/breskos/gopher-reward/env"
+	"github.com/breskos/gopher-reward/internal/must"
+	"github.com/breskos/gopher-reward/space"
+)
+
+// checkpointVersion is the version of the checkpoint format. ReadCheckpoint reads
+// only this version.
+const checkpointVersion = 1
+
+// Checkpoint is the state of a training run at the end of an update: the two
+// networks, the optimizers, the three random sources, the counters and the
+// returns so far, and the state of the environment when it has one (see
+// [env.Snapshotter]). Resume continues the run from it.
+//
+// A checkpoint is complete: it holds copies of the networks and the optimizer
+// states as they were when it was taken. The normalization statistics of
+// [env.NormalizeObs] are not part of it; save them with [env.ObsStats.Save] and
+// give the restored statistics to the wrapper when resuming.
+type Checkpoint struct {
+	method        Method
+	actions, dim  int
+	steps, update int
+	obs           []float64
+	episodeReturn float64
+	returns       []float64
+	valueMean     float64
+	valueStd      float64
+	actor, critic []byte // the networks, in the gopher-learn format
+	actorOpt      []byte // nn.MarshalOptimizer
+	criticOpt     []byte
+	envRng        []byte // rand.PCG, binary
+	netRng        []byte
+	batchRng      []byte
+	envState      []byte // nil when the environment has no snapshot
+}
+
+// Steps returns the environment steps the run had taken.
+func (c *Checkpoint) Steps() int { return c.steps }
+
+// Updates returns the number of updates the run had completed.
+func (c *Checkpoint) Updates() int { return c.update }
+
+// HasEnvState reports whether the checkpoint holds the state of the environment.
+// Without it a resumed run starts a new episode, so its returns differ from an
+// uninterrupted run.
+func (c *Checkpoint) HasEnvState() bool { return c.envState != nil }
+
+// checkpointFile is the stored form. Byte slices are written as base64 by
+// encoding/json.
+type checkpointFile struct {
+	Version       int       `json:"version"`
+	Method        int       `json:"method"`
+	Actions       int       `json:"actions"`
+	Dim           int       `json:"dim"`
+	Steps         int       `json:"steps"`
+	Update        int       `json:"update"`
+	Obs           []float64 `json:"obs"`
+	EpisodeReturn float64   `json:"episode_return"`
+	Returns       []float64 `json:"returns"`
+	ValueMean     float64   `json:"value_mean"`
+	ValueStd      float64   `json:"value_std"`
+	Actor         []byte    `json:"actor"`
+	Critic        []byte    `json:"critic"`
+	ActorOpt      []byte    `json:"actor_optimizer"`
+	CriticOpt     []byte    `json:"critic_optimizer"`
+	EnvRng        []byte    `json:"env_rng"`
+	NetRng        []byte    `json:"net_rng"`
+	BatchRng      []byte    `json:"batch_rng"`
+	EnvState      []byte    `json:"env_state,omitempty"`
+}
+
+// Write stores the checkpoint as versioned JSON.
+func (c *Checkpoint) Write(w io.Writer) error {
+	return json.NewEncoder(w).Encode(checkpointFile{
+		Version: checkpointVersion, Method: int(c.method), Actions: c.actions, Dim: c.dim,
+		Steps: c.steps, Update: c.update, Obs: c.obs, EpisodeReturn: c.episodeReturn,
+		Returns: c.returns, ValueMean: c.valueMean, ValueStd: c.valueStd,
+		Actor: c.actor, Critic: c.critic, ActorOpt: c.actorOpt, CriticOpt: c.criticOpt,
+		EnvRng: c.envRng, NetRng: c.netRng, BatchRng: c.batchRng, EnvState: c.envState,
+	})
+}
+
+// ReadCheckpoint reads a checkpoint written by [Checkpoint.Write]. It checks the
+// version and the fields it can check before the run starts; the networks and
+// the optimizer states are checked when the run resumes.
+func ReadCheckpoint(r io.Reader) (*Checkpoint, error) {
+	var f checkpointFile
+	dec := json.NewDecoder(r)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&f); err != nil {
+		return nil, fmt.Errorf("pg: checkpoint: %w", err)
+	}
+	if f.Version != checkpointVersion {
+		return nil, fmt.Errorf("pg: checkpoint version %d is not supported; this library reads version %d", f.Version, checkpointVersion)
+	}
+	m := Method(f.Method)
+	if m != PPO && m != A2C && m != TRPO {
+		return nil, fmt.Errorf("pg: checkpoint has method %d; it must be PPO, A2C or TRPO", f.Method)
+	}
+	if (f.Actions > 0) == (f.Dim > 0) {
+		return nil, fmt.Errorf("pg: checkpoint has %d actions and a Box of %d dimensions; a run has one or the other", f.Actions, f.Dim)
+	}
+	if f.Actions < 0 || f.Dim < 0 {
+		return nil, errors.New("pg: checkpoint has a negative action count or dimension")
+	}
+	if f.Steps < 0 || f.Update < 0 {
+		return nil, fmt.Errorf("pg: checkpoint has %d steps and %d updates; both must be zero or more", f.Steps, f.Update)
+	}
+	if len(f.Obs) == 0 {
+		return nil, errors.New("pg: checkpoint has no observation")
+	}
+	if !(f.ValueStd > 0) {
+		return nil, fmt.Errorf("pg: checkpoint value deviation is %v; it must be positive", f.ValueStd)
+	}
+	for name, b := range map[string][]byte{
+		"actor": f.Actor, "critic": f.Critic, "actor optimizer": f.ActorOpt, "critic optimizer": f.CriticOpt,
+		"environment random source": f.EnvRng, "network random source": f.NetRng, "batch random source": f.BatchRng,
+	} {
+		if len(b) == 0 {
+			return nil, fmt.Errorf("pg: checkpoint has no %s", name)
+		}
+	}
+	return &Checkpoint{
+		method: m, actions: f.Actions, dim: f.Dim, steps: f.Steps, update: f.Update,
+		obs: f.Obs, episodeReturn: f.EpisodeReturn, returns: f.Returns,
+		valueMean: f.ValueMean, valueStd: f.ValueStd,
+		actor: f.Actor, critic: f.Critic, actorOpt: f.ActorOpt, criticOpt: f.CriticOpt,
+		envRng: f.EnvRng, netRng: f.NetRng, batchRng: f.BatchRng, envState: f.EnvState,
+	}, nil
+}
+
+// runState is what a run holds between updates, the part a checkpoint saves.
+type runState struct {
+	cfg           Config
+	actions, dim  int
+	obs           []float64
+	episodeReturn float64
+	res           *Result
+	vn            valueScale
+	update        int
+	actorStep     nn.Step
+	criticStep    nn.Step
+	envSrc        *rand.PCG
+	netSrc        *rand.PCG
+	batchSrc      *rand.PCG
+	e             env.Env
+}
+
+// checkpoint copies the state of the run, as it is now, into a Checkpoint.
+func (s *runState) checkpoint() (*Checkpoint, error) {
+	actor := netBytes(s.res.Actor)
+	critic := netBytes(s.res.Critic)
+	actorOpt, err := nn.MarshalOptimizer(s.actorStep.Optimizer)
+	if err != nil {
+		return nil, fmt.Errorf("pg: checkpoint: actor optimizer: %w", err)
+	}
+	criticOpt, err := nn.MarshalOptimizer(s.criticStep.Optimizer)
+	if err != nil {
+		return nil, fmt.Errorf("pg: checkpoint: critic optimizer: %w", err)
+	}
+	envRng, err := s.envSrc.MarshalBinary() // always nil error, see the random source type
+	must.OK(err)
+	netRng, err := s.netSrc.MarshalBinary()
+	must.OK(err)
+	batchRng, err := s.batchSrc.MarshalBinary()
+	must.OK(err)
+	envState, err := env.SnapshotOf(s.e)
+	if errors.Is(err, errors.ErrUnsupported) {
+		envState, err = nil, nil // the environment has no snapshot: a resumed run starts an episode
+	}
+	if err != nil {
+		return nil, fmt.Errorf("pg: checkpoint: environment: %w", err)
+	}
+	return &Checkpoint{
+		method: s.cfg.Method, actions: s.actions, dim: s.dim,
+		steps: s.res.Steps, update: s.update,
+		obs:           append([]float64(nil), s.obs...),
+		episodeReturn: s.episodeReturn,
+		returns:       append([]float64(nil), s.res.Returns...),
+		valueMean:     s.vn.mean, valueStd: s.vn.std,
+		actor: actor, critic: critic, actorOpt: actorOpt, criticOpt: criticOpt,
+		envRng: envRng, netRng: netRng, batchRng: batchRng, envState: envState,
+	}, nil
+}
+
+// netBytes stores a network in the gopher-learn format. Writing to a buffer does
+// not fail for a network the algorithms built.
+func netBytes(n *nn.Network) []byte {
+	var buf bytes.Buffer
+	must.OK(persist.WriteNetwork(&buf, n))
+	return buf.Bytes()
+}
+
+// restoreNetwork reads a network stored by netBytes.
+func restoreNetwork(b []byte, what string) (*nn.Network, error) {
+	n, err := persist.ReadNetwork(bytes.NewReader(b))
+	if err != nil {
+		return nil, fmt.Errorf("pg: checkpoint %s: %w", what, err)
+	}
+	return n, nil
+}
+
+// restoreSource sets a random source from its binary state.
+func restoreSource(src *rand.PCG, b []byte, what string) error {
+	if err := src.UnmarshalBinary(b); err != nil {
+		return fmt.Errorf("pg: checkpoint %s random source: %w", what, err)
+	}
+	return nil
+}
+
+// restoreRun restores the run state of from for run. It returns the observation
+// the run continues from, or nil when the environment has no snapshot and the
+// episode must start again; the restored networks, counters and optimizers;
+// and the value scale and episode return the run keeps. The random sources are
+// set in place, so the generators built on them continue from the saved state.
+func restoreRun(e env.Env, cfg Config, nActs, dim int, from *Checkpoint,
+	envSrc, netSrc, batchSrc *rand.PCG, netRng *rand.Rand,
+) (obs []float64, res *Result, vn valueScale, update int, episodeReturn float64, actorStep, criticStep nn.Step, err error) {
+	switch {
+	case from.method != cfg.Method:
+		return nil, nil, vn, 0, 0, actorStep, criticStep, fmt.Errorf("pg: checkpoint was taken with %v, the config says %v", from.method, cfg.Method)
+	case from.actions != nActs || from.dim != dim:
+		return nil, nil, vn, 0, 0, actorStep, criticStep, fmt.Errorf("pg: checkpoint has %d actions and a Box of %d dimensions, the environment has %d and %d", from.actions, from.dim, nActs, dim)
+	}
+	if sp, ok := e.ObservationSpace().(space.Box); ok && len(from.obs) != sp.Dim() {
+		return nil, nil, vn, 0, 0, actorStep, criticStep, fmt.Errorf("pg: checkpoint observation has %d elements, the environment has %d", len(from.obs), sp.Dim())
+	}
+	actor, err := restoreNetwork(from.actor, "actor")
+	if err != nil {
+		return nil, nil, vn, 0, 0, actorStep, criticStep, err
+	}
+	critic, err := restoreNetwork(from.critic, "critic")
+	if err != nil {
+		return nil, nil, vn, 0, 0, actorStep, criticStep, err
+	}
+	actorOpt, err := nn.UnmarshalOptimizer(from.actorOpt)
+	if err != nil {
+		return nil, nil, vn, 0, 0, actorStep, criticStep, fmt.Errorf("pg: checkpoint actor optimizer: %w", err)
+	}
+	criticOpt, err := nn.UnmarshalOptimizer(from.criticOpt)
+	if err != nil {
+		return nil, nil, vn, 0, 0, actorStep, criticStep, fmt.Errorf("pg: checkpoint critic optimizer: %w", err)
+	}
+	if err := restoreSource(envSrc, from.envRng, "environment"); err != nil {
+		return nil, nil, vn, 0, 0, actorStep, criticStep, err
+	}
+	if err := restoreSource(netSrc, from.netRng, "network"); err != nil {
+		return nil, nil, vn, 0, 0, actorStep, criticStep, err
+	}
+	if err := restoreSource(batchSrc, from.batchRng, "batch"); err != nil {
+		return nil, nil, vn, 0, 0, actorStep, criticStep, err
+	}
+	if from.envState != nil {
+		if err := env.RestoreOf(e, from.envState); err != nil {
+			return nil, nil, vn, 0, 0, actorStep, criticStep, fmt.Errorf("pg: checkpoint environment: %w", err)
+		}
+		obs = append([]float64(nil), from.obs...)
+		episodeReturn = from.episodeReturn
+	}
+	res = &Result{Actor: actor, Critic: critic, Returns: append([]float64(nil), from.returns...), Steps: from.steps}
+	vn = valueScale{mean: from.valueMean, std: from.valueStd}
+	actorStep = nn.Step{Optimizer: actorOpt, LearningRate: cfg.LearningRate, ClipNorm: cfg.MaxGradNorm, Rand: netRng}
+	criticStep = nn.Step{Optimizer: criticOpt, LearningRate: cfg.LearningRate, ClipNorm: cfg.MaxGradNorm, Rand: netRng}
+	return obs, res, vn, from.update + 1, episodeReturn, actorStep, criticStep, nil
+}

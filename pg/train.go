@@ -113,6 +113,12 @@ type Config struct {
 	// Seed drives the environment resets, the action sampling, the weight
 	// initialization and the minibatch order.
 	Seed uint64
+	// CheckpointEvery, when positive, takes a checkpoint after every that many
+	// updates and passes it to OnCheckpoint. Zero takes none.
+	CheckpointEvery int
+	// OnCheckpoint receives each checkpoint. A non-nil error stops the run and is
+	// returned. It must be set when CheckpointEvery is positive.
+	OnCheckpoint func(*Checkpoint) error
 }
 
 // Iteration reports the progress after one rollout and its update.
@@ -155,6 +161,32 @@ type Result struct {
 // sampled actions are clipped to the bounds of the Box before they are given to
 // the environment. ctx is checked before every rollout.
 func Train(ctx context.Context, e env.Env, cfg Config, progress func(Iteration)) (*Result, error) {
+	return run(ctx, e, cfg, nil, progress)
+}
+
+// Resume continues a run from a checkpoint taken by an earlier run with the same
+// environment, Method and action space. The networks, the optimizers, the random
+// sources, the counters, the returns and, when the environment has a snapshot,
+// the episode in progress are restored, so the continued run makes the same
+// updates an uninterrupted run would have made, provided the environment is
+// deterministic given its state. The total number of steps is cfg.TotalSteps,
+// as in Train; a checkpoint at or beyond it returns the restored networks at
+// once.
+//
+// Without an environment snapshot the episode in progress is discarded and a
+// new one starts, so the returns after the resume differ from an uninterrupted
+// run. The normalization statistics of [env.NormalizeObs] are not in the
+// checkpoint; restore them separately.
+func Resume(ctx context.Context, e env.Env, cfg Config, from *Checkpoint, progress func(Iteration)) (*Result, error) {
+	if from == nil {
+		return nil, errors.New("pg: Resume needs a checkpoint; use Train to start a run without one")
+	}
+	return run(ctx, e, cfg, from, progress)
+}
+
+// run is the body of Train and Resume. With from nil it starts a run; otherwise
+// it restores the state of from.
+func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint, progress func(Iteration)) (*Result, error) {
 	var (
 		nActs int // number of discrete actions; 0 for a Box
 		dim   int // dimension of a Box action; 0 for a discrete one
@@ -178,47 +210,62 @@ func Train(ctx context.Context, e env.Env, cfg Config, progress func(Iteration))
 		return nil, errors.New("pg: ActionMask needs a discrete action space; a Box has no actions to mask")
 	}
 
-	envRng := rand.New(rand.NewPCG(cfg.Seed, 101))
-	netRng := rand.New(rand.NewPCG(cfg.Seed, 202))
-	batchRng := rand.New(rand.NewPCG(cfg.Seed, 303))
+	envSrc := rand.NewPCG(cfg.Seed, 101)
+	netSrc := rand.NewPCG(cfg.Seed, 202)
+	batchSrc := rand.NewPCG(cfg.Seed, 303)
+	envRng := rand.New(envSrc)
+	netRng := rand.New(netSrc)
+	batchRng := rand.New(batchSrc)
 
-	obs, err := e.Reset(envRng)
-	if err != nil {
-		return nil, fmt.Errorf("pg: reset: %w", err)
-	}
-	var actor *nn.Network
-	if dim == 0 {
-		actor, err = newActor(len(obs), nActs, cfg.Hidden, netRng)
+	var (
+		obs           []float64
+		actor, critic *nn.Network
+		res           *Result
+		vn            valueScale // the critic's outputs are in these units
+		update        = 1
+		actorStep     nn.Step
+		criticStep    nn.Step
+		episodeReturn float64
+	)
+	if from == nil {
+		obs, err = e.Reset(envRng)
+		if err != nil {
+			return nil, fmt.Errorf("pg: reset: %w", err)
+		}
+		if dim == 0 {
+			actor, err = newActor(len(obs), nActs, cfg.Hidden, netRng)
+		} else {
+			actor, err = newGaussianActor(len(obs), dim, cfg.Hidden, netRng)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("pg: policy: %w", err)
+		}
+		critic, err = newCritic(len(obs), cfg.Hidden, netRng)
+		if err != nil {
+			return nil, fmt.Errorf("pg: critic: %w", err)
+		}
+		res = &Result{Actor: actor, Critic: critic}
+		vn = valueScale{mean: 0, std: 1}
+		actorStep = nn.Step{Optimizer: nn.DefaultAdam(), LearningRate: cfg.LearningRate, ClipNorm: cfg.MaxGradNorm, Rand: netRng}
+		criticStep = nn.Step{Optimizer: nn.DefaultAdam(), LearningRate: cfg.LearningRate, ClipNorm: cfg.MaxGradNorm, Rand: netRng}
 	} else {
-		actor, err = newGaussianActor(len(obs), dim, cfg.Hidden, netRng)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("pg: policy: %w", err)
-	}
-	critic, err := newCritic(len(obs), cfg.Hidden, netRng)
-	if err != nil {
-		return nil, fmt.Errorf("pg: critic: %w", err)
-	}
-	actorStep := nn.Step{
-		Optimizer:    nn.DefaultAdam(),
-		LearningRate: cfg.LearningRate,
-		ClipNorm:     cfg.MaxGradNorm,
-		Rand:         netRng,
-	}
-	criticStep := nn.Step{
-		Optimizer:    nn.DefaultAdam(),
-		LearningRate: cfg.LearningRate,
-		ClipNorm:     cfg.MaxGradNorm,
-		Rand:         netRng,
+		obs, res, vn, update, episodeReturn, actorStep, criticStep, err = restoreRun(e, cfg, nActs, dim, from, envSrc, netSrc, batchSrc, netRng)
+		if err != nil {
+			return nil, err
+		}
+		actor, critic = res.Actor, res.Critic
+		if obs == nil { // no environment snapshot: the episode in progress starts again
+			obs, err = e.Reset(envRng)
+			if err != nil {
+				return nil, fmt.Errorf("pg: reset: %w", err)
+			}
+		}
 	}
 
-	res := &Result{Actor: actor, Critic: critic}
-	vn := valueScale{mean: 0, std: 1} // the critic's outputs are in these units
 	var buf rollout.Buffer
 	var masks [][]bool       // the mask of each step of the rollout; nil without ActionMask
 	pred := infer.NewCache() // the rollout's predictions, without allocating
-	episodeReturn := 0.0
-	for update := 1; res.Steps < cfg.TotalSteps; update++ {
+	for ; res.Steps < cfg.TotalSteps; update++ {
 		if err := ctx.Err(); err != nil {
 			return res, err
 		}
@@ -326,6 +373,19 @@ func Train(ctx context.Context, e env.Env, cfg Config, progress func(Iteration))
 				Epochs:     epochs,
 			})
 		}
+		if cfg.CheckpointEvery > 0 && update%cfg.CheckpointEvery == 0 {
+			cp, err := (&runState{
+				cfg: cfg, actions: nActs, dim: dim, obs: obs, episodeReturn: episodeReturn, res: res,
+				vn: vn, update: update, actorStep: actorStep, criticStep: criticStep,
+				envSrc: envSrc, netSrc: netSrc, batchSrc: batchSrc, e: e,
+			}).checkpoint()
+			if err != nil {
+				return res, err
+			}
+			if err := cfg.OnCheckpoint(cp); err != nil {
+				return res, fmt.Errorf("pg: checkpoint: %w", err)
+			}
+		}
 	}
 	return res, nil
 }
@@ -355,6 +415,12 @@ func (c Config) withDefaults() (Config, error) {
 	}
 	if c.Lambda == 0 {
 		c.Lambda = 0.95
+	}
+	if c.CheckpointEvery < 0 {
+		return c, errors.New("pg: CheckpointEvery must not be negative; zero takes no checkpoints")
+	}
+	if c.CheckpointEvery > 0 && c.OnCheckpoint == nil {
+		return c, errors.New("pg: CheckpointEvery needs OnCheckpoint, which receives the checkpoints")
 	}
 	if !(c.Gamma > 0 && c.Gamma <= 1) || !(c.Lambda >= 0 && c.Lambda <= 1) {
 		return c, errors.New("pg: Gamma must be in (0, 1] and Lambda in [0, 1]; 0.99 and 0.95 are the usual values")

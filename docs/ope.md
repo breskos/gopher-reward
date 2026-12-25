@@ -71,7 +71,7 @@ On a tabular chain with a known value, over 50 independent logs of 100 episodes 
 | --- | --- | --- | --- |
 | PDIS | 0.600 | 0.619 | −0.019 |
 | Self-normalized | 0.627 | 0.619 | +0.008 |
-| Sequential DR | 0.620 | 0.619 | +0.000 |
+| Sequential DR | 0.620 | 0.619 | +0.001 |
 | FQE, direct method | 0.619 | 0.619 | −0.001 |
 
 The gate asks for a difference below 0.05 for the first three and below 5 % for the FQE estimate, and for PDIS to stay within three standard errors. All hold.

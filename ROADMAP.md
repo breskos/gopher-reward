@@ -37,7 +37,7 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | v0.21.0 | Evaluation across seeds: IQM, bootstrap intervals, performance profiles | done |
 | v0.22.0 | Sequential off-policy evaluation: per-decision importance sampling, sequential doubly robust, fitted Q evaluation | done |
 | v0.23.0 | Observation normalization with saved statistics | partly met: the second clause of the gate holds, the first does not |
-| v0.24.0 | Checkpoints and resume of training runs | planned (A) |
+| v0.24.0 | Checkpoints and resume of training runs | partly done: `pg` (PPO, A2C, TRPO); `dqn`, `sac`, `td3` open |
 | v0.25.0 | Constrained reinforcement learning: Lagrangian PPO and SAC | planned (A) |
 | v0.26.0 | Structured spaces: dictionary and tuple observations, multi-discrete actions | planned (A) |
 | v0.27.0 | Rainbow as one configuration, measured | planned (B) |
@@ -273,7 +273,7 @@ Goal: judge a policy whose decisions depend on earlier states on logged episodes
 - **Done in this version:** fitted Q evaluation (FQE): a Q-function of the target policy fitted on the logged episodes with `nn`.
 - **Done in this version:** episode boundaries come from the `Done` flags of the log; a truncated episode is handled as documented, not silently.
 - **Not included:** a sequential guardrail in `agent`. Its events are one decision each, so the guardrail stays one-step; the sequential estimators judge candidates on logged episodes.
-- **Gate:** on a chain environment with known values, each estimator's mean over 50 independent logs is within 0.05 of the true value; the FQE estimate is within 5 % of the exact value; PDIS shows no bias beyond three standard errors. Met: the differences are −0.019 (PDIS), +0.008 (self-normalized), +0.000 (sequential DR) and −0.001 (FQE); see [docs/ope.md](docs/ope.md#gate).
+- **Gate:** on a chain environment with known values, each estimator's mean over 50 independent logs is within 0.05 of the true value; the FQE estimate is within 5 % of the exact value; PDIS shows no bias beyond three standard errors. Met: the differences are −0.019 (PDIS), +0.008 (self-normalized), +0.001 (sequential DR) and −0.001 (FQE); see [docs/ope.md](docs/ope.md#gate).
 
 ## v0.23.0 — Observation normalization
 
@@ -290,10 +290,11 @@ Goal: a policy sees inputs on a usable scale, and serving uses exactly the scale
 
 Goal: a long training run survives an interruption and continues as if it had not stopped.
 
-- **Done in this version:** a checkpoint holds the networks, the optimizer state (`nn.MarshalOptimizer`), the step and update counters, the returns so far, the generator state, and for off-policy learners the replay log.
-- **Done in this version:** `Config.Checkpoint` for `pg`, `dqn`, `sac` and `td3` writes a checkpoint every N steps, and `Resume` continues from one. Resume happens at iteration boundaries.
-- **Gate:** for each algorithm, a run interrupted at a boundary and resumed gives the same returns as an uninterrupted run with the same seed, bit for bit.
-- **Not included:** resuming in the middle of a rollout.
+- **Done in this version:** a checkpoint holds the networks, the optimizer state (`nn.MarshalOptimizer`), the update and step counters, the returns so far, the three random sources and, when the environment has one, the state of the episode in progress (`env.Snapshotter`; cart-pole and the time limit have one). `pg.Checkpoint` is written and read as versioned JSON and checked on read.
+- **Done in this version:** `Config.CheckpointEvery` with `Config.OnCheckpoint` for `pg` writes a checkpoint every N updates, and `pg.Resume` continues from one. Resume happens at update boundaries.
+- **Gate, `pg`, met:** a run resumed from any of its checkpoints (after a save and a load) gives the same steps, the same returns and the same networks as the uninterrupted run with the same seed, bit for bit, for PPO, A2C and TRPO on cart-pole. Checked also that skipping the restore of the batch generator makes the test fail.
+- **Not done yet, open:** `dqn`, `sac` and `td3` (the replay log is not saved yet, so their gate is not run). Without an environment snapshot a resume starts a new episode; the test shows this path.
+- **Not included:** resuming in the middle of a rollout; the normalization statistics (save them with `ObsStats.Save`).
 
 ## v0.25.0 — Constrained reinforcement learning
 

@@ -17,7 +17,7 @@
 | Off-policy evaluation (v0.22) | Importance sampling, self-normalized, sequential doubly robust, fitted Q evaluation; the chain gate is met | Confidence intervals for the sequential estimators are bootstrap intervals over episodes | [ope](docs/ope.md) |
 | Observation normalization (v0.23) | Running statistics saved with the policy, frozen for serving | The scaling gate's first clause is not met (PPO also solves the scaled cart-pole without normalization); the shifted-input gate is met | [normalization](docs/normalization.md) |
 | Checkpoints and resume (v0.24) | PPO, A2C, TRPO, DQN (all variants), SAC and TD3 resume bit for bit; the replay log, the networks, the optimizers and the random sources are saved | Coverage of `sac`, `dqn` and `td3` is below the 95 % target; without an environment snapshot a resume starts a new episode | [checkpoints](docs/checkpoints.md) |
-| Constrained learning (v0.25) | PPO with a cost per step and a Lagrange multiplier; the cost clause of its gate is met | The return clause is not met at the gate's limit (returns 9 to 30 % below the unconstrained run); SAC is not yet covered | [constraints](docs/constraints.md) |
+| Constrained learning (v0.25) | PPO with a cost per step and a Lagrange multiplier (cost clause met); Lagrangian SAC implemented | PPO return clause not met at the gate's limit (17 to 33 % below the unconstrained run); the SAC gate passes but its limit never binds, so the dual step is not yet shown to work | [constraints](docs/constraints.md) |
 | Structured spaces (v0.26) | `MultiDiscrete`, `MultiBinary`, `Dict`, `Tuple` with one-hot encoding; branching DQN on multi-discrete actions (`dqn.TrainBranching`) | PPO does not train on multi-discrete actions yet; `pg.Train` rejects them | [spaces](docs/spaces.md), [branching](docs/branching.md) |
 | Rainbow preset (v0.27) | `dqn.Rainbow()`: double, dueling, n-step, noisy, prioritized, quantile networks | Gate on cart-pole is reported in the guide; the grid-goal part is not run yet | [dqn](docs/dqn.md) |
 | Metrics (v0.34) | Counters, gauges, histograms, registry, `/metrics` handler in the exposition format | Agent and training loops do not export their counters yet; no labels | [metrics](docs/metrics.md) |
@@ -98,7 +98,7 @@ These are listed in [IDEAS.md](IDEAS.md) with the reason and what would have to 
 - Observation normalization with running statistics that are saved with the policy and frozen for serving. [Guide](docs/normalization.md)
 - Checkpoints of PPO, A2C, TRPO, DQN, SAC and TD3: interrupted training resumes bit for bit, with the networks, the optimizers, the replay log and the episode in progress. [Guide](docs/checkpoints.md)
 - Structured spaces: multi-discrete and multi-binary values, and dictionary and tuple spaces with one-hot encoding. [Guide](docs/spaces.md). Branching DQN trains on multi-discrete actions. [Guide](docs/branching.md)
-- Constrained learning: a cost per step next to the reward, and a limit on the mean cost per episode learned with a Lagrange multiplier, for PPO. [Guide](docs/constraints.md)
+- Constrained learning: a cost per step next to the reward, and a limit on the mean cost per episode learned with a Lagrange multiplier, for PPO and SAC. [Guide](docs/constraints.md)
 - Rainbow as one configuration: `dqn.Rainbow()`. [Guide](docs/dqn.md)
 
 ### Tooling and interop

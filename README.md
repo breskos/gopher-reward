@@ -6,7 +6,23 @@
 
 **Reinforcement learning for decisions inside Go services.** Pure Go, no cgo, no GPU, no Python process. The policies are small networks you can embed, save, check and export.
 
-> **Status:** early. Versions v0.1.0 to v0.19.0 are in place, v0.20.0 is the release candidate of the documentation, and v0.21.0 to v0.37.0 are planned before the stable API. Nothing is released yet, and v1.0.0 waits for those versions and the API review. The [roadmap](ROADMAP.md) describes what each version adds and the [changelog](CHANGELOG.md) what has changed.
+> **Status:** early, not released. Versions v0.1.0 to v0.20.0 are in place. Versions v0.21 to v0.25 are merged, v0.26 is partly done, and v0.27 to v0.37 plus the stable API (v1.0.0) are still planned. The table below says what works today and what does not. The [roadmap](ROADMAP.md) describes each version and [CHANGELOG.md](CHANGELOG.md) what has changed.
+
+### What works today, and what does not yet
+
+| Area | Works | Not yet, or with a known limit | Guide |
+| --- | --- | --- | --- |
+| Agents in production: decisions per request, delayed rewards, drift, guarded policy swap, metrics | Yes (v0.1 to v0.19) | Export and persistence error messages are being made uniform | [agents](docs/agents.md) |
+| Judging an algorithm on several seeds (v0.21) | Interquartile mean, stratified bootstrap intervals, performance profiles, probability of improvement | Plots are not included | [stats](docs/stats.md) |
+| Off-policy evaluation (v0.22) | Importance sampling, self-normalized, sequential doubly robust, fitted Q evaluation; the chain gate is met | Confidence intervals for the sequential estimators are bootstrap intervals over episodes | [ope](docs/ope.md) |
+| Observation normalization (v0.23) | Running statistics saved with the policy, frozen for serving | The scaling gate's first clause is not met (PPO also solves the scaled cart-pole without normalization); the shifted-input gate is met | [normalization](docs/normalization.md) |
+| Checkpoints and resume (v0.24) | PPO, A2C and TRPO resume bit for bit on cart-pole | `dqn`, `sac` and `td3` have no checkpoints yet; resume starts a new episode without an environment snapshot | [checkpoints](docs/checkpoints.md) |
+| Constrained learning (v0.25) | PPO with a cost per step and a Lagrange multiplier; the cost clause of its gate is met | The return clause is not met at the gate's limit (returns 9 to 30 % below the unconstrained run); SAC is not yet covered | [constraints](docs/constraints.md) |
+| Structured spaces (v0.26) | `MultiDiscrete`, `MultiBinary`, `Dict`, `Tuple` with one-hot encoding | PPO and branching DQN do not train on multi-discrete actions yet; `pg.Train` rejects them | [spaces](docs/spaces.md) |
+| Rainbow, MARWIL, REDQ, async actors, tuning, bandits, metrics, recurrent DQN, RND, gSDE (v0.27 to v0.37) | Not yet | Planned in the roadmap, in this order | [roadmap](ROADMAP.md) |
+| Stable API (v1.0.0) | Not yet | Waits for v0.37 and an API review; no release before that | [roadmap](ROADMAP.md) |
+
+Every row with a gate reports the gate result, met or not, in its guide and in the roadmap; a gate is not changed to fit a result.
 
 ## What it is for
 

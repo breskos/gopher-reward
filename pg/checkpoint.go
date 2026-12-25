@@ -44,6 +44,10 @@ type Checkpoint struct {
 	netRng        []byte
 	batchRng      []byte
 	envState      []byte // nil when the environment has no snapshot
+	lambda        float64
+	episodeCost   float64
+	costCritic    []byte // nil without a Constraint
+	costOpt       []byte
 }
 
 // Steps returns the environment steps the run had taken.
@@ -79,6 +83,10 @@ type checkpointFile struct {
 	NetRng        []byte    `json:"net_rng"`
 	BatchRng      []byte    `json:"batch_rng"`
 	EnvState      []byte    `json:"env_state,omitempty"`
+	Lambda        float64   `json:"lambda,omitempty"`
+	EpisodeCost   float64   `json:"episode_cost,omitempty"`
+	CostCritic    []byte    `json:"cost_critic,omitempty"`
+	CostOpt       []byte    `json:"cost_optimizer,omitempty"`
 }
 
 // Write stores the checkpoint as versioned JSON.
@@ -89,6 +97,7 @@ func (c *Checkpoint) Write(w io.Writer) error {
 		Returns: c.returns, ValueMean: c.valueMean, ValueStd: c.valueStd,
 		Actor: c.actor, Critic: c.critic, ActorOpt: c.actorOpt, CriticOpt: c.criticOpt,
 		EnvRng: c.envRng, NetRng: c.netRng, BatchRng: c.batchRng, EnvState: c.envState,
+		Lambda: c.lambda, EpisodeCost: c.episodeCost, CostCritic: c.costCritic, CostOpt: c.costOpt,
 	})
 }
 
@@ -138,6 +147,7 @@ func ReadCheckpoint(r io.Reader) (*Checkpoint, error) {
 		valueMean: f.ValueMean, valueStd: f.ValueStd,
 		actor: f.Actor, critic: f.Critic, actorOpt: f.ActorOpt, criticOpt: f.CriticOpt,
 		envRng: f.EnvRng, netRng: f.NetRng, batchRng: f.BatchRng, envState: f.EnvState,
+		lambda: f.Lambda, episodeCost: f.EpisodeCost, costCritic: f.CostCritic, costOpt: f.CostOpt,
 	}, nil
 }
 
@@ -156,6 +166,7 @@ type runState struct {
 	netSrc        *rand.PCG
 	batchSrc      *rand.PCG
 	e             env.Env
+	lg            *lagrange // nil without a Constraint
 }
 
 // checkpoint copies the state of the run, as it is now, into a Checkpoint.
@@ -183,7 +194,18 @@ func (s *runState) checkpoint() (*Checkpoint, error) {
 	if err != nil {
 		return nil, fmt.Errorf("pg: checkpoint: environment: %w", err)
 	}
+	var costCritic, costOpt []byte
+	var lambda, episodeCost float64
+	if s.lg != nil {
+		costCritic = netBytes(s.lg.critic)
+		costOpt, err = nn.MarshalOptimizer(s.lg.step.Optimizer)
+		if err != nil {
+			return nil, fmt.Errorf("pg: checkpoint: cost optimizer: %w", err)
+		}
+		lambda, episodeCost = s.lg.lambda, s.lg.episodeCost
+	}
 	return &Checkpoint{
+		lambda: lambda, episodeCost: episodeCost, costCritic: costCritic, costOpt: costOpt,
 		method: s.cfg.Method, actions: s.actions, dim: s.dim,
 		steps: s.res.Steps, update: s.update,
 		obs:           append([]float64(nil), s.obs...),
@@ -274,4 +296,28 @@ func restoreRun(e env.Env, cfg Config, nActs, dim int, from *Checkpoint,
 	actorStep = nn.Step{Optimizer: actorOpt, LearningRate: cfg.LearningRate, ClipNorm: cfg.MaxGradNorm, Rand: netRng}
 	criticStep = nn.Step{Optimizer: criticOpt, LearningRate: cfg.LearningRate, ClipNorm: cfg.MaxGradNorm, Rand: netRng}
 	return obs, res, vn, from.update + 1, episodeReturn, actorStep, criticStep, nil
+}
+
+// restoreConstraint restores the constraint state of from. It returns nil when
+// the run has no constraint; a checkpoint with a constraint state and a run
+// without one, or the other way round, is an error.
+func restoreConstraint(cfg Config, from *Checkpoint, netRng *rand.Rand) (*lagrange, error) {
+	if (cfg.Constraint != nil) != (from.costCritic != nil) {
+		return nil, errors.New("pg: checkpoint and config disagree on the Constraint: resume with the constraint the run was started with")
+	}
+	if cfg.Constraint == nil {
+		return nil, nil
+	}
+	critic, err := restoreNetwork(from.costCritic, "cost critic")
+	if err != nil {
+		return nil, err
+	}
+	opt, err := nn.UnmarshalOptimizer(from.costOpt)
+	if err != nil {
+		return nil, fmt.Errorf("pg: checkpoint cost optimizer: %w", err)
+	}
+	lg := newLagrange(*cfg.Constraint, critic, nn.Step{Optimizer: opt, LearningRate: cfg.LearningRate, ClipNorm: cfg.MaxGradNorm, Rand: netRng})
+	lg.lambda = from.lambda
+	lg.episodeCost = from.episodeCost
+	return lg, nil
 }

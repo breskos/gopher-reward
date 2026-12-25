@@ -1,6 +1,16 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [Unreleased] v0.25.0 Constrained reinforcement learning (PPO)
+
+### Added
+- **`env.WithCost` and `env.CostReporter`:** a cost per step next to the reward; snapshots delegate to the wrapped environment.
+- **`pg.Constraint`:** Lagrangian PPO. A second critic predicts the cost, the policy is trained on `(A_reward − λ·A_cost) / (1 + λ)`, and the multiplier moves by dual ascent towards the limit. `Iteration.Cost` and `Iteration.Lambda` report it; the multiplier is in checkpoints. Guide: [docs/constraints.md](docs/constraints.md).
+
+### Known limits
+- Only PPO supports a constraint. Soft actor-critic (`sac`) is open.
+- Gate result: the cost clause holds on seeds 1 to 3 (12 to 27 against a limit of 40). The return clause does not: the constrained return is 17 to 33 % below the unconstrained one. The gate is kept as written and reported as not met.
+
 ## [Unreleased] v0.24.0 Checkpoints and resume (pg)
 
 ### Added

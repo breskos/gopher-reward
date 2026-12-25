@@ -38,7 +38,7 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | v0.22.0 | Sequential off-policy evaluation: per-decision importance sampling, sequential doubly robust, fitted Q evaluation | done |
 | v0.23.0 | Observation normalization with saved statistics | partly met: the second clause of the gate holds, the first does not |
 | v0.24.0 | Checkpoints and resume of training runs | partly done: `pg` (PPO, A2C, TRPO); `dqn`, `sac`, `td3` open |
-| v0.25.0 | Constrained reinforcement learning: Lagrangian PPO and SAC | planned (A) |
+| v0.25.0 | Constrained reinforcement learning | partly done: PPO with a cost; the return clause of the gate is not met; SAC open |
 | v0.26.0 | Structured spaces: dictionary and tuple observations, multi-discrete actions | planned (A) |
 | v0.27.0 | Rainbow as one configuration, measured | planned (B) |
 | v0.28.0 | Advantage-weighted behaviour cloning (MARWIL) | planned (B) |
@@ -301,8 +301,10 @@ Goal: a long training run survives an interruption and continues as if it had no
 Goal: a policy that must keep a cost below a limit, not only maximize a reward. Penalties in the reward (v0.1) trade the two off with a fixed weight; a limit needs a multiplier that is learned.
 
 - **Done in this version:** a cost signal: `env.WithCost` exposes a per-step cost next to the reward.
-- **Done in this version:** Lagrangian PPO (`pg`) and Lagrangian SAC (`sac`): a multiplier learned by dual ascent towards the limit, bounded, saved in the checkpoint.
-- **Gate:** on a pendulum with a cost for a high angular speed, the expected cost per episode is at or below the limit in the last 20 % of training on seeds 1 to 3, and the return is within 20 % of the unconstrained run.
+- **Done in this version:** Lagrangian PPO (`pg`): a multiplier learned by dual ascent towards the limit, kept at zero or more, saved in the checkpoint.
+- **Gate, cost clause, met:** on a pendulum with a cost of 1 above 4 rad/s and a limit of 40 per episode, the mean cost in the last 20 % of training is 17.1, 27.2 and 12.3 on seeds 1 to 3.
+- **Gate, return clause, not met:** the return in the same part of training is 17 to 33 % below the unconstrained run (−32.7 %, −21.0 %, −17.2 %), so it is outside 20 % on seeds 1 and 2. The gate was not changed. See [docs/constraints.md](docs/constraints.md).
+- **Not done yet, open:** Lagrangian SAC (`sac`), which needs the replay log in the checkpoint first.
 - **Not included:** second-order methods and shields.
 
 ## v0.26.0 — Structured spaces

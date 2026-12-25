@@ -119,6 +119,10 @@ type Config struct {
 	// OnCheckpoint receives each checkpoint. A non-nil error stops the run and is
 	// returned. It must be set when CheckpointEvery is positive.
 	OnCheckpoint func(*Checkpoint) error
+	// Constraint, for PPO, keeps the mean cost per episode at or below a limit
+	// with a Lagrange multiplier. The environment must report a cost (see
+	// env.WithCost). Nil trains without a constraint.
+	Constraint *Constraint
 }
 
 // Iteration reports the progress after one rollout and its update.
@@ -140,6 +144,12 @@ type Iteration struct {
 	KL float64
 	// Epochs is the number of passes made over the rollout.
 	Epochs int
+	// Cost is the mean cost of the episodes that finished in this rollout, NaN
+	// when none did. It is zero without a Constraint.
+	Cost float64
+	// Lambda is the Lagrange multiplier after this update; zero without a
+	// Constraint.
+	Lambda float64
 }
 
 // Result is the outcome of a run.
@@ -152,6 +162,9 @@ type Result struct {
 	Returns []float64
 	// Steps is the number of environment steps taken.
 	Steps int
+	// Lambda is the Lagrange multiplier at the end of the run; zero without a
+	// Constraint.
+	Lambda float64
 }
 
 // Train runs the configured algorithm on e and returns the trained networks.
@@ -209,6 +222,14 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint, progress 
 	if cfg.ActionMask != nil && dim != 0 {
 		return nil, errors.New("pg: ActionMask needs a discrete action space; a Box has no actions to mask")
 	}
+	var cost env.CostReporter
+	if cfg.Constraint != nil {
+		r, ok := e.(env.CostReporter)
+		if !ok {
+			return nil, errors.New("pg: Constraint needs an environment that reports a cost; wrap it with env.WithCost")
+		}
+		cost = r
+	}
 
 	envSrc := rand.NewPCG(cfg.Seed, 101)
 	netSrc := rand.NewPCG(cfg.Seed, 202)
@@ -226,6 +247,7 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint, progress 
 		actorStep     nn.Step
 		criticStep    nn.Step
 		episodeReturn float64
+		lg            *lagrange // nil without a Constraint
 	)
 	if from == nil {
 		obs, err = e.Reset(envRng)
@@ -248,12 +270,26 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint, progress 
 		vn = valueScale{mean: 0, std: 1}
 		actorStep = nn.Step{Optimizer: nn.DefaultAdam(), LearningRate: cfg.LearningRate, ClipNorm: cfg.MaxGradNorm, Rand: netRng}
 		criticStep = nn.Step{Optimizer: nn.DefaultAdam(), LearningRate: cfg.LearningRate, ClipNorm: cfg.MaxGradNorm, Rand: netRng}
+		if cfg.Constraint != nil {
+			costCritic, err := newCritic(len(obs), cfg.Hidden, netRng)
+			if err != nil {
+				return nil, fmt.Errorf("pg: cost critic: %w", err)
+			}
+			lg = newLagrange(*cfg.Constraint, costCritic, nn.Step{Optimizer: nn.DefaultAdam(), LearningRate: cfg.LearningRate, ClipNorm: cfg.MaxGradNorm, Rand: netRng})
+		}
 	} else {
 		obs, res, vn, update, episodeReturn, actorStep, criticStep, err = restoreRun(e, cfg, nActs, dim, from, envSrc, netSrc, batchSrc, netRng)
 		if err != nil {
 			return nil, err
 		}
 		actor, critic = res.Actor, res.Critic
+		lg, err = restoreConstraint(cfg, from, netRng)
+		if err != nil {
+			return nil, err
+		}
+		if lg != nil {
+			res.Lambda = lg.lambda // a resume at the end of the run trains nothing more
+		}
 		if obs == nil { // no environment snapshot: the episode in progress starts again
 			obs, err = e.Reset(envRng)
 			if err != nil {
@@ -270,6 +306,9 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint, progress 
 			return res, err
 		}
 		buf.Reset()
+		if lg != nil {
+			lg.reset()
+		}
 		masks = masks[:0]
 		var finished []float64
 		for buf.Len() < cfg.Rollout && res.Steps < cfg.TotalSteps {
@@ -282,6 +321,13 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint, progress 
 				return res, err
 			}
 			value := vn.unscale(valueOut[0]) // read now: the next critic call reuses the buffer
+			costValue := 0.0
+			if lg != nil {
+				costValue, err = lg.value(pred, obs)
+				if err != nil {
+					return res, err
+				}
+			}
 			step := rollout.Step{Obs: obs}
 			var envAction []float64
 			var m []bool
@@ -314,6 +360,10 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint, progress 
 			}
 			res.Steps++
 			episodeReturn += st.Reward
+			stepCost := 0.0
+			if cost != nil {
+				stepCost = cost.LastCost()
+			}
 
 			nextValue := 0.0
 			if !st.Terminated {
@@ -323,12 +373,24 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint, progress 
 				}
 				nextValue = vn.unscale(next[0])
 			}
+			nextCost := 0.0
+			if lg != nil && !st.Terminated {
+				nextCost, err = lg.value(pred, st.Observation)
+				if err != nil {
+					return res, err
+				}
+			}
 			step.Reward = st.Reward
 			step.Value = value
 			step.NextValue = nextValue
 			step.Done = st.Done()
 			if err := buf.Add(step); err != nil {
 				return res, err
+			}
+			if lg != nil {
+				if err := lg.add(step, stepCost, costValue, nextCost, st.Done()); err != nil {
+					return res, err
+				}
 			}
 			if cfg.ActionMask != nil {
 				masks = append(masks, m)
@@ -350,6 +412,11 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint, progress 
 		if err != nil {
 			return res, err
 		}
+		if lg != nil {
+			if err := lg.combine(cfg.Gamma, cfg.Lambda, adv.Advantage); err != nil {
+				return res, err
+			}
+		}
 		rollout.Normalize(adv.Advantage)
 		beta := cfg.entropyAt(res.Steps)
 		h := &polHead{steps: buf.Steps(), adv: adv.Advantage, method: cfg.Method, eps: cfg.ClipEpsilon, dim: dim, masks: masks}
@@ -362,6 +429,14 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint, progress 
 		if err != nil {
 			return res, err
 		}
+		var costMean float64
+		if lg != nil {
+			if err := lg.fit(cfg.Epochs, cfg.MiniBatch, batchRng); err != nil {
+				return res, err
+			}
+			costMean = lg.dual()
+			res.Lambda = lg.lambda
+		}
 		if progress != nil {
 			progress(Iteration{
 				Index:      update,
@@ -371,13 +446,15 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint, progress 
 				Entropy:    entropyMean,
 				KL:         kl,
 				Epochs:     epochs,
+				Cost:       costMean,
+				Lambda:     res.Lambda,
 			})
 		}
 		if cfg.CheckpointEvery > 0 && update%cfg.CheckpointEvery == 0 {
 			cp, err := (&runState{
 				cfg: cfg, actions: nActs, dim: dim, obs: obs, episodeReturn: episodeReturn, res: res,
 				vn: vn, update: update, actorStep: actorStep, criticStep: criticStep,
-				envSrc: envSrc, netSrc: netSrc, batchSrc: batchSrc, e: e,
+				envSrc: envSrc, netSrc: netSrc, batchSrc: batchSrc, e: e, lg: lg,
 			}).checkpoint()
 			if err != nil {
 				return res, err
@@ -415,6 +492,16 @@ func (c Config) withDefaults() (Config, error) {
 	}
 	if c.Lambda == 0 {
 		c.Lambda = 0.95
+	}
+	if c.Constraint != nil {
+		if c.Method != PPO {
+			return c, errors.New("pg: Constraint needs Method PPO; A2C and TRPO do not support a constraint yet")
+		}
+		cc, err := c.Constraint.withDefaults()
+		if err != nil {
+			return c, err
+		}
+		c.Constraint = &cc
 	}
 	if c.CheckpointEvery < 0 {
 		return c, errors.New("pg: CheckpointEvery must not be negative; zero takes no checkpoints")

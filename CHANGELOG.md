@@ -1,6 +1,11 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [Unreleased] v0.21.0 Evaluation across seeds
+
+### Added
+- **Package `stats`:** the interquartile mean, stratified bootstrap intervals, performance profiles with bands, the probability of improvement and the optimality gap for score matrices of tasks by runs. No dependencies. Guide: [docs/stats.md](docs/stats.md).
+
 ## [Unreleased] Release candidate of the documentation (v0.20)
 
 ### Added

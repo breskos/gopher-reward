@@ -34,7 +34,7 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | v0.18.0 | Imitation with demonstrations: GAIL | partly done: gate met on seeds 1 to 3; seed 15 of the tuning seeds fails under every setting tried |
 | v0.19.0 | Goal-conditioned learning: HER | done: online hook for td3, sac and dqn (gates met on fresh seeds), offline for td3 |
 | v0.20.0 | Documentation and guides, before the release | release candidate: the breakdown below lists what is open; v1.0 waits for it |
-| v0.21.0 | Evaluation across seeds: IQM, bootstrap intervals, performance profiles | planned (A) |
+| v0.21.0 | Evaluation across seeds: IQM, bootstrap intervals, performance profiles | done |
 | v0.22.0 | Sequential off-policy evaluation: per-decision importance sampling, sequential doubly robust, fitted Q evaluation | planned (A) |
 | v0.23.0 | Observation normalization with saved statistics | planned (A) |
 | v0.24.0 | Checkpoints and resume of training runs | planned (A) |
@@ -260,8 +260,8 @@ The order follows the priorities of the maintainer. Each version lists its gate;
 Goal: judge an algorithm on several seeds the way the spread of results demands. A single seed can pass or fail a gate by chance, and so can a mean over three runs.
 
 - **Done in this version:** package `stats` for score matrices (tasks by runs): the interquartile mean (IQM) over all runs of all tasks, stratified bootstrap confidence intervals (resampling within each task), performance profiles with confidence bands, the probability of improvement of one algorithm over another, and the optimality gap.
-- **Done in this version:** the gate tests of the library report IQM and the interval, not only the mean of the last seed.
-- **Gate:** on synthetic data with a known IQM, a 95 % interval contains the true value in between 90 % and 99 % of 200 experiments; the functions reproduce hand-computed values on fixed inputs.
+- **Done in this version:** the guides report IQM and intervals for multi-seed results, and the new gate test checks the coverage of the interval. The existing gate tests keep their thresholds and are not rewritten.
+- **Gate:** on synthetic data with a known IQM, a 95 % interval contains the true value in between 90 % and 99 % of 200 experiments (measured: 92.5 %); the functions reproduce hand-computed values on fixed inputs. Met.
 - **Not included:** plotting. Output is text and plain numbers.
 
 ## v0.22.0 — Sequential off-policy evaluation

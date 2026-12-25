@@ -52,6 +52,10 @@ These are listed in [IDEAS.md](IDEAS.md) with the reason and what would have to 
 - Drift detection with ADWIN on the rewards; retraining after a change uses only the events since the change. [Guide](docs/agents.md)
 - Bandits that learn one record at a time: epsilon-greedy, LinUCB and Thompson sampling, with the probability of every choice. [Guide](docs/bandits.md)
 
+### Judging an algorithm
+
+- Results across tasks and seeds: interquartile mean, stratified bootstrap intervals, performance profiles, probability of improvement and the optimality gap, in package `stats`. [Guide](docs/stats.md)
+
 ### Estimating before deployment
 
 - Off-policy evaluation on logged data: inverse propensity, self-normalized and doubly robust estimates with bootstrap intervals and the effective sample size. [Guide](docs/ope.md)

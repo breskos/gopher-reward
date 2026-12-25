@@ -86,6 +86,12 @@ type Config struct {
 	// (see her.Hook). The slice passed in is reused for the next episode, so
 	// Relabel must not keep it. Nil adds nothing.
 	Relabel func(episode []transition.Transition) []transition.Transition
+	// CheckpointEvery, when positive, takes a checkpoint every that many steps
+	// and passes it to OnCheckpoint. Zero takes none.
+	CheckpointEvery int
+	// OnCheckpoint receives each checkpoint; a non-nil error stops the run. It
+	// must be set when CheckpointEvery is positive.
+	OnCheckpoint func(*Checkpoint) error
 }
 
 // Result is the outcome of a run.
@@ -107,6 +113,23 @@ type Result struct {
 
 // Train learns a policy on e. The action space must be a Box.
 func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
+	return run(ctx, e, cfg, nil)
+}
+
+// Resume continues a run from a checkpoint taken by an earlier run with the same
+// environment and configuration. The networks, the optimizers, the replay log,
+// the temperature, the random sources and the counters are restored; the continued
+// run makes the same steps and updates an uninterrupted run would make, provided
+// the environment has a snapshot (see [Checkpoint.HasEnvState]). Without one the
+// episode in progress is replaced by a new one.
+func Resume(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result, error) {
+	if from == nil {
+		return nil, errors.New("sac: Resume needs a checkpoint; use Train to start a run without one")
+	}
+	return run(ctx, e, cfg, from)
+}
+
+func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result, error) {
 	box, ok := e.ActionSpace().(space.Box)
 	if !ok {
 		return nil, fmt.Errorf("sac: the action space must be a Box, got %T; use TrainDiscrete for discrete actions", e.ActionSpace())
@@ -127,66 +150,119 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 		}
 	}
 
-	envRng := rand.New(rand.NewPCG(cfg.Seed, 11))
-	netRng := rand.New(rand.NewPCG(cfg.Seed, 22))
-	exploreRng := rand.New(rand.NewPCG(cfg.Seed, 33))
-	warmPrev := make([]float64, dim) // normalized previous warm-up action
-	batchRng := rand.New(rand.NewPCG(cfg.Seed, 44))
+	envSrc := rand.NewPCG(cfg.Seed, 11)
+	netSrc := rand.NewPCG(cfg.Seed, 22)
+	exploreSrc := rand.NewPCG(cfg.Seed, 33)
+	batchSrc := rand.NewPCG(cfg.Seed, 44)
+	envRng := rand.New(envSrc)
+	netRng := rand.New(netSrc)
+	exploreRng := rand.New(exploreSrc)
+	batchRng := rand.New(batchSrc)
 	var batchBuf []transition.Transition // reused by every update
-
-	obs, err := e.Reset(envRng)
-	if err != nil {
-		return nil, fmt.Errorf("sac: reset: %w", err)
-	}
-	od := len(obs)
-	actor, err := nn.New(nn.Config{
-		Inputs: od, Hidden: cfg.Hidden, Outputs: 2 * dim,
-		HiddenActivation: nn.ReLU, OutputActivation: nn.Linear, Rand: netRng,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("sac: actor: %w", err)
-	}
 	pred := infer.NewCache()
-	var ens *ensemble
-	var c1, c2, t1, t2 *nn.Network
-	var step1, step2, actorStep nn.Step
-	if cfg.ensembleOn() {
-		ens = newEnsemble(cfg, pred, actor, od, dim, center, scale, netRng, exploreRng)
-		actorStep = ens.actorStep
+
+	var (
+		obs        []float64
+		actor      *nn.Network
+		ens        *ensemble
+		c1, c2     *nn.Network
+		t1, t2     *nn.Network
+		step1      nn.Step
+		step2      nn.Step
+		actorStep  nn.Step
+		buffer     *transition.Log
+		logAlpha   float64
+		alphaOpt   scalarAdam
+		warmPrev   = make([]float64, dim) // normalized previous warm-up action
+		res        *Result
+		episode    float64
+		episodeLog []transition.Transition // kept only for Config.Relabel
+		lastCP     = -1                    // the step of the last checkpoint, so a resume does not write it again
+	)
+	learnAlpha := cfg.Alpha == 0 // the temperature is learned unless Alpha is fixed
+	if from == nil {
+		obs, err = e.Reset(envRng)
+		if err != nil {
+			return nil, fmt.Errorf("sac: reset: %w", err)
+		}
+		od := len(obs)
+		actor, err = nn.New(nn.Config{
+			Inputs: od, Hidden: cfg.Hidden, Outputs: 2 * dim,
+			HiddenActivation: nn.ReLU, OutputActivation: nn.Linear, Rand: netRng,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("sac: actor: %w", err)
+		}
+		if cfg.ensembleOn() {
+			ens = newEnsemble(cfg, pred, actor, od, dim, center, scale, netRng, exploreRng)
+			actorStep = ens.actorStep
+		} else {
+			newCritic := func() (*nn.Network, error) {
+				return nn.New(nn.Config{
+					Inputs: od + dim, Hidden: cfg.Hidden, Outputs: 1,
+					HiddenActivation: nn.ReLU, OutputActivation: nn.Linear, Rand: netRng,
+				})
+			}
+			c1, err = newCritic()
+			must.OK(err)
+			c2, err = newCritic()
+			must.OK(err)
+			t1, t2 = c1.Clone(), c2.Clone()
+			stepOf := func() nn.Step {
+				return nn.Step{Optimizer: nn.Adam(cfg.Beta1, 0.999, 1e-8), LearningRate: cfg.LearningRate, ClipNorm: cfg.MaxGradNorm, Rand: netRng}
+			}
+			actorStep, step1, step2 = stepOf(), stepOf(), stepOf()
+		}
+		buffer, err = transition.NewLog(cfg.BufferSize) // BufferSize is positive after the defaults
+		must.OK(err)
+		if cfg.Alpha > 0 {
+			logAlpha = math.Log(cfg.Alpha)
+		}
+		res = &Result{Actor: actor, Center: center, Scale: scale}
 	} else {
-		newCritic := func() (*nn.Network, error) {
-			return nn.New(nn.Config{
-				Inputs: od + dim, Hidden: cfg.Hidden, Outputs: 1,
-				HiddenActivation: nn.ReLU, OutputActivation: nn.Linear, Rand: netRng,
-			})
+		rs, err := from.restore(e, cfg, dim, runState{
+			envSrc: envSrc, netSrc: netSrc, exploreSrc: exploreSrc, batchSrc: batchSrc,
+			netRng: netRng, exploreRng: exploreRng, pred: pred, center: center, scale: scale, e: e,
+		})
+		if err != nil {
+			return nil, err
 		}
-		c1, err = newCritic()
-		must.OK(err)
-		c2, err = newCritic()
-		must.OK(err)
-		t1, t2 = c1.Clone(), c2.Clone()
-		stepOf := func() nn.Step {
-			return nn.Step{Optimizer: nn.Adam(cfg.Beta1, 0.999, 1e-8), LearningRate: cfg.LearningRate, ClipNorm: cfg.MaxGradNorm, Rand: netRng}
+		obs, actor, ens = rs.obs, rs.actor, rs.ens
+		c1, c2, t1, t2 = rs.c1, rs.c2, rs.t1, rs.t2
+		step1, step2, actorStep = rs.step1, rs.step2, rs.actorStep
+		buffer, logAlpha, alphaOpt = rs.buffer, rs.logAlpha, rs.alphaOpt
+		warmPrev, res, episode, episodeLog = rs.warmPrev, rs.res, rs.episode, rs.episodeLog
+		lastCP = from.Steps
+		if obs == nil { // no environment snapshot: the episode in progress starts again
+			obs, err = e.Reset(envRng)
+			if err != nil {
+				return nil, fmt.Errorf("sac: reset: %w", err)
+			}
+			episode, episodeLog = 0, nil
 		}
-		actorStep, step1, step2 = stepOf(), stepOf(), stepOf()
 	}
-
-	buffer, err := transition.NewLog(cfg.BufferSize) // BufferSize is positive after the defaults
-	must.OK(err)
-	logAlpha := 0.0
-	if cfg.Alpha > 0 {
-		logAlpha = math.Log(cfg.Alpha)
-	}
-	var alphaOpt scalarAdam
-	learnAlpha := cfg.Alpha == 0
-
-	res := &Result{Actor: actor, Center: center, Scale: scale}
-	episode := 0.0
-	var episodeLog []transition.Transition // kept only for Config.Relabel
 	for res.Steps < cfg.TotalSteps {
 		if err := ctx.Err(); err != nil {
 			res.Alpha = math.Exp(logAlpha)
 			return res, err
+		}
+		if cfg.CheckpointEvery > 0 && res.Steps > 0 && res.Steps != lastCP && res.Steps%cfg.CheckpointEvery == 0 {
+			cp, err := (runState{
+				obs: obs, actor: actor, ens: ens, c1: c1, c2: c2, t1: t1, t2: t2,
+				step1: step1, step2: step2, actorStep: actorStep, logAlpha: logAlpha, alphaOpt: alphaOpt,
+				buffer: buffer, warmPrev: warmPrev, res: res, episode: episode, episodeLog: episodeLog,
+				envSrc: envSrc, netSrc: netSrc, exploreSrc: exploreSrc, batchSrc: batchSrc,
+				netRng: netRng, exploreRng: exploreRng, pred: pred, center: center, scale: scale, e: e,
+			}).checkpoint()
+			if err != nil {
+				res.Alpha = math.Exp(logAlpha)
+				return res, err
+			}
+			if err := cfg.OnCheckpoint(cp); err != nil {
+				res.Alpha = math.Exp(logAlpha)
+				return res, fmt.Errorf("sac: checkpoint: %w", err)
+			}
+			lastCP = res.Steps
 		}
 		var action []float64
 		if res.Steps < cfg.Warmup {
@@ -525,6 +601,12 @@ func (c Config) withEnsemble() (Config, error) {
 func (c Config) ensembleOn() bool { return c.Quantiles > 0 || c.CrossQ }
 
 func (c Config) withDefaults(dim int) (Config, error) {
+	if c.CheckpointEvery < 0 {
+		return c, errors.New("sac: CheckpointEvery must not be negative; zero takes no checkpoints")
+	}
+	if c.CheckpointEvery > 0 && c.OnCheckpoint == nil {
+		return c, errors.New("sac: CheckpointEvery needs OnCheckpoint, which receives the checkpoints")
+	}
 	if c.TotalSteps <= 0 {
 		return c, errors.New("sac: TotalSteps must be positive; set it to the number of environment steps to train for")
 	}

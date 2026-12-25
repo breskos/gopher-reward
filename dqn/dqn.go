@@ -138,6 +138,12 @@ type Config struct {
 	// Seed drives the environment, the exploration, the initialization and the
 	// sampling of the replay buffer.
 	Seed uint64
+	// CheckpointEvery, when positive, takes a checkpoint every that many steps
+	// and passes it to OnCheckpoint. Zero takes none.
+	CheckpointEvery int
+	// OnCheckpoint receives each checkpoint; a non-nil error stops the run. It
+	// must be set when CheckpointEvery is positive.
+	OnCheckpoint func(*Checkpoint) error
 }
 
 // Result is the outcome of a run.
@@ -168,6 +174,23 @@ type pending struct {
 // Train learns Q on e and returns the network. The environment must have a
 // discrete action space. ctx is checked before every step.
 func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
+	return run(ctx, e, cfg, nil)
+}
+
+// Resume continues a run from a checkpoint taken by an earlier run with the same
+// environment and configuration. The networks, the optimizers, the replay
+// buffer, the random sources and the counters are restored, so the continued
+// run makes the same steps and updates an uninterrupted run would make, provided
+// the environment has a snapshot (see [Checkpoint.HasEnvState]); without one the
+// episode in progress is replaced by a new one.
+func Resume(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result, error) {
+	if from == nil {
+		return nil, errors.New("dqn: Resume needs a checkpoint; use Train to start a run without one")
+	}
+	return run(ctx, e, cfg, from)
+}
+
+func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result, error) {
 	d, ok := e.ActionSpace().(space.Discrete)
 	if !ok {
 		return nil, errors.New("dqn: the action space must be discrete; for continuous actions use sac or td3")
@@ -177,38 +200,62 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 		return nil, err
 	}
 
-	envRng := rand.New(rand.NewPCG(cfg.Seed, 11))
-	netRng := rand.New(rand.NewPCG(cfg.Seed, 22))
-	exploreRng := rand.New(rand.NewPCG(cfg.Seed, 33))
-	batchRng := rand.New(rand.NewPCG(cfg.Seed, 44))
+	envSrc := rand.NewPCG(cfg.Seed, 11)
+	netSrc := rand.NewPCG(cfg.Seed, 22)
+	exploreSrc := rand.NewPCG(cfg.Seed, 33)
+	batchSrc := rand.NewPCG(cfg.Seed, 44)
+	envRng := rand.New(envSrc)
+	netRng := rand.New(netSrc)
+	exploreRng := rand.New(exploreSrc)
+	batchRng := rand.New(batchSrc)
 
-	obs, err := e.Reset(envRng)
-	if err != nil {
-		return nil, fmt.Errorf("dqn: reset: %w", err)
-	}
-	q, err := newLearner(cfg, len(obs), d.N(), netRng)
-	if err != nil {
-		return nil, err
-	}
-	target := q.clone()
-	buffer, err := newReplay(cfg.BufferSize, cfg.Prioritized, cfg.PriorityAlpha)
-	if err != nil {
-		return nil, err
-	}
-	step := nn.Step{
-		Optimizer:    nn.DefaultAdam(),
-		LearningRate: cfg.LearningRate,
-		ClipNorm:     cfg.MaxGradNorm,
-		Rand:         netRng,
-	}
+	var (
+		obs        []float64
+		q, target  learner
+		buffer     *replay
+		step       nn.Step
+		res        *Result
+		best       learner
+		bestScore  = math.Inf(-1)
+		window     []pending
+		episodeLog []transition.Transition // the episode's steps, for Relabel only
+		episodeRet float64
+		lastCP     = -1 // the step of the last checkpoint, so that a resume does not write it again
+	)
 	gammaN := math.Pow(cfg.Gamma, float64(cfg.NSteps))
-
-	res := &Result{}
-	var best learner
-	bestScore := math.Inf(-1)
-	episodeReturn := 0.0
-	var window []pending
-	var episodeLog []transition.Transition // the episode's steps, for Relabel only
+	if from == nil {
+		obs, err = e.Reset(envRng)
+		if err != nil {
+			return nil, fmt.Errorf("dqn: reset: %w", err)
+		}
+		q, err = newLearner(cfg, len(obs), d.N(), netRng)
+		if err != nil {
+			return nil, err
+		}
+		target = q.clone()
+		buffer, err = newReplay(cfg.BufferSize, cfg.Prioritized, cfg.PriorityAlpha)
+		if err != nil {
+			return nil, err
+		}
+		step = nn.Step{Optimizer: nn.DefaultAdam(), LearningRate: cfg.LearningRate, ClipNorm: cfg.MaxGradNorm, Rand: netRng}
+		res = &Result{}
+	} else {
+		rs, err := from.restore(e, cfg, d.N(), runState{envSrc: envSrc, netSrc: netSrc, exploreSrc: exploreSrc, batchSrc: batchSrc, netRng: netRng, e: e})
+		if err != nil {
+			return nil, err
+		}
+		obs, q, target, buffer, step, res = rs.obs, rs.q, rs.target, rs.buffer, rs.step, rs.res
+		best, bestScore, window, episodeLog, episodeRet = rs.best, rs.bestScore, rs.window, rs.episodeLog, rs.episodeReturn
+		lastCP = from.Steps
+		if obs == nil { // no environment snapshot: the episode in progress starts again
+			obs, err = e.Reset(envRng)
+			if err != nil {
+				return nil, fmt.Errorf("dqn: reset: %w", err)
+			}
+			episodeRet, window, episodeLog = 0, nil, nil
+		}
+	}
+	episodeReturn := episodeRet
 	allowed := func(obs []float64) ([]bool, error) {
 		if cfg.ActionMask == nil {
 			return nil, nil
@@ -236,6 +283,20 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 	for res.Steps < cfg.TotalSteps {
 		if err := ctx.Err(); err != nil {
 			return finish(err)
+		}
+		if cfg.CheckpointEvery > 0 && res.Steps > 0 && res.Steps != lastCP && res.Steps%cfg.CheckpointEvery == 0 {
+			cp, err := (runState{
+				obs: obs, q: q, target: target, buffer: buffer, step: step, res: res, best: best,
+				bestScore: bestScore, episodeReturn: episodeReturn, window: window, episodeLog: episodeLog,
+				envSrc: envSrc, netSrc: netSrc, exploreSrc: exploreSrc, batchSrc: batchSrc, netRng: netRng, e: e,
+			}).checkpoint()
+			if err != nil {
+				return finish(err)
+			}
+			if err := cfg.OnCheckpoint(cp); err != nil {
+				return finish(fmt.Errorf("dqn: checkpoint: %w", err))
+			}
+			lastCP = res.Steps
 		}
 		m, err := allowed(obs)
 		if err != nil {
@@ -453,6 +514,12 @@ func Greedy(q *nn.Network) func(obs []float64) []float64 {
 
 // withDefaults fills in the defaults and checks the values.
 func (c Config) withDefaults() (Config, error) {
+	if c.CheckpointEvery < 0 {
+		return c, errors.New("dqn: CheckpointEvery must not be negative; zero takes no checkpoints")
+	}
+	if c.CheckpointEvery > 0 && c.OnCheckpoint == nil {
+		return c, errors.New("dqn: CheckpointEvery needs OnCheckpoint, which receives the checkpoints")
+	}
 	if c.TotalSteps <= 0 {
 		return c, errors.New("dqn: TotalSteps must be positive; set it to the number of environment steps to train for")
 	}

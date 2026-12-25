@@ -40,7 +40,7 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | v0.24.0 | Checkpoints and resume of training runs | done for `pg` (PPO, A2C, TRPO), `dqn`, `sac` and `td3`; the gates are met; coverage of `sac`, `dqn` and `td3` is below 95 % |
 | v0.25.0 | Constrained reinforcement learning | partly done: PPO with a cost (return clause of its gate not met); Lagrangian SAC implemented, its gate passes but the limit never binds |
 | v0.26.0 | Structured spaces | partly done: the spaces and branching DQN (gate met) are in; PPO on multi-discrete actions is open |
-| v0.27.0 | Rainbow as one configuration, measured | partly done: `dqn.Rainbow()` and the cart-pole gate on seeds 1 and 2 (449.5 and 500.0); seed 3 and the grid part open |
+| v0.27.0 | Rainbow as one configuration, measured | partly done: `dqn.Rainbow()`; cart-pole gate not met (seeds 1 and 2 pass with 449.5 and 500.0, seed 3 fails with 143.0); grid part open |
 | v0.28.0 | Advantage-weighted behaviour cloning (MARWIL) | planned (B) |
 | v0.29.0 | Randomized ensembled double Q-learning (REDQ) | planned (B) |
 | v0.30.0 | Asynchronous actors and learner with V-trace | planned (B) |
@@ -325,8 +325,8 @@ Goal: the combination of the value-based improvements is a configuration, and it
 
 - **Done in this version:** `dqn.Rainbow()`, a preset with double, dueling, n-step, noisy networks, prioritized replay and quantile returns (the quantile variant instead of the categorical one, as documented in v0.10).
 - **Done in this version:** the preset is in `dqn/rainbow.go`.
-- **Gate, cart-pole, in progress:** greedy mean over 100 episodes after 80,000 steps, threshold 400: seed 1 449.5, seed 2 500.0; seed 3 is still running when this section is written.
-- **Not done yet, open:** the grid-goal part of the gate (not worse than the best single variant by more than 10 %).
+- **Gate, cart-pole, not met:** greedy mean over 100 episodes after 80,000 steps, threshold 400: seed 1 449.5, seed 2 500.0, seed 3 143.0. Two of three seeds pass; the gate needs all three. The gate was not changed. The preset's values were fixed before the run, so this is the result of the preset as it stands.
+- **Not done yet, open:** the grid-goal part of the gate (not worse than the best single variant by more than 10 %), and a look at why seed 3 lags (not investigated yet).
 
 ## v0.28.0 — Advantage-weighted behaviour cloning (MARWIL)
 

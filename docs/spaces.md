@@ -43,7 +43,7 @@ The encoding of `actions` for the value above is the one-hot block of the shelf 
 
 ## What does not work yet
 
-- The policy-gradient and value-based algorithms train on `Discrete` and `Box` actions only. Multi-discrete actions for PPO and branching DQN are planned in the same version (see the roadmap, v0.26); until they land, an environment with a `MultiDiscrete` action is rejected by `pg.Train`.
+- Branching DQN trains on `MultiDiscrete` actions (`dqn.TrainBranching`, see [branching](branching.md)). The policy-gradient algorithms do not yet: an environment with a `MultiDiscrete` action is rejected by `pg.Train` (PPO on multi-discrete actions is open in v0.26).
 - Observations of these spaces reach the algorithms as the flat vector of the space; a `Dict` observation is not split into several networks.
 
 ## Compatibility

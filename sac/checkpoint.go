@@ -54,6 +54,13 @@ type Checkpoint struct {
 	ExploreRng    []byte                  `json:"explore_rng"`
 	BatchRng      []byte                  `json:"batch_rng"`
 	Env           []byte                  `json:"env,omitempty"`
+	// The constraint state, present when the run has a Constraint.
+	CostCritic  []byte    `json:"cost_critic,omitempty"`
+	CostTarget  []byte    `json:"cost_target,omitempty"`
+	CostOpt     []byte    `json:"cost_optimizer,omitempty"`
+	Lambda      float64   `json:"lambda,omitempty"`
+	EpisodeCost float64   `json:"episode_cost,omitempty"`
+	Costs       []float64 `json:"costs,omitempty"`
 }
 
 // HasEnvState reports whether the checkpoint holds the state of the environment.
@@ -168,6 +175,10 @@ type runState struct {
 	pred       *infer.Cache
 	center     []float64
 	scale      []float64
+	cq, tq     *nn.Network // cost critic and target, with a Constraint
+	cqStep     nn.Step
+	lambda     float64
+	epCost     float64
 	e          env.Env
 }
 
@@ -218,6 +229,13 @@ func (s runState) checkpoint() (*Checkpoint, error) {
 	c.NetRng, _ = s.netSrc.MarshalBinary()
 	c.ExploreRng, _ = s.exploreSrc.MarshalBinary()
 	c.BatchRng, _ = s.batchSrc.MarshalBinary()
+	if s.cq != nil {
+		c.CostCritic = netBytes(s.cq)
+		c.CostTarget = netBytes(s.tq)
+		c.CostOpt = optBytes(s.cqStep)
+		c.Lambda, c.EpisodeCost = s.lambda, s.epCost
+		c.Costs = slices.Clone(s.res.Costs)
+	}
 	c.Env, err = env.SnapshotOf(s.e)
 	if errors.Is(err, errors.ErrUnsupported) {
 		c.Env, err = nil, nil
@@ -292,6 +310,33 @@ func (c *Checkpoint) restore(e env.Env, cfg Config, dim int, s runState) (runSta
 		}
 		out.obs = slices.Clone(c.Obs)
 	} // else obs stays nil: the run starts a new episode
+	if cfg.Constraint == nil && c.CostCritic != nil {
+		return runState{}, errors.New("sac: checkpoint has a cost critic but the config has no Constraint")
+	}
+	if cfg.Constraint != nil {
+		if c.CostCritic == nil {
+			return runState{}, errors.New("sac: checkpoint has no cost critic but the config has a Constraint")
+		}
+		if out.cq, err = readNet(c.CostCritic, "cost critic"); err != nil {
+			return runState{}, err
+		}
+		if err := checkShape(out.cq, od+dim, 1, "cost critic"); err != nil {
+			return runState{}, err
+		}
+		if out.tq, err = readNet(c.CostTarget, "cost target"); err != nil {
+			return runState{}, err
+		}
+		if err := checkShape(out.tq, od+dim, 1, "cost target"); err != nil {
+			return runState{}, err
+		}
+		o, err := readOpt(c.CostOpt, "cost critic")
+		if err != nil {
+			return runState{}, err
+		}
+		out.cqStep = nn.Step{Optimizer: o, LearningRate: cfg.LearningRate, ClipNorm: cfg.MaxGradNorm, Rand: s.netRng}
+		out.lambda, out.epCost = c.Lambda, c.EpisodeCost
+		out.res.Costs = slices.Clone(c.Costs)
+	}
 	if out.buffer, err = transition.RestoreLog(c.Buffer); err != nil {
 		return runState{}, fmt.Errorf("sac: checkpoint replay: %w", err)
 	}

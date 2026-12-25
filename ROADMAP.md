@@ -35,7 +35,7 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | v0.19.0 | Goal-conditioned learning: HER | done: online hook for td3, sac and dqn (gates met on fresh seeds), offline for td3 |
 | v0.20.0 | Documentation and guides, before the release | release candidate: the breakdown below lists what is open; v1.0 waits for it |
 | v0.21.0 | Evaluation across seeds: IQM, bootstrap intervals, performance profiles | done |
-| v0.22.0 | Sequential off-policy evaluation: per-decision importance sampling, sequential doubly robust, fitted Q evaluation | planned (A) |
+| v0.22.0 | Sequential off-policy evaluation: per-decision importance sampling, sequential doubly robust, fitted Q evaluation | done |
 | v0.23.0 | Observation normalization with saved statistics | planned (A) |
 | v0.24.0 | Checkpoints and resume of training runs | planned (A) |
 | v0.25.0 | Constrained reinforcement learning: Lagrangian PPO and SAC | planned (A) |
@@ -268,12 +268,12 @@ Goal: judge an algorithm on several seeds the way the spread of results demands.
 
 Goal: judge a policy whose decisions depend on earlier states on logged episodes. The one-step estimators of v0.2 are not enough once an action changes the next state.
 
-- **Done in this version:** per-decision importance sampling (PDIS) over episodes, with cumulative weights and a self-normalized variant.
+- **Done in this version:** per-decision importance sampling (PDIS) over episodes, with cumulative weights, and a self-normalized variant over the episode weights.
 - **Done in this version:** the sequential doubly robust estimator, with a Q-function fitted per horizon step.
 - **Done in this version:** fitted Q evaluation (FQE): a Q-function of the target policy fitted on the logged episodes with `nn`.
 - **Done in this version:** episode boundaries come from the `Done` flags of the log; a truncated episode is handled as documented, not silently.
-- **Done in this version:** the guardrail of `agent` can use a sequential estimate as an option; the one-step guardrail stays the default.
-- **Gate:** on a chain environment with known values, each estimator's mean over 50 independent logs is within 0.05 of the true value; the FQE estimate is within 5 % of the exact value; PDIS shows no bias beyond three standard errors.
+- **Not included:** a sequential guardrail in `agent`. Its events are one decision each, so the guardrail stays one-step; the sequential estimators judge candidates on logged episodes.
+- **Gate:** on a chain environment with known values, each estimator's mean over 50 independent logs is within 0.05 of the true value; the FQE estimate is within 5 % of the exact value; PDIS shows no bias beyond three standard errors. Met: the differences are −0.019 (PDIS), +0.008 (self-normalized), +0.000 (sequential DR) and −0.001 (FQE); see [docs/ope.md](docs/ope.md#gate).
 
 ## v0.23.0 — Observation normalization
 

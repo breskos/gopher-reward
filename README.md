@@ -58,7 +58,7 @@ These are listed in [IDEAS.md](IDEAS.md) with the reason and what would have to 
 
 ### Estimating before deployment
 
-- Off-policy evaluation on logged data: inverse propensity, self-normalized and doubly robust estimates with bootstrap intervals and the effective sample size. [Guide](docs/ope.md)
+- Off-policy evaluation on logged data: inverse propensity, self-normalized and doubly robust estimates with bootstrap intervals and the effective sample size. For episodes, per-decision importance sampling, a sequential doubly robust estimate and fitted Q evaluation. [Guide](docs/ope.md)
 - Command `gopher-reward eval` estimates a saved bandit policy on a CSV log. [Guide](docs/tooling.md)
 
 ### Learning from logs

@@ -33,6 +33,54 @@ Every estimate comes with a 95 % percentile bootstrap interval (1000 resamples b
 
 `Options.MaxWeight` clips the weights. That lowers the variance and biases the estimate towards the logging policy.
 
+## Sequential estimates
+
+The estimators above judge one decision per record. When an action changes the states that follow, the importance weights of a whole episode multiply and the later rewards count as well. For that case the package has estimators over episodes, in the same file [`ope/sequential.go`](../ope/sequential.go).
+
+An episode is a run of logged transitions that ends at a transition with `Done` set. [`ope.Episodes`](../ope/sequential.go) splits a log and counts the transitions at its end that do not finish an episode; those are left out.
+
+| Function | What it estimates | Needs |
+| --- | --- | --- |
+| `PDIS` | discounted return, each reward weighted by the product of the ratios up to its step | the logged probabilities |
+| `SelfNormalized` | the same returns divided by the sum of the episode weights | the logged probabilities |
+| `SequentialDR` | the doubly robust recursion over the steps of each episode | the logged probabilities and a Q-function |
+| `DirectMethod` | the Q-function's value of the target policy in the first state, averaged over episodes | a Q-function |
+| `FQE` | fits the Q-function of the target policy on the log | the target policy and the log |
+
+`SeqOptions` holds the discount `Gamma` (zero means 1), a clip for the per-step ratios and the bootstrap over episodes. `FQE` takes an `FQEConfig` with the network size, the number of fitted iterations and the optimizer settings. A Q-function returns an error when it is given a state of the wrong size, and the estimators return that error.
+
+```go
+q, err := ope.FQE(log, target, ope.FQEConfig{Gamma: 0.99, Seed: 1})
+if err != nil {
+	return err
+}
+est, err := ope.SequentialDR(log, target, q, ope.SeqOptions{Gamma: 0.99, Seed: 1})
+if err != nil {
+	return err
+}
+fmt.Printf("%.2f [%.2f, %.2f] over %d episodes\n", est.Value, est.Low, est.High, est.N)
+```
+
+`Estimate.N` counts episodes here, not transitions. The interval resamples episodes, because the steps of an episode are not independent.
+
+### Gate
+
+On a tabular chain with a known value, over 50 independent logs of 100 episodes (`TestSequentialEstimatorsOnTheChainGate`, skipped under `-short`):
+
+| Estimator | Mean over 50 logs | True value | Difference |
+| --- | --- | --- | --- |
+| PDIS | 0.600 | 0.619 | −0.019 |
+| Self-normalized | 0.627 | 0.619 | +0.008 |
+| Sequential DR | 0.620 | 0.619 | +0.000 |
+| FQE, direct method | 0.619 | 0.619 | −0.001 |
+
+The gate asks for a difference below 0.05 for the first three and below 5 % for the FQE estimate, and for PDIS to stay within three standard errors. All hold.
+
+### Not included
+
+- A sequential guardrail in `agent`. The agent records one decision per event, so its guardrail stays one-step. The sequential estimators judge candidate policies on logged episodes offline.
+- Infinite-horizon estimators without episode boundaries.
+
 ## Requirements
 
 - **Overlap.** The logging policy must give every action that the target may take a positive probability. A deterministic log, such as LinUCB's, has none for the actions it did not play. The estimators return an error when no record matches the target at all, and a small ESS warns of weak overlap.

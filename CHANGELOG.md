@@ -1,6 +1,11 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [Unreleased] v0.22.0 Sequential off-policy evaluation
+
+### Added
+- **Episode estimators in `ope`:** `PDIS`, `SelfNormalized`, `SequentialDR`, `DirectMethod` and `FQE` (fitted Q evaluation with `nn`), with `Episodes` to split a log at `Done`. Gate on a tabular chain with a known value over 50 logs: differences of at most 0.02 for the estimators, FQE within 0.1 %. Guide: [docs/ope.md](docs/ope.md#sequential-estimates).
+
 ## [Unreleased] v0.21.0 Evaluation across seeds
 
 ### Added

@@ -36,7 +36,7 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | v0.20.0 | Documentation and guides, before the release | release candidate: the breakdown below lists what is open; v1.0 waits for it |
 | v0.21.0 | Evaluation across seeds: IQM, bootstrap intervals, performance profiles | done |
 | v0.22.0 | Sequential off-policy evaluation: per-decision importance sampling, sequential doubly robust, fitted Q evaluation | done |
-| v0.23.0 | Observation normalization with saved statistics | planned (A) |
+| v0.23.0 | Observation normalization with saved statistics | partly met: the second clause of the gate holds, the first does not |
 | v0.24.0 | Checkpoints and resume of training runs | planned (A) |
 | v0.25.0 | Constrained reinforcement learning: Lagrangian PPO and SAC | planned (A) |
 | v0.26.0 | Structured spaces: dictionary and tuple observations, multi-discrete actions | planned (A) |
@@ -281,7 +281,10 @@ Goal: a policy sees inputs on a usable scale, and serving uses exactly the scale
 
 - **Done in this version:** `env.NormalizeObs`, a wrapper with running mean and variance (Welford), merged correctly across parallel environments, with clipping.
 - **Done in this version:** a frozen mode for evaluation and serving; the statistics are saved and loaded with the policy.
-- **Gate:** cart-pole with observations scaled by 1000 does not reach 500 with PPO on seeds 1 to 3 without normalization, and reaches the unscaled result (within 10 %) with it. A loaded policy in frozen mode gives identical actions.
+- **Gate, first clause, not met:** cart-pole with observations scaled by 1000 does not reach 500 with PPO on seeds 1 to 3 without normalization. It does on seeds 1 and 2 and reaches 495.1 on seed 3, so the scale is not hard enough for this network. The result is recorded, the test does not fail on it.
+- **Gate, second clause, met:** with normalization the result equals the unscaled run on seeds 1 to 3 (500, 500, 500).
+- **Exploratory, not a gate:** with the inputs shifted by +100 instead, PPO without normalization reaches 63.6 and 29.3 on seeds 1 and 2, and with normalization 500 and 500. A gate on that setting needs a pre-declared test on seeds 1 to 3. See [docs/normalization.md](docs/normalization.md).
+- **Done in this version:** a loaded policy in frozen mode gives identical actions (tested).
 
 ## v0.24.0 — Checkpoints and resume
 

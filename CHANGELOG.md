@@ -6,6 +6,14 @@ All notable changes to this project will be documented in this file.
 ### Added
 - **Episode estimators in `ope`:** `PDIS`, `SelfNormalized`, `SequentialDR`, `DirectMethod` and `FQE` (fitted Q evaluation with `nn`), with `Episodes` to split a log at `Done`. Gate on a tabular chain with a known value over 50 logs: differences of at most 0.02 for the estimators, FQE within 0.1 %. Guide: [docs/ope.md](docs/ope.md#sequential-estimates).
 
+## [Unreleased] v0.23.0 Observation normalization
+
+### Added
+- **`env.NormalizeObs`:** a wrapper that centres, scales and clips observations with running statistics (`env.ObsStats`, Welford's update, exact merge of parallel statistics), with a frozen mode for serving and a versioned, validated save and load. Guide: [docs/normalization.md](docs/normalization.md).
+
+### Known limits
+- The first clause of the normalization gate is not met: PPO solves cart-pole scaled by 1000 without normalization on seeds 1 and 2 and reaches 495.1 on seed 3. The second clause (with normalization equal to the unscaled run) is met.
+
 ## [Unreleased] v0.21.0 Evaluation across seeds
 
 ### Added

@@ -77,6 +77,7 @@ These are listed in [IDEAS.md](IDEAS.md) with the reason and what would have to 
 
 - Rewards built from named, logged terms; penalties for limits; shaping that keeps the best policy. [Guide](docs/rewards.md)
 - Environments with a known best policy for tests, and seeded: the same seed gives the same episodes, bit for bit. [Guide](docs/environments.md)
+- Observation normalization with running statistics that are saved with the policy and frozen for serving. [Guide](docs/normalization.md)
 
 ### Tooling and interop
 

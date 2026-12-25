@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 440" width="980" height="440" role="img"><title>Constrained SAC: cost critic, multiplier and actor objective</title><rect width="100%" height="100%" fill="#ffffff"/><defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#444"/></marker></defs>
+<text x="20" y="30" text-anchor="start" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="18" fill="#333" font-weight="700">Constrained SAC (Lagrangian)</text>
+<rect x="20" y="110" width="170" height="90" rx="10" fill="#f4f7fb" stroke="#3b5b7a" stroke-width="1.5"/>
+<text x="105.0" y="150.16666666666666" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#1d2b3a" font-weight="600">Environment</text>
+<text x="105.0" y="169.16666666666666" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#1d2b3a" >reward and cost per step</text>
+<rect x="250" y="50" width="210" height="80" rx="10" fill="#eef7ee" stroke="#3d7a3d" stroke-width="1.5"/>
+<text x="355.0" y="85.16666666666667" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#1d2b3a" font-weight="600">Replay log</text>
+<text x="355.0" y="104.16666666666667" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#1d2b3a" >each step stores its cost</text>
+<rect x="250" y="170" width="210" height="80" rx="10" fill="#eef7ee" stroke="#3d7a3d" stroke-width="1.5"/>
+<text x="355.0" y="205.16666666666666" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#1d2b3a" font-weight="600">Cost critic</text>
+<text x="355.0" y="224.16666666666666" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#1d2b3a" >learns the cost to go</text>
+<rect x="520" y="50" width="250" height="80" rx="10" fill="#fff6e8" stroke="#a06a1f" stroke-width="1.5"/>
+<text x="645.0" y="85.16666666666667" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#1d2b3a" font-weight="600">Actor objective</text>
+<text x="645.0" y="104.16666666666667" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#1d2b3a" >α log π − Q_reward + λ · Q_cost</text>
+<rect x="520" y="170" width="250" height="80" rx="10" fill="#fff6e8" stroke="#a06a1f" stroke-width="1.5"/>
+<text x="645.0" y="205.16666666666666" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#1d2b3a" font-weight="600">Multiplier λ</text>
+<text x="645.0" y="224.16666666666666" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#1d2b3a" >λ ← max(0, λ + η (cost − limit))</text>
+<line x1="190" y1="145" x2="250" y2="90" stroke="#444" stroke-width="1.6" marker-end="url(#arr)"/>
+<text x="212" y="105" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#555">step</text>
+<line x1="460" y1="90" x2="520" y2="90" stroke="#444" stroke-width="1.6" marker-end="url(#arr)"/>
+<line x1="355" y1="130" x2="355" y2="170" stroke="#444" stroke-width="1.6" marker-end="url(#arr)" stroke-dasharray="6 4"/>
+<line x1="645" y1="170" x2="645" y2="130" stroke="#444" stroke-width="1.6" marker-end="url(#arr)"/>
+<text x="660" y="152" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#555">λ</text>
+<polyline points="105,200 105,300 645,300 645,250" fill="none" stroke="#444" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arr)"/>
+<text x="375" y="292" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#555" font-weight="400">episode cost (sum of the step costs) → dual step</text>
+<text x="20" y="360" text-anchor="start" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#555" font-weight="400">The actor follows the reward critic less λ times the cost critic&#x27;s gradient.</text>
+<text x="20" y="382" text-anchor="start" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#555" font-weight="400">Tests: with a limit of zero the multiplier rises; a resumed run keeps the multiplier, the cost critic and the episode costs.</text>
+<text x="20" y="404" text-anchor="start" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#555" font-weight="400">The dashed line from the replay log trains the cost critic on the stored costs.</text></svg>

@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 430" width="980" height="430" role="img"><title>Branching DQN: one network, one block of outputs per dimension</title><rect width="100%" height="100%" fill="#ffffff"/><defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#444"/></marker></defs>
+<text x="20" y="30" text-anchor="start" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="18" fill="#333" font-weight="700">Branching DQN for a multi-discrete action</text>
+<rect x="20" y="150" width="150" height="90" rx="10" fill="#f4f7fb" stroke="#3b5b7a" stroke-width="1.5"/>
+<text x="95.0" y="190.16666666666666" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#1d2b3a" font-weight="600">Observation</text>
+<text x="95.0" y="209.16666666666666" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#1d2b3a" >state s</text>
+<rect x="215" y="150" width="170" height="90" rx="10" fill="#f4f7fb" stroke="#3b5b7a" stroke-width="1.5"/>
+<text x="300.0" y="190.16666666666666" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#1d2b3a" font-weight="600">Shared hidden</text>
+<text x="300.0" y="209.16666666666666" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#1d2b3a" >layers</text>
+<rect x="430" y="60" width="210" height="70" rx="10" fill="#fff6e8" stroke="#a06a1f" stroke-width="1.5"/>
+<text x="535.0" y="90.16666666666667" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#1d2b3a" font-weight="600">Block 1: Q values</text>
+<text x="535.0" y="109.16666666666667" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#1d2b3a" >one per choice of dial 1</text>
+<rect x="430" y="170" width="210" height="70" rx="10" fill="#fff6e8" stroke="#a06a1f" stroke-width="1.5"/>
+<text x="535.0" y="200.16666666666666" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#1d2b3a" font-weight="600">Block 2: Q values</text>
+<text x="535.0" y="219.16666666666666" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#1d2b3a" >one per choice of dial 2</text>
+<rect x="430" y="280" width="210" height="70" rx="10" fill="#fff6e8" stroke="#a06a1f" stroke-width="1.5"/>
+<text x="535.0" y="310.1666666666667" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#1d2b3a" font-weight="600">Block k: Q values</text>
+<text x="535.0" y="329.1666666666667" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#1d2b3a" >…</text>
+<line x1="170" y1="195" x2="215" y2="195" stroke="#444" stroke-width="1.6" marker-end="url(#arr)"/>
+<line x1="385" y1="185" x2="430" y2="95" stroke="#444" stroke-width="1.6" marker-end="url(#arr)"/>
+<line x1="385" y1="195" x2="430" y2="205" stroke="#444" stroke-width="1.6" marker-end="url(#arr)"/>
+<line x1="385" y1="205" x2="430" y2="315" stroke="#444" stroke-width="1.6" marker-end="url(#arr)"/>
+<rect x="700" y="150" width="250" height="120" rx="10" fill="#f4f7fb" stroke="#3b5b7a" stroke-width="1.5"/>
+<text x="825.0" y="195.66666666666666" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#1d2b3a" font-weight="600">Q(s, a) = Σ_k Q_k(s, a_k)</text>
+<text x="825.0" y="214.66666666666666" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#1d2b3a" >the value of a joint action</text>
+<text x="825.0" y="233.66666666666666" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#1d2b3a" >is the sum of its choices</text>
+<line x1="640" y1="95" x2="700" y2="180" stroke="#444" stroke-width="1.6" marker-end="url(#arr)"/>
+<text x="700" y="110" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#555">chosen value</text>
+<line x1="640" y1="205" x2="700" y2="210" stroke="#444" stroke-width="1.6" marker-end="url(#arr)"/>
+<line x1="640" y1="315" x2="700" y2="240" stroke="#444" stroke-width="1.6" marker-end="url(#arr)"/>
+<text x="20" y="388" text-anchor="start" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#555" font-weight="400">Acting: each block is maximized on its own; with probability ε each dimension is drawn at random.</text>
+<text x="20" y="410" text-anchor="start" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#555" font-weight="400">Target: reward + γ · Σ_k max_a&#x27; Q_k(s&#x27;, a&#x27;) from the target network. Outputs grow with the sum of the sizes, not the product.</text></svg>

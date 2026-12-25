@@ -6,7 +6,7 @@
 
 **Reinforcement learning for decisions inside Go services.** Pure Go, no cgo, no GPU, no Python process. The policies are small networks you can embed, save, check and export.
 
-> **Status:** early, not released. Versions v0.1.0 to v0.20.0 are in place. Versions v0.21 to v0.25 are merged, v0.26 is partly done, and v0.27 to v0.37 plus the stable API (v1.0.0) are still planned. The table below says what works today and what does not. The [roadmap](ROADMAP.md) describes each version and [CHANGELOG.md](CHANGELOG.md) what has changed.
+> **Status:** early, not released. Versions v0.1.0 to v0.24.0 are merged. Versions v0.25 (constrained SAC), v0.26 (branching DQN), v0.27 (Rainbow preset) and v0.34 (metrics) are in progress in this branch, and the rest of v0.25 to v0.37 plus the stable API (v1.0.0) are still planned. The table below says what works today and what does not. The [roadmap](ROADMAP.md) describes each version, [CHANGELOG.md](CHANGELOG.md) what has changed, and [docs/inventory.md](docs/inventory.md) lists every package with its tests and coverage.
 
 ### What works today, and what does not yet
 
@@ -16,10 +16,12 @@
 | Judging an algorithm on several seeds (v0.21) | Interquartile mean, stratified bootstrap intervals, performance profiles, probability of improvement | Plots are not included | [stats](docs/stats.md) |
 | Off-policy evaluation (v0.22) | Importance sampling, self-normalized, sequential doubly robust, fitted Q evaluation; the chain gate is met | Confidence intervals for the sequential estimators are bootstrap intervals over episodes | [ope](docs/ope.md) |
 | Observation normalization (v0.23) | Running statistics saved with the policy, frozen for serving | The scaling gate's first clause is not met (PPO also solves the scaled cart-pole without normalization); the shifted-input gate is met | [normalization](docs/normalization.md) |
-| Checkpoints and resume (v0.24) | PPO, A2C and TRPO resume bit for bit on cart-pole | `dqn`, `sac` and `td3` have no checkpoints yet; resume starts a new episode without an environment snapshot | [checkpoints](docs/checkpoints.md) |
+| Checkpoints and resume (v0.24) | PPO, A2C, TRPO, DQN (all variants), SAC and TD3 resume bit for bit; the replay log, the networks, the optimizers and the random sources are saved | Coverage of `sac`, `dqn` and `td3` is below the 95 % target; without an environment snapshot a resume starts a new episode | [checkpoints](docs/checkpoints.md) |
 | Constrained learning (v0.25) | PPO with a cost per step and a Lagrange multiplier; the cost clause of its gate is met | The return clause is not met at the gate's limit (returns 9 to 30 % below the unconstrained run); SAC is not yet covered | [constraints](docs/constraints.md) |
-| Structured spaces (v0.26) | `MultiDiscrete`, `MultiBinary`, `Dict`, `Tuple` with one-hot encoding | PPO and branching DQN do not train on multi-discrete actions yet; `pg.Train` rejects them | [spaces](docs/spaces.md) |
-| Rainbow, MARWIL, REDQ, async actors, tuning, bandits, metrics, recurrent DQN, RND, gSDE (v0.27 to v0.37) | Not yet | Planned in the roadmap, in this order | [roadmap](ROADMAP.md) |
+| Structured spaces (v0.26) | `MultiDiscrete`, `MultiBinary`, `Dict`, `Tuple` with one-hot encoding; branching DQN on multi-discrete actions (`dqn.TrainBranching`) | PPO does not train on multi-discrete actions yet; `pg.Train` rejects them | [spaces](docs/spaces.md), [branching](docs/branching.md) |
+| Rainbow preset (v0.27) | `dqn.Rainbow()`: double, dueling, n-step, noisy, prioritized, quantile networks | Gate on cart-pole is reported in the guide; the grid-goal part is not run yet | [dqn](docs/dqn.md) |
+| Metrics (v0.34) | Counters, gauges, histograms, registry, `/metrics` handler in the exposition format | Agent and training loops do not export their counters yet; no labels | [metrics](docs/metrics.md) |
+| MARWIL, REDQ, async actors, tuning, bandit features, recurrent DQN, RND, gSDE (v0.28 to v0.37, parts) | Not yet | Planned in the roadmap, in this order | [roadmap](ROADMAP.md) |
 | Stable API (v1.0.0) | Not yet | Waits for v0.37 and an API review; no release before that | [roadmap](ROADMAP.md) |
 
 Every row with a gate reports the gate result, met or not, in its guide and in the roadmap; a gate is not changed to fit a result.
@@ -94,18 +96,41 @@ These are listed in [IDEAS.md](IDEAS.md) with the reason and what would have to 
 - Rewards built from named, logged terms; penalties for limits; shaping that keeps the best policy. [Guide](docs/rewards.md)
 - Environments with a known best policy for tests, and seeded: the same seed gives the same episodes, bit for bit. [Guide](docs/environments.md)
 - Observation normalization with running statistics that are saved with the policy and frozen for serving. [Guide](docs/normalization.md)
-- Checkpoints of policy-gradient runs (PPO, A2C, TRPO): interrupted training resumes bit for bit, with the networks, the optimizers and the episode in progress. [Guide](docs/checkpoints.md)
-- Structured spaces: multi-discrete and multi-binary values, and dictionary and tuple spaces with one-hot encoding. [Guide](docs/spaces.md). Algorithms train on them once v0.26 is complete.
-- Constrained PPO: a cost per step next to the reward, and a limit on the mean cost per episode learned with a Lagrange multiplier. [Guide](docs/constraints.md)
+- Checkpoints of PPO, A2C, TRPO, DQN, SAC and TD3: interrupted training resumes bit for bit, with the networks, the optimizers, the replay log and the episode in progress. [Guide](docs/checkpoints.md)
+- Structured spaces: multi-discrete and multi-binary values, and dictionary and tuple spaces with one-hot encoding. [Guide](docs/spaces.md). Branching DQN trains on multi-discrete actions. [Guide](docs/branching.md)
+- Constrained learning: a cost per step next to the reward, and a limit on the mean cost per episode learned with a Lagrange multiplier, for PPO. [Guide](docs/constraints.md)
+- Rainbow as one configuration: `dqn.Rainbow()`. [Guide](docs/dqn.md)
 
 ### Tooling and interop
 
 - Networks are saved in the gopher-learn format and exported to ONNX: dense networks, GRU and LSTM layers. [Guide](docs/tooling.md)
 - Command `gopher-reward serve` runs an agent over HTTP. [Guide](docs/tooling.md)
 
+- Metrics without dependencies: counters, gauges and histograms in a registry, with a handler in the text exposition format. [Guide](docs/metrics.md)
+
 ### Performance
 
 - Allocation budgets for the hot paths of every algorithm, benchmarks, and profiles. [Performance](docs/performance.md)
+
+## How it works, in pictures
+
+Four pictures of the parts that are easiest to get wrong. The text of each guide has the details and the tests that check them.
+
+![Checkpoints and resume](docs/img/checkpoints.svg)
+
+A checkpoint holds everything a run needs to go on; a resumed run gives the same numbers as the run that never stopped. [Checkpoints](docs/checkpoints.md)
+
+![Branching DQN](docs/img/branching-dqn.svg)
+
+For a multi-discrete action the Q-network has one block of outputs per dimension, and the value of an action is the sum of its choices. [Branching DQN](docs/branching.md)
+
+![Constrained SAC](docs/img/constrained-sac.svg)
+
+A cost critic and a Lagrange multiplier keep the mean episode cost near a limit while the actor keeps collecting reward. [Constraints](docs/constraints.md)
+
+![Metrics](docs/img/metrics.svg)
+
+Instruments write into one registry, and the handler serves the registry to whatever scrapes `/metrics`. [Metrics](docs/metrics.md)
 
 ## Quick start
 

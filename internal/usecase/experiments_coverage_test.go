@@ -71,7 +71,7 @@ func (stepFault) Step([]float64) (env.Step, error) { return env.Step{}, errFault
 // the end of the run each fail with the injected fault.
 func failingBudgets(t *testing.T, episodes int, run func(left *int) error) {
 	t.Helper()
-	const big = 1 << 40
+	const big = 1 << 30 // fits an int on 32-bit platforms too
 	left := big
 	if err := run(&left); err != nil {
 		t.Fatalf("run without faults: %v", err)

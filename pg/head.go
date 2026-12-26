@@ -28,6 +28,7 @@ type polHead struct {
 	method Method
 	eps    float64
 	dim    int      // action dimension of a Gaussian policy; 0 for a discrete one
+	blocks []int    // choices of each dimension of a multi-discrete policy; nil otherwise
 	masks  [][]bool // the allowed actions of each step of a discrete policy; nil for none
 }
 
@@ -43,6 +44,9 @@ func (h *polHead) policy(i int, y []float64) []float64 {
 // grad writes d(loss)/d(output) of step i into dz, which must be zero on entry,
 // and returns the loss of the step. y is the actor's output for the step.
 func (h *polHead) grad(i int, y, dz []float64, beta float64) float64 {
+	if h.blocks != nil {
+		return h.multiGrad(i, y, dz, beta)
+	}
 	if h.dim == 0 {
 		return discreteGrad(h.method, h.policy(i, y), h.steps[i].Action, h.adv[i], h.steps[i].LogProb, h.eps, beta, dz)
 	}
@@ -51,6 +55,9 @@ func (h *polHead) grad(i int, y, dz []float64, beta float64) float64 {
 
 // logp returns the log-probability of the action of step i under output y.
 func (h *polHead) logp(i int, y []float64) float64 {
+	if h.blocks != nil {
+		return multiLogp(blockSoftmax(y, h.blocks, nil), h.blocks, h.steps[i].Vector)
+	}
 	if h.dim == 0 {
 		return logp(h.policy(i, y), h.steps[i].Action)
 	}
@@ -59,6 +66,15 @@ func (h *polHead) logp(i int, y []float64) float64 {
 
 // entropy returns the entropy of the policy of step i with output y.
 func (h *polHead) entropy(i int, y []float64) float64 {
+	if h.blocks != nil {
+		p := blockSoftmax(y, h.blocks, nil)
+		e, off := 0.0, 0
+		for _, n := range h.blocks {
+			e += entropy(p[off : off+n])
+			off += n
+		}
+		return e
+	}
 	if h.dim == 0 {
 		return discreteEntropy(h.policy(i, y))
 	}

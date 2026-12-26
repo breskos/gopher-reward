@@ -131,3 +131,41 @@ func TestWriteFailsOnAFileWhereADirectoryIsNeeded(t *testing.T) {
 		t.Fatal("Write succeeded where a directory is in the way")
 	}
 }
+
+// TestWriteAllDataSetsQuickly writes every set with few contexts for the true
+// values, so that the short run covers every writer; the published files come
+// from TestWriteAllDataSets and the generator command.
+func TestWriteAllDataSetsQuickly(t *testing.T) {
+	old := truthCount
+	truthCount = 20_000
+	defer func() { truthCount = old }()
+	dir := t.TempDir()
+	if err := Write(dir); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		if info.Size() == 0 {
+			t.Errorf("%s is empty", path)
+		}
+		n++
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n < 20 {
+		t.Errorf("%d files written, want every set", n)
+	}
+	t.Logf("%d files", n)
+}

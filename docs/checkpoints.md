@@ -48,7 +48,9 @@ res, err := pg.Resume(ctx, e, cfg, cp, nil)
 - the optimizer state of both (Adam's moments and step count);
 - the three random sources, so the sampling, the initialization and the minibatch order continue;
 - the update and step counters, the returns so far, and the value scale of the critic;
-- the state of the environment and the observation it is in, when the environment has a snapshot.
+- the state of the environment and the observation it is in, when the environment has a snapshot;
+- the action space's shape: the number of actions, the dimension of a Box, or the sizes of a multi-discrete space;
+- with a `Constraint`: the cost critic and its optimizer, the multiplier, the state of its controller (the integral, the smoothed cost and whether it started) and the cost of the episode in progress.
 
 A checkpoint is taken at the end of an update, so the rollout in progress is not part of it. Resume happens at update boundaries.
 
@@ -63,6 +65,11 @@ An environment that implements `env.Snapshotter` saves the episode in progress. 
 - `dqn`: the learner (the Q-network and its target; with noisy networks the trunk, the head and the noise parameters with their optimizer), the optimizer state, the replay buffer (the transition log, or the ring and the priority tree when `Prioritized` is set), the n-step window, the episode's steps when `Relabel` is set, the best network and its score when `KeepBest` is set, and the four random sources.
 - `sac`: the actor, the critics and their targets (none with CrossQ), the optimizer states, the temperature with its optimizer state (when it is learned), the replay log, the warm-up state, and the random sources.
 - `td3`: the policy and its target, the critics and their targets, the optimizer states, the count of critic updates that sets when the policy is updated, the replay log, and the random sources.
+
+- `dqn.TrainBranching`: a checkpoint of its own type, `dqn.BranchCheckpoint`, with the network and its target, the optimizer, the replay log, the action sizes and the four random sources; see [branching](branching.md#checkpoints).
+- `sac` with a `Constraint`: also the cost critics and their targets with their optimizers, the multiplier, the state of its controller and the cost of the episode in progress.
+
+A checkpoint written before the controller state was saved holds only the multiplier; it still resumes, with the controller started from that multiplier as its integral. A controller state that does not give the stored multiplier, a negative integral or multiplier, and a negative episode cost are refused.
 
 The replay log is saved with its positions and its contents, so a resumed run samples the same transitions. The `Resume` check of the configuration refuses a checkpoint from a different network shape, a different buffer size, a different replay kind or a different learner kind.
 
@@ -80,8 +87,10 @@ For each of them: a run on cart-pole (dqn) or the pendulum (sac, td3) with a che
 
 Each of them also has a table test that changes one field of a valid checkpoint at a time (a missing or corrupt network, optimizer, random source or replay, or a size that does not match the config). Each change is refused.
 
+The same property holds for the constrained runs of `pg` and `sac` with the PID controller (`TestPIDConstrainedRunResumesExactly`, `TestPIDCheckpointResumesExactly`; a mutation that restores the controller from the multiplier alone makes them fail), for multi-discrete PPO, A2C and TRPO (`TestMultiDiscreteResumeMatchesUninterruptedRun`) and for branching DQN (`TestBranchingResumeMatchesUninterruptedRun`, with checkpoints inside episodes; mutations of the episode return, the exploration source and the observation make it fail).
+
 ## Not included
 
 - Resuming in the middle of a rollout, or in the middle of an episode without an environment snapshot (the episode starts again).
 - Saving the normalization statistics inside the checkpoint.
-- Coverage: the checkpoint code is tested through the tests above; the packages `sac` (93 %), `dqn` (93 %), `td3` (83 %) and `pg` (94.9 %, in short mode) are below the 95 % target. The gaps are in older code paths (discrete SAC, the offline TD3 and the network learner blends), not in the checkpoint code.
+- Checkpoints for the recurrent policies (`recurrent`), GAIL, ARS and the offline learners.

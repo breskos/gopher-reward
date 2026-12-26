@@ -36,10 +36,10 @@ func trainCommand(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	if *out == "" {
-		return errors.New("train needs -out")
+		return errors.New("train needs -out: the file the trained policy is written to")
 	}
 	if *episodes < 1 {
-		return errors.New("train needs -episodes of at least 1")
+		return errors.New("train needs -episodes of at least 1: the number of evaluation episodes after training")
 	}
 	e, err := makeEnv(*envName)
 	if err != nil {
@@ -47,7 +47,7 @@ func trainCommand(args []string, stdout, stderr io.Writer) error {
 	}
 	if *scale != 1 {
 		if *algo != "ppo" && *algo != "a2c" {
-			return errors.New("-scale applies to ppo and a2c only")
+			return errors.New("-scale applies to ppo and a2c only; leave it out for dqn and sac")
 		}
 		e, err = env.ScaleReward(e, *scale)
 		if err != nil {

@@ -10,7 +10,7 @@ gopher-reward aims to be **reinforcement learning in pure Go for agents that kee
 
 - **Standard library and gopher-learn only.** The library must not add other dependencies or require cgo. What gopher-learn provides (networks, optimizers, drift detection, evaluation, persistence of networks) is imported, not copied; what it lacks and is useful beyond reinforcement learning goes into gopher-learn first.
 - **Errors, not panics.** Library code returns errors and never calls `log.Fatal`, `os.Exit` or `panic` on bad input. The one exception is an internal invariant: an error that the algorithm's own shapes or constants make impossible goes through `internal/must.OK`, which panics. Training divergence (`nn.ErrNonFinite`), bad configuration and bad input stay errors.
-- **Reproducible.** Anything random takes a seed or a `*rand.Rand`; the same seed gives the same episodes and the same agent, bit for bit.
+- **Reproducible.** Anything random takes a seed or a `*rand.Rand`; the same seed gives the same episodes and the same agent, bit for bit, on the same platform ([across platforms](docs/environments.md#reproducibility-across-platforms)).
 - **Safe for concurrent use where a service needs it.** Logs, buffers and agents that a service writes to from many goroutines are tested with the race detector.
 - **Tested.** New code comes with tests. Every package other than the examples reaches 95 % statement coverage, and CI fails if total coverage drops below 90 %. Every algorithm has a quality test on an environment whose best policy is known.
 - **Documented.** Exported identifiers have doc comments. User-visible changes go into [CHANGELOG.md](CHANGELOG.md) under "Unreleased".
@@ -33,7 +33,9 @@ On machines with little memory, limit the Go runtime and the parallelism, for ex
 
 ## CI
 
-- **Every pull request:** vet, tests with the race detector (short tests), all tests with coverage on Go 1.24 and the latest Go, and golangci-lint.
+- **Every pull request:** vet, the short tests with the race detector, the short tests with coverage on Go 1.24 and the latest Go, and golangci-lint.
+- **Gates and slow quality tests** are skipped under `-short` and do not run on pull requests. The workflow `Gates` (`.github/workflows/gates.yml`) runs one package and test pattern when started by hand; locally, `go test -run <name> -timeout 3h ./<package>`. See [docs/gates.md](docs/gates.md).
+- **Examples:** `go run ./internal/cmd/examplesets -check -out ../gopher-reward-data/examples` compares the output of every example with the data repository; it runs locally, before a release.
 - **Pull requests that change Go code** additionally run the tests on 32-bit and build without cgo for ARM, RISC-V and WebAssembly. Documentation-only pull requests skip these.
 - **Later, as in gopher-learn:** every reader (logs of transitions, saved agents) gets a fuzz target that runs on pull requests and nightly on `main`, and the hot paths (acting, training steps) get benchmarks that are compared with the base branch.
 

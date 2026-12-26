@@ -10,13 +10,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/breskos/gopher-reward/internal/must"
 	"math"
 	"math/rand/v2"
 
 	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/env"
 	"github.com/breskos/gopher-reward/internal/infer"
+	"github.com/breskos/gopher-reward/internal/lagrange"
+	"github.com/breskos/gopher-reward/internal/must"
 	"github.com/breskos/gopher-reward/space"
 	"github.com/breskos/gopher-reward/transition"
 )
@@ -196,8 +197,9 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 		lastCP     = -1                    // the step of the last checkpoint, so a resume does not write it again
 		cq, tq     *nn.Network             // cost critic and its target, with a Constraint
 		cqStep     nn.Step
-		lambda     float64 // multiplier of the cost constraint
-		epCost     float64 // cost of the episode in progress
+		lambda     float64        // multiplier of the cost constraint
+		dual       lagrange.State // state of the multiplier's controller
+		epCost     float64        // cost of the episode in progress
 	)
 	learnAlpha := cfg.Alpha == 0 // the temperature is learned unless Alpha is fixed
 	if from == nil {
@@ -262,7 +264,7 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 		c1, c2, t1, t2 = rs.c1, rs.c2, rs.t1, rs.t2
 		step1, step2, actorStep = rs.step1, rs.step2, rs.actorStep
 		buffer, logAlpha, alphaOpt = rs.buffer, rs.logAlpha, rs.alphaOpt
-		cq, tq, cqStep, lambda, epCost = rs.cq, rs.tq, rs.cqStep, rs.lambda, rs.epCost
+		cq, tq, cqStep, lambda, dual, epCost = rs.cq, rs.tq, rs.cqStep, rs.lambda, rs.dual, rs.epCost
 		warmPrev, res, episode, episodeLog = rs.warmPrev, rs.res, rs.episode, rs.episodeLog
 		lastCP = from.Steps
 		if obs == nil { // no environment snapshot: the episode in progress starts again
@@ -285,7 +287,7 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 				buffer: buffer, warmPrev: warmPrev, res: res, episode: episode, episodeLog: episodeLog,
 				envSrc: envSrc, netSrc: netSrc, exploreSrc: exploreSrc, batchSrc: batchSrc,
 				netRng: netRng, exploreRng: exploreRng, pred: pred, center: center, scale: scale, e: e,
-				cq: cq, tq: tq, cqStep: cqStep, lambda: lambda, epCost: epCost,
+				cq: cq, tq: tq, cqStep: cqStep, lambda: lambda, dual: dual, epCost: epCost,
 			}).checkpoint()
 			if err != nil {
 				res.Alpha, res.Lambda = math.Exp(logAlpha), lambda
@@ -347,7 +349,8 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 			episode = 0
 			if cfg.Constraint != nil {
 				res.Costs = append(res.Costs, epCost)
-				lambda = dualStep(lambda, epCost, *cfg.Constraint)
+				dual = cfg.Constraint.controller().Step(dual, epCost)
+				lambda = dual.Lambda
 				epCost = 0
 			}
 			if cfg.Relabel != nil {
@@ -605,8 +608,9 @@ func update(batch []transition.Transition, u update3) (updateStats, error) {
 		logps[i] = squashInto(a, scratchU, ys2[i], eps[i], u.center, u.scale)
 	}
 	if u.cq != nil {
-		// The actor minimizes the reward objective less λ times the cost, so the
-		// gradient of the reward critic is reduced by λ times that of the cost critic.
+		// The actor follows (Q_reward − λ·Q_cost) / (1 + λ): the gradient of the
+		// reward critic less λ times that of the cost critic, divided by 1 + λ so
+		// that the critic term keeps its scale next to the entropy term.
 		dqc, err := inputActionGradients(u.cq, ax, dim)
 		if err != nil {
 			return updateStats{}, err
@@ -614,7 +618,7 @@ func update(batch []transition.Transition, u update3) (updateStats, error) {
 		for i := range dq {
 			eff := make([]float64, dim)
 			for j := range eff {
-				eff[j] = dq[i][j] - u.lambda*dqc[i][j]
+				eff[j] = (dq[i][j] - u.lambda*dqc[i][j]) / (1 + u.lambda)
 			}
 			dq[i] = eff
 		}

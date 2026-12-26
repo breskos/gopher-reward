@@ -53,8 +53,9 @@ jobs:
       # fast tests; the quality tests that train real agents run without it.
       - name: Race detector (short tests)
         run: go test -race -short $(go list ./... | grep -v /examples/)
-      - name: All tests with coverage
-        run: go test -coverprofile=coverage.out $(go list ./... | grep -v /examples/)
+      # The gates train many policies for hours; they run in gates.yml, by hand.
+      - name: Short tests with coverage
+        run: go test -short -coverprofile=coverage.out $(go list ./... | grep -v /examples/)
       - name: Check coverage
         shell: bash
         run: |

@@ -26,11 +26,26 @@ Check every point on the feature branch (for example `feat/vX.Y-…`):
   gofmt -l .                  # prints nothing
   make vet test lint
   go test -race -short ./...
-  GOARCH=386 go test -short ./...
+  GOARCH=386 go test -short ./...          # on linux; macOS has no 386, use GOOS=linux GOARCH=386 go vet ./...
   CGO_ENABLED=0 go build ./...
   GOOS=js GOARCH=wasm go build ./...
   ```
 - [ ] The quality tests reach the values in the roadmap and the guides (for algorithm changes: compare with the table in the guide).
+- [ ] The examples print the stored outputs: `go run ./internal/cmd/examplesets -check -out ../gopher-reward-data/examples` reports `same` for every example.
+- [ ] Every gate of the version has run on its confirmation seeds, and its result, met or not, is in [docs/gates.md](docs/gates.md).
+
+## Criteria for v1.0.0
+
+v1.0.0 promises a stable API. It is released only when all of these hold; [docs/open-items.md](docs/open-items.md) tracks them.
+
+1. **Dependency:** `go.mod` requires a tagged gopher-learn release, not a pseudo-version.
+2. **Scope:** every version of the roadmap up to v0.37 is done or moved out of 1.0 with a reason in the roadmap.
+3. **API review:** every exported name of every package is reviewed once for naming, error behaviour and the zero value; the review's changes are in the changelog of the last 0.x version, so that 1.0 itself adds no break.
+4. **Gates:** the gates of the main learners (PPO, A2C, TRPO, DQN, SAC, TD3) have run under method 2 of [docs/gates.md](docs/gates.md), on ten confirmation seeds; every gate is met or its guide says plainly what does not work.
+5. **Quality:** every package other than the examples has 95 % coverage in short mode; the race detector, the 32-bit tests, vet and the linter pass; the examples print their stored outputs.
+6. **CI:** the CI runs on every pull request and passes on `main`.
+7. **Documentation:** every package has a guide; the README's table says what works and what does not; nothing in the docs contradicts a measured result.
+8. **Persistence:** every saved format (agents, checkpoints, statistics, logs) carries a version, is checked on read, and the 1.0 readers load the files of the last 0.x version.
 
 ## 2. Feature pull request
 

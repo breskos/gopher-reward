@@ -6,25 +6,25 @@
 
 **Reinforcement learning for decisions inside Go services.** Pure Go, no cgo, no GPU, no Python process. The policies are small networks you can embed, save, check and export.
 
-> **Status:** early, not released. Versions v0.1.0 to v0.24.0 are merged. Versions v0.25 (constrained SAC), v0.26 (branching DQN), v0.27 (Rainbow preset) and v0.34 (metrics) are in progress in this branch, and the rest of v0.25 to v0.37 plus the stable API (v1.0.0) are still planned. The table below says what works today and what does not. The [roadmap](ROADMAP.md) describes each version, [CHANGELOG.md](CHANGELOG.md) what has changed, and [docs/inventory.md](docs/inventory.md) lists every package with its tests and coverage.
+> **Status:** early, not released. Versions v0.1.0 to v0.27.0 and v0.34.0 are in; v0.28 to v0.33 and v0.35 to v0.37 and the stable API (v1.0.0) are planned. Every learning claim is backed by a gate whose result, met or not, is listed in [docs/gates.md](docs/gates.md); [docs/open-items.md](docs/open-items.md) lists what is open before a release. The table below says what works today and what does not. The [roadmap](ROADMAP.md) describes each version, [CHANGELOG.md](CHANGELOG.md) what has changed, and [docs/inventory.md](docs/inventory.md) lists every package with its tests and coverage.
 
 ### What works today, and what does not yet
 
 | Area | Works | Not yet, or with a known limit | Guide |
 | --- | --- | --- | --- |
-| Agents in production: decisions per request, delayed rewards, drift, guarded policy swap, metrics | Yes (v0.1 to v0.19) | Open from v0.20: some error messages of export, agent, bandit persistence and the command and use-case packages still need a uniform wording | [agents](docs/agents.md) |
+| Agents in production: decisions per request, delayed rewards, drift, guarded policy swap, metrics | Yes (v0.1 to v0.19, metrics in v0.34) | Counts of `agent.Stats` start at zero after a load | [agents](docs/agents.md) |
 | Judging an algorithm on several seeds (v0.21) | Interquartile mean, stratified bootstrap intervals, performance profiles, probability of improvement | Plots are not included | [stats](docs/stats.md) |
 | Off-policy evaluation (v0.22) | Importance sampling, self-normalized, sequential doubly robust, fitted Q evaluation; the chain gate is met | Confidence intervals for the sequential estimators are bootstrap intervals over episodes | [ope](docs/ope.md) |
 | Observation normalization (v0.23) | Running statistics saved with the policy, frozen for serving | The scaling gate's first clause is not met (PPO also solves the scaled cart-pole without normalization); the shifted-input gate is met | [normalization](docs/normalization.md) |
-| Checkpoints and resume (v0.24) | PPO, A2C, TRPO, DQN (all variants), SAC and TD3 resume bit for bit; the replay log, the networks, the optimizers and the random sources are saved | Coverage of `sac`, `dqn` and `td3` is below the 95 % target; without an environment snapshot a resume starts a new episode | [checkpoints](docs/checkpoints.md) |
-| Constrained learning (v0.25) | PPO with a cost per step and a Lagrange multiplier (cost clause met); Lagrangian SAC implemented | PPO return clause not met at the gate's limit (17 to 33 % below the unconstrained run); the SAC gate passes but its limit never binds, so the dual step is not yet shown to work | [constraints](docs/constraints.md) |
-| Structured spaces (v0.26) | `MultiDiscrete`, `MultiBinary`, `Dict`, `Tuple` with one-hot encoding; branching DQN on multi-discrete actions (`dqn.TrainBranching`) | PPO does not train on multi-discrete actions yet; `pg.Train` rejects them | [spaces](docs/spaces.md), [branching](docs/branching.md) |
-| Rainbow preset (v0.27) | `dqn.Rainbow()`: double, dueling, n-step, noisy, prioritized, quantile networks | Cart-pole gate not met: 449.5 and 500.0 on seeds 1 and 2, 143.0 on seed 3 (400 required); grid-goal part not run | [dqn](docs/dqn.md) |
-| Metrics (v0.34) | Counters, gauges, histograms, registry, `/metrics` handler in the exposition format | Agent and training loops do not export their counters yet; no labels | [metrics](docs/metrics.md) |
+| Checkpoints and resume (v0.24) | PPO, A2C, TRPO, DQN (all variants, branching too), SAC and TD3 resume bit for bit on the same platform; the replay log, the networks, the optimizers and the random sources are saved | Without an environment snapshot a resume starts a new episode; recurrent PPO, GAIL, ARS and the offline learners have no checkpoints | [checkpoints](docs/checkpoints.md) |
+| Constrained learning (v0.25) | PPO and SAC with a cost per step, a limit, and a PID-controlled Lagrange multiplier; costs of the action. Gates with binding limits met: PPO keeps 4.1 against a limit of 10 (43.5 without), SAC 39.2 against 40 (77.4 without), both without losing return | PPO during training, with its stochastic policy, loses return near the limit (gate v2, return clause not met); only PPO and SAC | [constraints](docs/constraints.md) |
+| Structured spaces (v0.26) | `MultiDiscrete`, `MultiBinary`, `Dict`, `Tuple` with one-hot encoding; branching DQN and PPO, A2C and TRPO on multi-discrete actions (gates met) | Action masks do not combine with multi-discrete actions | [spaces](docs/spaces.md), [branching](docs/branching.md) |
+| Rainbow preset (v0.27) | `dqn.Rainbow()`: double, dueling, n-step, noisy, prioritized, quantile networks | Gate met at the margin (IQM 457 against 400, 7 of 10 seeds); prioritized replay alone is as good on cart-pole | [dqn](docs/dqn.md) |
+| Metrics (v0.34) | Counters, gauges, histograms, function-backed instruments, registry, `/metrics` handler in the exposition format; the agent exports its counts (`agent.RegisterMetrics`) | Training loops do not export their progress; no labels | [metrics](docs/metrics.md) |
 | MARWIL, REDQ, async actors, tuning, bandit features, recurrent DQN, RND, gSDE (v0.28 to v0.37, parts) | Not yet | Planned in the roadmap, in this order | [roadmap](ROADMAP.md) |
 | Stable API (v1.0.0) | Not yet | Waits for v0.37 and an API review; no release before that | [roadmap](ROADMAP.md) |
 
-Every row with a gate reports the gate result, met or not, in its guide and in the roadmap; a gate is not changed to fit a result.
+Every row with a gate reports the gate result, met or not, in its guide, in the roadmap and in [docs/gates.md](docs/gates.md). Gates are judged on ten seeds that are used once, against thresholds written down before the run; a gate is not changed to fit a result.
 
 ## What it is for
 
@@ -44,7 +44,7 @@ The same library also covers the steps before and around that: estimating a poli
 | A backend developer with a decision in your service (price, offer, ranking, slot, rate limit, schedule) | A decision that improves from its outcomes, runs in your process and does not break when the world changes | [Agents in production](docs/agents.md), [use cases](docs/usecases.md) |
 | A data or ML engineer with logs and no live experiments yet | Learning and evaluation from the logs, before a policy goes live | [Offline learning](docs/offline.md), [Off-policy evaluation](docs/ope.md) |
 | An operator of such agents | Versions, rollback, drift alerts and metrics you can scrape | [Agents in production](docs/agents.md), [Tooling](docs/tooling.md) |
-| A researcher or teacher who wants small, reproducible RL | Seeded runs that repeat bit for bit, environments with a known best policy | [Environments](docs/environments.md), [Evaluation](docs/evaluation.md) |
+| A researcher or teacher who wants small, reproducible RL | Seeded runs that repeat bit for bit on the same platform, environments with a known best policy | [Environments](docs/environments.md), [Evaluation](docs/evaluation.md) |
 
 ## What it is not for
 
@@ -97,8 +97,8 @@ These are listed in [IDEAS.md](IDEAS.md) with the reason and what would have to 
 - Environments with a known best policy for tests, and seeded: the same seed gives the same episodes, bit for bit. [Guide](docs/environments.md)
 - Observation normalization with running statistics that are saved with the policy and frozen for serving. [Guide](docs/normalization.md)
 - Checkpoints of PPO, A2C, TRPO, DQN, SAC and TD3: interrupted training resumes bit for bit, with the networks, the optimizers, the replay log and the episode in progress. [Guide](docs/checkpoints.md)
-- Structured spaces: multi-discrete and multi-binary values, and dictionary and tuple spaces with one-hot encoding. [Guide](docs/spaces.md). Branching DQN trains on multi-discrete actions. [Guide](docs/branching.md)
-- Constrained learning: a cost per step next to the reward, and a limit on the mean cost per episode learned with a Lagrange multiplier, for PPO and SAC. [Guide](docs/constraints.md)
+- Structured spaces: multi-discrete and multi-binary values, and dictionary and tuple spaces with one-hot encoding. [Guide](docs/spaces.md). Branching DQN and PPO, A2C and TRPO train on multi-discrete actions. [Branching](docs/branching.md), [policy gradients](docs/policy-gradients.md#multi-discrete-actions)
+- Constrained learning: a cost per step next to the reward, and a limit on the mean cost per episode, kept by a Lagrange multiplier with a PID controller, for PPO and SAC. [Guide](docs/constraints.md)
 - Rainbow as one configuration: `dqn.Rainbow()`. [Guide](docs/dqn.md)
 
 ### Tooling and interop
@@ -106,7 +106,7 @@ These are listed in [IDEAS.md](IDEAS.md) with the reason and what would have to 
 - Networks are saved in the gopher-learn format and exported to ONNX: dense networks, GRU and LSTM layers. [Guide](docs/tooling.md)
 - Command `gopher-reward serve` runs an agent over HTTP. [Guide](docs/tooling.md)
 
-- Metrics without dependencies: counters, gauges and histograms in a registry, with a handler in the text exposition format. [Guide](docs/metrics.md)
+- Metrics without dependencies: counters, gauges and histograms in a registry, with a handler in the text exposition format; `agent.RegisterMetrics` exports what an agent did. [Guide](docs/metrics.md)
 
 ### Performance
 
@@ -114,7 +114,19 @@ These are listed in [IDEAS.md](IDEAS.md) with the reason and what would have to 
 
 ## How it works, in pictures
 
-Four pictures of the parts that are easiest to get wrong. The text of each guide has the details and the tests that check them.
+Pictures of the parts that are easiest to get wrong. The text of each guide has the details and the tests that check them.
+
+![An agent in a service](docs/img/agent-loop.svg)
+
+The service asks for an action, gets a probability and an ID with it, and reports the reward later. Retraining runs on the log, and a candidate replaces the live policy only when its estimated value on held-out events is better. [Agents](docs/agents.md)
+
+![Structured spaces](docs/img/spaces.svg)
+
+A dictionary of a box, a multi-discrete value and flags becomes one vector: box values as they are, discrete values one-hot, in the order the parts were given. [Spaces](docs/spaces.md)
+
+![Observation normalization](docs/img/normalization.svg)
+
+Running statistics centre and scale every observation; they are saved with the policy and frozen for serving, so the policy sees in production what it saw in training. [Normalization](docs/normalization.md)
 
 ![Checkpoints and resume](docs/img/checkpoints.svg)
 
@@ -131,6 +143,10 @@ A cost critic and a Lagrange multiplier keep the mean episode cost near a limit 
 ![Metrics](docs/img/metrics.svg)
 
 Instruments write into one registry, and the handler serves the registry to whatever scrapes `/metrics`. [Metrics](docs/metrics.md)
+
+![Gates](docs/img/gates.svg)
+
+A learning result counts when it holds on ten seeds that were not used to choose the settings, against a threshold written down before the run. [Gates](docs/gates.md)
 
 ## Quick start
 
@@ -168,7 +184,7 @@ chain, _ := envs.NewChain(6, shaped)
 
 ## Examples
 
-The [examples](examples) need no data files to run. Some show a feature in a few lines, for example [cart-pole](examples/cartpole), [reward shaping](examples/reward-shaping) and [bandit off-policy evaluation](examples/bandit-ope). Each algorithm has its own example, with its expected output in [gopher-reward-data](https://github.com/breskos/gopher-reward-data).
+The [examples](examples) need no data files to run. Some show a feature in a few lines, for example [cart-pole](examples/cartpole), [reward shaping](examples/reward-shaping) and [bandit off-policy evaluation](examples/bandit-ope). Each algorithm has its own example, and so do [constrained learning](examples/constraints) and [structured actions](examples/structured), each with its expected output in [gopher-reward-data](https://github.com/breskos/gopher-reward-data); `go run ./internal/cmd/examplesets -check -out ../gopher-reward-data/examples` runs all 22 and compares.
 
 ## Relation to gopher-learn
 

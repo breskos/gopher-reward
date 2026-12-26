@@ -89,7 +89,7 @@ func Load(r io.Reader, cfg Config) (*Agent, error) {
 		return nil, fmt.Errorf("agent: load: %w", err)
 	}
 	if st.Format != stateFormat {
-		return nil, fmt.Errorf("agent: load: format %d, want %d", st.Format, stateFormat)
+		return nil, fmt.Errorf("agent: load: format %d, want %d; the state was saved by another version, save it again with this version", st.Format, stateFormat)
 	}
 	a, err := New(cfg)
 	if err != nil {
@@ -100,14 +100,14 @@ func Load(r io.Reader, cfg Config) (*Agent, error) {
 		return nil, fmt.Errorf("agent: load live policy: %w", err)
 	}
 	if live.Actions() != a.cfg.Actions {
-		return nil, fmt.Errorf("agent: load: saved policy has %d actions, config has %d", live.Actions(), a.cfg.Actions)
+		return nil, fmt.Errorf("agent: load: saved policy has %d actions, config has %d; load with the config the agent was saved with", live.Actions(), a.cfg.Actions)
 	}
 	if st.ADWIN == nil {
-		return nil, errors.New("agent: load: missing drift detector state")
+		return nil, errors.New("agent: load: missing drift detector state; the file is incomplete or not an agent state written by Save")
 	}
 	for _, t := range st.Log {
 		if len(t.State) != a.cfg.Dim || len(t.Action) != 1 {
-			return nil, fmt.Errorf("agent: load: logged event does not match Dim %d", a.cfg.Dim)
+			return nil, fmt.Errorf("agent: load: logged event does not match Dim %d; load with the config the agent was saved with", a.cfg.Dim)
 		}
 		if err := a.log.Append(t); err != nil {
 			return nil, fmt.Errorf("agent: load log: %w", err)
@@ -120,7 +120,7 @@ func Load(r io.Reader, cfg Config) (*Agent, error) {
 	}
 	for id, p := range st.Pending {
 		if len(p.X) != a.cfg.Dim || p.Action < 0 || p.Action >= a.cfg.Actions {
-			return nil, fmt.Errorf("agent: load: waiting decision %s does not match the config", id)
+			return nil, fmt.Errorf("agent: load: waiting decision %s does not match the config; load with the config the agent was saved with", id)
 		}
 		a.pending[id] = pending{x: p.X, action: p.Action, prob: p.Prob, created: p.Created}
 	}

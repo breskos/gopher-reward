@@ -117,6 +117,30 @@ PPO actor after 20000 steps: 4 inputs, 2 outputs, saved as ONNX and loaded again
 loaded outputs agree with the trained network on 1000 random observations, within 1e-6: true
 ```
 
+## Constrained learning (a limit on a cost)
+
+Trains PPO on cart-pole with a cost per step, the distance of the cart from the centre, without a limit and with a limit of 10 per episode. Both policies balance the pole; the constrained one stays near the middle. See [constraints](constraints) and [docs/constraints.md](../docs/constraints.md).
+
+Output (seed 1):
+
+```text
+without a limit:   greedy policy, 50 episodes: return 500.0, cost 84.9 per episode, multiplier 0.000
+with the limit 10: greedy policy, 50 episodes: return 500.0, cost 6.5 per episode, multiplier 0.000
+```
+
+The multiplier is zero at the end because the cost of the last rollouts was below the limit; during training it rose as high as 10.7 while the cost exceeded the limit.
+
+## Structured actions (several decisions at once)
+
+Trains branching DQN and PPO on the dials environment, whose action sets two dials at once. See [structured](structured), [docs/branching.md](../docs/branching.md) and [docs/policy-gradients.md](../docs/policy-gradients.md#multi-discrete-actions).
+
+Output (seed 1):
+
+```text
+branching DQN, 20,000 steps: greedy return 10.00 of 10
+PPO, 8,000 steps:            greedy return 10.00 of 10
+```
+
 ## Use cases with known truths
 
 Five use cases with simulators whose values are known exactly or on a fine grid. Each has a data set in gopher-reward-data and a measurement over several seeds in [docs/usecases.md](../docs/usecases.md).

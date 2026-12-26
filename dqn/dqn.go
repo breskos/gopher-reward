@@ -141,9 +141,13 @@ type Config struct {
 	// CheckpointEvery, when positive, takes a checkpoint every that many steps
 	// and passes it to OnCheckpoint. Zero takes none.
 	CheckpointEvery int
-	// OnCheckpoint receives each checkpoint; a non-nil error stops the run. It
-	// must be set when CheckpointEvery is positive.
+	// OnCheckpoint receives each checkpoint of Train; a non-nil error stops the
+	// run. Train needs it when CheckpointEvery is positive.
 	OnCheckpoint func(*Checkpoint) error
+	// OnBranchCheckpoint receives each checkpoint of TrainBranching; a non-nil
+	// error stops the run. TrainBranching needs it when CheckpointEvery is
+	// positive.
+	OnBranchCheckpoint func(*BranchCheckpoint) error
 }
 
 // Result is the outcome of a run.
@@ -198,6 +202,9 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 	cfg, err := cfg.withDefaults()
 	if err != nil {
 		return nil, err
+	}
+	if cfg.CheckpointEvery > 0 && cfg.OnCheckpoint == nil {
+		return nil, errors.New("dqn: Train needs OnCheckpoint when CheckpointEvery is positive; OnBranchCheckpoint is for TrainBranching")
 	}
 
 	envSrc := rand.NewPCG(cfg.Seed, 11)
@@ -517,8 +524,8 @@ func (c Config) withDefaults() (Config, error) {
 	if c.CheckpointEvery < 0 {
 		return c, errors.New("dqn: CheckpointEvery must not be negative; zero takes no checkpoints")
 	}
-	if c.CheckpointEvery > 0 && c.OnCheckpoint == nil {
-		return c, errors.New("dqn: CheckpointEvery needs OnCheckpoint, which receives the checkpoints")
+	if c.CheckpointEvery > 0 && c.OnCheckpoint == nil && c.OnBranchCheckpoint == nil {
+		return c, errors.New("dqn: CheckpointEvery needs OnCheckpoint (Train) or OnBranchCheckpoint (TrainBranching), which receives the checkpoints")
 	}
 	if c.TotalSteps <= 0 {
 		return c, errors.New("dqn: TotalSteps must be positive; set it to the number of environment steps to train for")

@@ -25,7 +25,21 @@ action := policy(obs) // one choice per dimension
 
 ## What it does not do
 
-`TrainBranching` refuses these options with an error: Dueling, Noisy, Quantiles, Double, Prioritized replay, NSteps above one, Relabel, KeepBest, ActionMask and checkpoints. The other fields of `dqn.Config` have the meaning they have in `dqn.Train`. The network is one shared network for all blocks; a trunk with separate heads per dimension is not built.
+`TrainBranching` refuses these options with an error: Dueling, Noisy, Quantiles, Double, Prioritized replay, NSteps above one, Relabel, KeepBest and ActionMask. The other fields of `dqn.Config` have the meaning they have in `dqn.Train`. The network is one shared network for all blocks; a trunk with separate heads per dimension is not built.
+
+## Checkpoints
+
+`Config.CheckpointEvery` with `Config.OnBranchCheckpoint` takes a checkpoint every that many steps; `dqn.ResumeBranching` continues the run from one, and `BranchCheckpoint.Write` and `dqn.ReadBranchCheckpoint` store it as versioned JSON. A checkpoint holds the network and its target, the optimizer, the replay log, the counters and returns, the four random sources and, for an environment with a snapshot, the episode in progress. A run resumed from any checkpoint ends where the uninterrupted run ends, bit for bit (`TestBranchingResumeMatchesUninterruptedRun`); without an environment snapshot a resume starts a new episode.
+
+```go
+cfg.CheckpointEvery = 5_000
+cfg.OnBranchCheckpoint = func(c *dqn.BranchCheckpoint) error { return c.Write(file) }
+// later
+c, err := dqn.ReadBranchCheckpoint(file)
+res, err := dqn.ResumeBranching(ctx, e, cfg, c)
+```
+
+`OnCheckpoint` belongs to `dqn.Train` and `OnBranchCheckpoint` to `TrainBranching`; each function refuses a config that sets only the other one. The checkpoint is resumed only on an environment with the same action sizes and observation size, and with the same buffer size.
 
 ## Gate
 
@@ -33,7 +47,10 @@ On the dials environment (`envs.NewDials`: two dials with three settings, a one-
 
 The same run on `envs.NewDialsDict` (the observation described as a dictionary of two parts) gives the same returns as the flat form, episode for episode (`TestBranchingDictObservationMatchesFlat`).
 
+## Policy gradients on the same actions
+
+PPO, A2C and TRPO train on multi-discrete actions too, with one softmax per dimension; see [policy-gradients.md](policy-gradients.md#multi-discrete-actions).
+
 ## Not included
 
-- Policy-gradient training on multi-discrete actions (PPO): open in v0.26, see the roadmap.
-- Checkpoints for `TrainBranching`.
+- Dueling, Noisy, Quantiles, Double, Prioritized replay and NSteps for `TrainBranching`.

@@ -89,9 +89,6 @@ func forbidZero(obs []float64) []bool { return []bool{false, true, true} }
 // The masked policy never pulls the forbidden best arm, and its evaluation picks the
 // best allowed one.
 func TestDiscreteSACNeverPullsTheForbiddenArm(t *testing.T) {
-	if testing.Short() {
-		t.Skip("trains a policy")
-	}
 	bandit := newBanditForTest(t)
 	res, err := TrainDiscrete(context.Background(), bandit, DiscreteConfig{
 		TotalSteps: 3000, Hidden: []int{16}, Warmup: 200, BatchSize: 64, BufferSize: 3000,
@@ -116,9 +113,6 @@ func TestDiscreteSACNeverPullsTheForbiddenArm(t *testing.T) {
 // is not the result of a learner that cannot learn at all. With the temperature
 // learned, it moves away from its start of one and stays a positive number.
 func TestDiscreteSACFindsTheBestArm(t *testing.T) {
-	if testing.Short() {
-		t.Skip("trains a policy")
-	}
 	bandit := newBanditForTest(t)
 	res, err := TrainDiscrete(context.Background(), bandit, DiscreteConfig{
 		TotalSteps: 3000, Hidden: []int{16}, Warmup: 200, BatchSize: 64, BufferSize: 3000,
@@ -179,9 +173,6 @@ func (p *penaltyBandit) Step(action []float64) (env.Step, error) {
 // Without a mask the policy learns from the penalties alone to avoid the arm: its
 // greedy choice is the best allowed arm 1.
 func TestPenaltyTeachesUnmaskedDiscreteSACToAvoidTheArm(t *testing.T) {
-	if testing.Short() {
-		t.Skip("trains a policy")
-	}
 	open := &penaltyBandit{forbiddenBandit{Bandit: newBanditForTest(t).Bandit, forbidden: 0}}
 	res, err := TrainDiscrete(context.Background(), open, DiscreteConfig{
 		TotalSteps: 3000, Hidden: []int{16}, Warmup: 200, BatchSize: 64, BufferSize: 3000, Alpha: 0.05, Seed: 1,
@@ -198,9 +189,6 @@ func TestPenaltyTeachesUnmaskedDiscreteSACToAvoidTheArm(t *testing.T) {
 // with and without a mask. The run must finish with finite values and a policy that
 // sums to one on every state.
 func TestDiscreteSACBootstrapsFromNonTerminalStates(t *testing.T) {
-	if testing.Short() {
-		t.Skip("trains a policy")
-	}
 	for _, withMask := range []bool{false, true} {
 		e, err := envs.NewCartPole(nil)
 		if err != nil {

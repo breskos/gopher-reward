@@ -7,7 +7,9 @@ package dqn
 // paper; see the variant notes in docs/dqn.md.
 //
 // Set TotalSteps and Seed (and Hidden, BufferSize, LearningRate as needed) on the
-// result. The values here are the ones the Rainbow gate was run with.
+// result. The values here are the ones the Rainbow gate was run with; its result
+// and the comparison with each single improvement are in the Rainbow section of
+// docs/dqn.md.
 func Rainbow() Config {
 	return Config{
 		Hidden:        []int{64, 64},

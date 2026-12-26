@@ -303,7 +303,44 @@ func TestRenderSortsByName(t *testing.T) {
 	}
 	text := render(t, r)
 	a, m, z := strings.Index(text, "alpha"), strings.Index(text, "mid"), strings.Index(text, "zeta")
-	if !(a < m && m < z) {
+	if a >= m || m >= z {
 		t.Errorf("families not sorted: %d %d %d", a, m, z)
+	}
+}
+
+func TestFuncInstrumentsReadTheirValueAtWrite(t *testing.T) {
+	reg := NewRegistry()
+	n := 1.0
+	if err := reg.NewCounterFunc("events_total", "Events.", func() float64 { return n }); err != nil {
+		t.Fatal(err)
+	}
+	if err := reg.NewGaugeFunc("level", "Level.", func() float64 { return -n }); err != nil {
+		t.Fatal(err)
+	}
+	var b strings.Builder
+	if _, err := reg.WriteTo(&b); err != nil {
+		t.Fatal(err)
+	}
+	n = 5
+	var b2 strings.Builder
+	if _, err := reg.WriteTo(&b2); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"# TYPE events_total counter\nevents_total 1\n", "# TYPE level gauge\nlevel -1\n"} {
+		if !strings.Contains(b.String(), want) {
+			t.Errorf("first write misses %q:\n%s", want, b.String())
+		}
+	}
+	if !strings.Contains(b2.String(), "events_total 5\n") || !strings.Contains(b2.String(), "level -5\n") {
+		t.Errorf("second write did not read the new value:\n%s", b2.String())
+	}
+	if err := reg.NewGaugeFunc("level", "Again.", func() float64 { return 0 }); err == nil {
+		t.Error("a duplicate name was accepted")
+	}
+	if err := reg.NewCounterFunc("nil_fn", "No function.", nil); err == nil {
+		t.Error("a nil function was accepted")
+	}
+	if err := reg.NewGaugeFunc("1bad", "Bad name.", func() float64 { return 0 }); err == nil {
+		t.Error("a bad name was accepted")
 	}
 }

@@ -191,6 +191,9 @@ func surrogateAt(trial *nn.Network, p []float64, xs [][]float64, h *polHead, old
 // the difference of the distributions; for a Gaussian it is taken with
 // respect to the mean and the log standard deviation.
 func (h *polHead) klAt(i int, oldY, y, dz []float64) float64 {
+	if h.blocks != nil {
+		return multiKL(blockSoftmax(oldY, h.blocks, nil), blockSoftmax(y, h.blocks, nil), dz)
+	}
 	if h.dim == 0 {
 		po := h.policy(i, oldY)
 		pn := h.policy(i, y)

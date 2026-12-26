@@ -86,7 +86,7 @@ func (g *GRU) NewState() State { return make(State, g.Hidden) }
 // state. It does not keep the intermediate values; training uses Forward.
 func (g *GRU) Step(s State, x []float64) ([]float64, State, error) {
 	if len(x) != g.In || len(s) != g.Hidden {
-		return nil, nil, fmt.Errorf("recurrent: input %d and state %d, want %d and %d", len(x), len(s), g.In, g.Hidden)
+		return nil, nil, fmt.Errorf("recurrent: input %d and state %d, want %d and %d; pass the observation size and the state the cell returned", len(x), len(s), g.In, g.Hidden)
 	}
 	c := g.cell(x, s)
 	return g.output(c.h), c.h, nil
@@ -163,7 +163,7 @@ func (g *GRU) Forward(xs [][]float64) (*Trace, error) {
 	buf := make([]float64, len(xs)*4*H)
 	for k, x := range xs {
 		if len(x) != g.In {
-			return nil, fmt.Errorf("recurrent: observation %d has %d values, want %d", k, len(x), g.In)
+			return nil, fmt.Errorf("recurrent: observation %d has %d values, want %d; the cell was built for another observation size", k, len(x), g.In)
 		}
 		w := buf[k*4*H : (k+1)*4*H]
 		c := cache{x: x, hPrev: h, z: w[:H], r: w[H : 2*H], c: w[2*H : 3*H], h: w[3*H:]}

@@ -64,11 +64,11 @@ func (l *LSTM) SetParameters(ps [][]float64) error { return setShared(l.tensors(
 
 func setShared(ts []*[]float64, ps [][]float64) error {
 	if len(ps) != len(ts) {
-		return fmt.Errorf("recurrent: %d parameter tensors, want %d", len(ps), len(ts))
+		return fmt.Errorf("recurrent: %d parameter tensors, want %d; the parameters come from a cell of another type or size", len(ps), len(ts))
 	}
 	for i, t := range ts {
 		if len(ps[i]) != len(*t) {
-			return fmt.Errorf("recurrent: tensor %d has %d values, want %d", i, len(ps[i]), len(*t))
+			return fmt.Errorf("recurrent: tensor %d has %d values, want %d; the parameters come from a cell of another size", i, len(ps[i]), len(*t))
 		}
 		copy(*t, ps[i])
 	}

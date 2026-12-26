@@ -87,7 +87,7 @@ type MaintenanceEnv struct {
 // NewMaintenanceEnv returns the environment of m.
 func NewMaintenanceEnv(m Maintenance) (*MaintenanceEnv, error) {
 	if m.Max < 1 || m.WearUp < 0 || m.WearUp > 1 || m.BaseFail < 0 || m.BaseFail+m.WearFail > 1 || m.Gamma <= 0 || m.Gamma >= 1 {
-		return nil, fmt.Errorf("usecase: invalid maintenance %+v", m)
+		return nil, fmt.Errorf("usecase: invalid maintenance %+v; Max must be at least 1, WearUp in [0, 1], BaseFail zero or more with BaseFail + WearFail at most 1, and Gamma in (0, 1)", m)
 	}
 	return &MaintenanceEnv{m: m}, nil
 }

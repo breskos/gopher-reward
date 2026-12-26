@@ -49,8 +49,11 @@ const (
 	cartSeed   = 2
 	shopEvents = 2000
 	shopSeed   = 4
-	truthCount = 4_000_000
 )
+
+// truthCount is the number of contexts the true values are averaged over. It is
+// a variable so that the short test can write every set with fewer.
+var truthCount = 4_000_000
 
 // Write writes every data set of gopher-reward-data below out.
 func Write(out string) error {
@@ -138,7 +141,7 @@ func truthValue(w [][]float64, policy func(x []float64) []float64, seed uint64) 
 			sum += p[a] * linear(w, x, a)
 		}
 	}
-	return sum / truthCount
+	return sum / float64(truthCount)
 }
 
 type adTruth struct {

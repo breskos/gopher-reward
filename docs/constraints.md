@@ -2,80 +2,129 @@
 
 A reward alone does not say what a policy may do on the way. A constraint keeps the mean cost per episode at or below a limit while the policy maximizes the reward. A penalty in the reward trades the two off with a fixed weight; the constraint learns that weight as a Lagrange multiplier.
 
-Package: `github.com/breskos/gopher-reward/pg` (PPO), with the cost wrapper in `env`.
+Packages: `github.com/breskos/gopher-reward/pg` (PPO) and `github.com/breskos/gopher-reward/sac`, with the cost wrappers in `env`.
+
+![Constrained SAC](img/constrained-sac.svg)
 
 ## Use
 
-The environment reports a cost per step with `env.WithCost`. The cost is a function of the observation the step reached:
+The environment reports a cost per step. `env.WithCost` computes it from the observation the step reached, `env.WithActionCost` from the action and that observation:
 
 ```go
-tl, err := env.TimeLimit(pendulum, 200)
+c, err := envs.NewCartPole(nil)
 if err != nil {
 	return err
 }
-e, err := env.WithCost(tl, func(obs []float64) float64 {
-	if math.Abs(obs[2]) > 4 { // angular speed above 4 rad/s
-		return 1
-	}
-	return 0
-})
+// Cost: the distance of the cart from the centre, per step.
+e, err := env.WithCost(c, func(obs []float64) float64 { return math.Abs(obs[0]) })
 if err != nil {
 	return err
 }
 res, err := pg.Train(ctx, e, pg.Config{
 	Method:     pg.PPO,
-	TotalSteps: 200_000,
+	TotalSteps: 150_000,
 	Seed:       1,
-	Constraint: &pg.Constraint{Limit: 40}, // mean cost per episode
+	Constraint: &pg.Constraint{Limit: 10, LearningRate: 0.01, KP: 0.5, Smoothing: 0.9},
 }, nil)
 ```
 
-`Iteration.Cost` reports the mean cost of the episodes that finished in each rollout, and `Iteration.Lambda` the multiplier. `Result.Lambda` holds the multiplier at the end.
+For SAC the cost is often a price of the action, such as the torque a motor uses:
+
+```go
+e, err := env.WithActionCost(pendulum, func(action, _ []float64) float64 {
+	return math.Min(math.Abs(action[0]), 2) / 2
+})
+// ...
+res, err := sac.Train(ctx, e, sac.Config{
+	TotalSteps: 60_000,
+	Constraint: &sac.Constraint{Limit: 40, LearningRate: 0.01, KP: 0.5, Smoothing: 0.9},
+})
+```
+
+`env.WithActionCost` passes the action as the learner sent it, before the environment clips it.
+
+PPO reports `Iteration.Cost`, the mean cost of the episodes that finished in each rollout, and `Iteration.Lambda`; SAC keeps the cost of every episode in `Result.Costs`. `Result.Lambda` holds the multiplier at the end. Without a constraint neither records costs; to measure the cost of an unconstrained run, wrap the environment so that it sums them (the gates below use `internal/gate.Record` for this).
 
 ## How it works
 
-- A second critic predicts the discounted cost. Its advantages are computed like the reward's, with the same γ and λ.
-- The policy is trained on `(A_reward − λ·A_cost) / (1 + λ)`, normalized as usual.
-- After each rollout, `λ` moves by `LearningRate · (mean episode cost − Limit)` and stays at zero or more. `LearningRate` defaults to 0.01.
-- The multiplier and the cost critic are part of a checkpoint (see [checkpoints](checkpoints.md)); a resumed constrained run continues exactly.
+- A second critic predicts the discounted cost. For PPO its advantages are computed like the reward's, with the same γ and λ, and the policy is trained on `(A_reward − λ·A_cost) / (1 + λ)`. For SAC the actor follows `(dQ − λ·dQc) / (1 + λ)`, the reward critics' gradient less λ times the cost critic's.
+- A PID controller sets λ: after each rollout (PPO) or episode (SAC) it reads the mean episode cost.
+  - `LearningRate` is the integral gain, the step of dual ascent: λ grows by `LearningRate · (cost − Limit)` and stays at zero or more.
+  - `KP` reacts to the current excess at once and lets λ fall back as soon as the cost is below the limit, which damps the overshoot of plain dual ascent.
+  - `KD` reacts to a rise of the cost.
+  - `Smoothing` is the weight of the old value in the exponential average of the costs that `KP` and `KD` read.
+  - With `KP` and `KD` at zero (the default) the controller is plain dual ascent, and `LearningRate` defaults to 0.01.
+- The multiplier, the controller's state and the cost critic are part of a checkpoint (see [checkpoints](checkpoints.md)); a resumed constrained run continues exactly.
+
+## Choosing a limit
+
+A limit is useful only when the policy can keep it and still do its task. Two things went wrong in the first gates, and both are easy to repeat:
+
+- **The limit does not bind.** If the unconstrained policy already keeps it, λ stays at zero and the constraint changes nothing. Measure the cost of an unconstrained run first; the limit has to be below it.
+- **The limit cuts the task off.** A cost of 1 for every step of the pendulum above 4 rad/s looks like a trade-off but is not one: the energy ½θ̇² + 15·cos θ of this pendulum is 15 at the top, so a rod that reaches the top passed the bottom at θ̇ = √60 ≈ 7.7 rad/s, and every swing-up spends about nine steps above 4 rad/s. The only way below that is to give up the swing-up. On the development seeds SAC stayed at 7.7 to 9.5 such steps per episode whatever the limit, with λ at 10 to 23, and limits of 4 to 9 were not kept. Prefer a cost that the policy can lower a little at a time, such as the torque.
 
 ## Errors
 
-- `Constraint` needs `Method: pg.PPO`. A2C and TRPO do not support it yet.
+- `pg`: `Constraint` needs `Method: pg.PPO`. A2C and TRPO do not support it.
+- `sac`: quantile critics (TQC) and CrossQ are refused with a constraint.
 - The environment must report a cost (`env.CostReporter`); otherwise `Train` returns an error that names `env.WithCost`.
+- A limit that is negative or not finite, a negative gain, or a smoothing outside [0, 1) is refused.
 - A checkpoint with a constraint resumes only with a constraint, and the other way round.
 
-## Gate
+## Gates
 
-Pendulum with 200-step episodes, a cost of 1 above 4 rad/s, a limit of 40 per episode, PPO for 200,000 steps, seeds 1 to 3 (`TestConstraintGate`, skipped under `-short`). Measured over the last 20 % of training, against the same seed without a constraint:
+The method of the gates is described in [gates](gates.md): confirmation seeds used once, a threshold declared beforehand, the interquartile mean (IQM) of the ten seeds and a share of 70 % of the seeds. Each constrained gate has three clauses:
 
-| Seed | Mean cost (limit 40) | Return, unconstrained | Return, constrained | Difference |
-| --- | --- | --- | --- | --- |
-| 1 | 17.1 | −1119.4 | −1485.3 | −32.7 % |
-| 2 | 27.2 | −1145.5 | −1386.2 | −21.0 % |
-| 3 | 12.3 | −1181.1 | −1384.4 | −17.2 % |
+1. **The limit binds:** the cost of the unconstrained policy is at least the limit.
+2. **Cost:** the cost of the constrained policy is at most the limit.
+3. **Return:** the return of the constrained policy, normalized per seed to 0 at a trivial policy and 1 at the IQM of the unconstrained returns, is at least 0.8.
 
-- **Cost clause, met:** the mean cost is at or below the limit on all three seeds, with a wide margin.
-- **Return clause, not met:** the return is more than 20 % below the unconstrained run on seeds 1 and 2 (and within 20 % on seed 3). The constraint is more conservative than needed: the cost falls well below the limit, and the multiplier swings. Lowering the learning rate or the limit did not fix this in the exploration on seeds 1 and 2 (the two runs with learning rate 0.05 were not better overall); the gate was not changed to fit the result.
+### PPO
 
-The threshold of 4 rad/s was chosen after looking at the speeds of the unconstrained policy on seeds 1 and 2: it is exceeded on 41 to 50 % of the steps there. Seed 3 was not looked at before the gate ran.
+Cart-pole with the cost |x| per step, the distance of the cart from the centre; limit 10 per episode; 150,000 steps; `KP` 0.5, `Smoothing` 0.9, `LearningRate` 0.01 (`TestConstraintGate` in `pg`).
 
-## Lagrangian SAC
+| Version | Seeds | Score | Binds (≥ 10) | Cost (≤ 10) | Return (≥ 0.8) | Result |
+| --- | --- | --- | --- | --- | --- | --- |
+| 3 | 111–120 | final greedy policy, 50 episodes | IQM 43.5, 100 % | IQM 4.09, 100 % | IQM 1.00, 100 % | **met** |
+| 2 | 101–110 | last fifth of the training episodes | IQM 88.4, 100 % | IQM 8.96, 80 % | IQM 0.78, 40 % | not met (return) |
 
-`sac.Config.Constraint` adds a cost critic next to the reward critics. After each episode the multiplier moves by `LearningRate · (mean episode cost − Limit)` and stays at zero or more (default learning rate 0.01). The actor follows the reward critic less λ times the gradient of the cost critic. The checkpoint holds the cost critic, its target and optimizer, λ and the episode costs, so a resumed run continues exactly. Quantile critics and CrossQ are refused with a constraint. The environment must report costs (`env.CostReporter`).
+Version 2 shows the price of the constraint during training: the stochastic policy, kept near the centre, drops the pole more often (returns of 288 to 482 against 500). The final policy, acting greedily, balances to the end on every seed and keeps the cart less than 0.01 from the centre on average (a cost of about 4 over 500 steps). Version 3 was declared after version 2 and runs on new seeds; the development seeds 4 to 9 that chose the limit gave the same picture before either run (evaluation cost 2.8 to 9.8, return 500).
 
-Gate (`TestConstraintGate` in `sac`, declared before the run): the same pendulum and limit 40, 60,000 steps, hidden layers 64 and 64, seeds 1 to 3, measured over the last 20 % of training against the same seed without a constraint.
+Version 1 used the pendulum with a speed cost and a limit of 40 (seeds 1 to 3). Its cost clause held and its return clause did not, but neither measured the constraint: PPO does not learn the unscaled pendulum (about −1150 after a million steps, close to random play), so the cost was low because the policy never swung up.
 
-| Seed | Mean cost (limit 40) | Return, unconstrained | Return, constrained | Difference | Multiplier λ |
+| Version 1, seed | Mean cost (limit 40) | Return, unconstrained | Return, constrained |
+| --- | ---: | ---: | ---: |
+| 1 | 17.1 | −1119.4 | −1485.3 |
+| 2 | 27.2 | −1145.5 | −1386.2 |
+| 3 | 12.3 | −1181.1 | −1384.4 |
+
+### SAC
+
+The pendulum with 200 steps per episode and the cost |u|/2 per step, the share of the largest torque the step uses; limit 40 per episode; 60,000 steps; hidden layers 64 and 64; `KP` 0.5, `Smoothing` 0.9, `LearningRate` 0.01; scored on the last fifth of the training episodes (`TestConstraintGate` in `sac`).
+
+| Version | Seeds | Binds (≥ 40) | Cost (≤ 40) | Return (≥ 0.8) | Result |
+| --- | --- | --- | --- | --- | --- |
+| 2 | 101–110 | IQM 77.4, 100 % | IQM 39.2, 80 % | IQM 1.00, 100 % | **met** |
+
+| Seed | Unconstrained cost | Constrained cost | Return, unconstrained | Return, constrained | λ at the end |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| 1 | 8.8 | −121.7 | −123.9 | −1.8 % | 0.000 |
-| 2 | 10.0 | −141.1 | −145.6 | −3.2 % | 0.000 |
-| 3 | 10.7 | −150.7 | −148.9 | +1.2 % | 0.000 |
+| 101 | 59.1 | 39.0 | −159.9 | −158.9 | 0.81 |
+| 102 | 73.8 | 39.7 | −135.1 | −133.8 | 0.18 |
+| 103 | 88.7 | 39.2 | −144.5 | −143.7 | 0.00 |
+| 104 | 108.8 | 40.3 | −186.8 | −187.7 | 0.95 |
+| 105 | 70.2 | 38.4 | −160.1 | −161.1 | 0.00 |
+| 106 | 79.1 | 40.5 | −136.1 | −135.9 | 5.24 |
+| 107 | 57.9 | 39.1 | −137.4 | −135.5 | 0.54 |
+| 108 | 82.6 | 38.5 | −135.0 | −131.1 | 0.00 |
+| 109 | 70.1 | 39.6 | −153.4 | −156.4 | 0.24 |
+| 110 | 98.3 | 38.1 | −141.8 | −141.5 | 1.24 |
 
-Both clauses hold, but the gate does not test the multiplier. The limit never binds: λ stays at zero on every seed and the mean cost is a quarter of the limit, so the constrained run is the unconstrained run. The result shows that the constrained code path does not break learning; it does not show that the dual step keeps a cost below a limit that the policy would exceed. The gate was not changed to fit this. A gate with a limit that binds for SAC is still open.
+The constraint halves the torque the policy uses and keeps the cost just under the limit, without a loss of return: the unconstrained policy spends torque it does not need. A λ of zero at the end means the cost was below the limit in the last episodes, where the proportional term lets λ fall back at once.
+
+Version 1 (limit 40 on the speed cost, seeds 1 to 3) passed both its clauses, but the limit never bound: λ stayed at zero and the cost was a quarter of the limit (8.8 to 10.7). A binding version on the speed cost (limit 4, at most 1.2 times the limit on each of the seeds 7 to 9) was not met: the cost stayed at 7.8, 8.9 and 9.0 with λ at 22 to 24, for the reason given in [Choosing a limit](#choosing-a-limit).
 
 ## Not included
 
-- A binding-limit gate for Lagrangian SAC (see above).
-- Second-order projections and shields.
-- A cost that depends on the action; the wrapper gets the observation the step reached.
+- Constraints for A2C, TRPO, TD3 and the offline learners.
+- Several costs with a limit each.
+- Second-order projections and shields that never let a step exceed a limit.

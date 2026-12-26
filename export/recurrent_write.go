@@ -26,7 +26,7 @@ import (
 // GRU writes the gated recurrent unit as ONNX.
 func GRU(w io.Writer, g *recurrent.GRU) error {
 	if g == nil {
-		return fmt.Errorf("export: nil GRU")
+		return fmt.Errorf("export: GRU needs a GRU, got nil; pass the GRU of a trained recurrent policy")
 	}
 	if err := checkRecurrent("GRU", g.In, g.Hidden, g.Out,
 		[][]float64{g.Wz, g.Wr, g.Wh}, [][]float64{g.Uz, g.Ur, g.Uh}, [][]float64{g.Bz, g.Br, g.Bh}, g.Wo, g.Bo); err != nil {
@@ -59,7 +59,7 @@ func GRU(w io.Writer, g *recurrent.GRU) error {
 // i, o, f, c and the recurrent package's order is i, f, o, g.
 func LSTM(w io.Writer, l *recurrent.LSTM) error {
 	if l == nil {
-		return fmt.Errorf("export: nil LSTM")
+		return fmt.Errorf("export: LSTM needs an LSTM, got nil; pass the LSTM of a trained recurrent policy")
 	}
 	if err := checkRecurrent("LSTM", l.In, l.Hidden, l.Out,
 		[][]float64{l.Xi, l.Xf, l.Xo, l.Xg}, [][]float64{l.Hi, l.Hf, l.Ho, l.Hg}, [][]float64{l.Bi, l.Bf, l.Bo, l.Bg}, l.Wy, l.By); err != nil {
@@ -110,7 +110,7 @@ func saveTo(path string, fn func(io.Writer) error) (err error) {
 // built by hand, without its constructor, gives an error and not a panic.
 func checkRecurrent(op string, in, hidden, out int, w, r, b [][]float64, wo, bo []float64) error {
 	if in < 1 || hidden < 1 || out < 1 {
-		return fmt.Errorf("export: %s sizes must be positive", op)
+		return fmt.Errorf("export: %s sizes must be positive; the layer is empty, train it before exporting", op)
 	}
 	for _, g := range w {
 		if len(g) != hidden*in {
@@ -166,7 +166,7 @@ func concatNegated(update []float64, rest ...[]float64) []float64 {
 // and the output head as a Gemm on the new hidden state.
 func writeModel(w io.Writer, m recurrentModel) error {
 	if m.hidden < 1 || m.in < 1 || m.out < 1 {
-		return fmt.Errorf("export: sizes must be positive")
+		return fmt.Errorf("export: sizes must be positive; the layer is empty, train it before exporting")
 	}
 	gates := map[string]int{"GRU": 3, "LSTM": 4}[m.op]
 	if len(m.W) != gates*m.hidden*m.in || len(m.R) != gates*m.hidden*m.hidden {

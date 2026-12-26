@@ -7,6 +7,7 @@ import (
 
 	"github.com/breskos/gopher-reward"
 	"github.com/breskos/gopher-reward/env"
+	"github.com/breskos/gopher-reward/internal/must"
 	"github.com/breskos/gopher-reward/space"
 )
 
@@ -68,9 +69,7 @@ func newBandit(before, after []float64, changeAt int, r reward.Reward) (*Bandit,
 		return nil, err
 	}
 	obs, err := space.NewDiscrete(1)
-	if err != nil {
-		return nil, err
-	}
+	must.OK(err) // the bounds are constants
 	return &Bandit{
 		before:   append([]float64(nil), before...),
 		after:    append([]float64(nil), after...),

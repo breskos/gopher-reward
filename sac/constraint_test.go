@@ -12,6 +12,7 @@ import (
 	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/env"
 	"github.com/breskos/gopher-reward/envs"
+	"github.com/breskos/gopher-reward/internal/lagrange"
 )
 
 // mustNet returns a small network with the given number of inputs.
@@ -88,15 +89,32 @@ func TestConstraintDefaultsAndChecks(t *testing.T) {
 }
 
 func TestDualStepMovesAndClips(t *testing.T) {
-	c := Constraint{Limit: 40, LearningRate: 0.5}
-	if got := dualStep(0, 50, c); got != 5 {
+	c, err := Constraint{Limit: 40, LearningRate: 0.5}.withDefaults()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctrl := c.controller()
+	if got := ctrl.Step(lagrange.FromLambda(0), 50).Lambda; got != 5 {
 		t.Errorf("excess 10 at rate 0.5: %v, want 5", got)
 	}
-	if got := dualStep(3, 30, c); got != 0 {
+	if got := ctrl.Step(lagrange.FromLambda(3), 30).Lambda; got != 0 {
 		t.Errorf("below the limit from 3: %v, want 0 (clipped)", got)
 	}
-	if got := dualStep(3, 40, c); got != 3 {
+	if got := ctrl.Step(lagrange.FromLambda(3), 40).Lambda; got != 3 {
 		t.Errorf("at the limit from 3: %v, want 3 (unchanged)", got)
+	}
+	p, err := Constraint{Limit: 1, KP: 2}.withDefaults()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.LearningRate != 0 {
+		t.Errorf("a proportional controller got the default integral gain %v", p.LearningRate)
+	}
+	if got := p.controller().Step(lagrange.State{}, 3).Lambda; got != 4 {
+		t.Errorf("proportional gain 2 on an excess of 2: %v, want 4", got)
+	}
+	if _, err := (Constraint{Limit: 1, LearningRate: 0.1, Smoothing: 1}).withDefaults(); err == nil {
+		t.Error("smoothing 1 accepted")
 	}
 }
 
@@ -230,10 +248,14 @@ func TestConstraintCorruptStateIsRejected(t *testing.T) {
 	}
 	base := cps[0]
 	cases := map[string]func(*Checkpoint){
-		"cost critic":    func(c *Checkpoint) { c.CostCritic = []byte("x") },
-		"cost target":    func(c *Checkpoint) { c.CostTarget = []byte("x") },
-		"cost optimizer": func(c *Checkpoint) { c.CostOpt = []byte("x") },
-		"cost size":      func(c *Checkpoint) { c.CostCritic = netBytes(mustNet(t, 1)) },
+		"cost critic":       func(c *Checkpoint) { c.CostCritic = []byte("x") },
+		"cost target":       func(c *Checkpoint) { c.CostTarget = []byte("x") },
+		"cost optimizer":    func(c *Checkpoint) { c.CostOpt = []byte("x") },
+		"cost size":         func(c *Checkpoint) { c.CostCritic = netBytes(mustNet(t, 1)) },
+		"multiplier":        func(c *Checkpoint) { c.Lambda = c.Lambda + 1 },
+		"controller state":  func(c *Checkpoint) { c.Dual.Lambda = c.Lambda + 2 },
+		"negative integral": func(c *Checkpoint) { c.Dual.Integral = -1 },
+		"episode cost":      func(c *Checkpoint) { c.EpisodeCost = -1 },
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -253,5 +275,74 @@ func TestConstraintCorruptStateIsRejected(t *testing.T) {
 				t.Fatal("the run resumed from the changed constraint state")
 			}
 		})
+	}
+}
+
+// constrainedRun trains cfg with checkpoints every 100 steps and returns the
+// result and the checkpoints.
+func constrainedRun(t *testing.T, cfg Config) (*Result, []*Checkpoint) {
+	t.Helper()
+	cfg.CheckpointEvery = 100
+	var cps []*Checkpoint
+	cfg.OnCheckpoint = func(c *Checkpoint) error {
+		cps = append(cps, c)
+		return nil
+	}
+	full, err := Train(context.Background(), costedPendulum(t), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cps) < 4 {
+		t.Fatalf("%d checkpoints, want at least 4", len(cps))
+	}
+	return full, cps
+}
+
+// resumeConstrained resumes cfg from cp after a write and a read.
+func resumeConstrained(t *testing.T, cfg Config, cp *Checkpoint, mutate func(*Checkpoint)) *Result {
+	t.Helper()
+	back := roundTripSAC(t, cp)
+	if mutate != nil {
+		mutate(back)
+	}
+	got, err := Resume(context.Background(), costedPendulum(t), cfg, back)
+	if err != nil {
+		t.Fatalf("resume from %d steps: %v", cp.Steps, err)
+	}
+	return got
+}
+
+// TestPIDCheckpointResumesExactly resumes a run whose multiplier has a
+// proportional and a derivative term and an averaged cost, from every
+// checkpoint, and compares it with the run that never stopped.
+func TestPIDCheckpointResumesExactly(t *testing.T) {
+	cfg := constrained(7, 0, 0.1)
+	cfg.Constraint.KP, cfg.Constraint.KD, cfg.Constraint.Smoothing = 0.3, 0.2, 0.5
+	full, cps := constrainedRun(t, cfg)
+	if !(full.Lambda > 0) {
+		t.Fatalf("multiplier %v, want it above zero with a limit of zero", full.Lambda)
+	}
+	for _, cp := range cps {
+		if cp.Dual == nil {
+			t.Fatalf("checkpoint at %d steps has no controller state", cp.Steps)
+		}
+		got := resumeConstrained(t, cfg, cp, nil)
+		requireSameSAC(t, full, got)
+		if got.Lambda != full.Lambda {
+			t.Errorf("multiplier %v after resume from %d steps, want %v", got.Lambda, cp.Steps, full.Lambda)
+		}
+	}
+}
+
+// TestCheckpointWithoutControllerStateResumes reads a checkpoint written before
+// the controller state existed: plain dual ascent continues from Lambda.
+func TestCheckpointWithoutControllerStateResumes(t *testing.T) {
+	cfg := constrained(8, 0, 0.5)
+	full, cps := constrainedRun(t, cfg)
+	cp := cps[len(cps)-1]
+	got := resumeConstrained(t, cfg, cp, func(c *Checkpoint) { c.Dual = nil })
+	requireSameSAC(t, full, got)
+	if got.Lambda != full.Lambda {
+		t.Errorf("multiplier %v after resume without controller state, want %v", got.Lambda, full.Lambda)
 	}
 }

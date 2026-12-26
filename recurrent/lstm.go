@@ -133,7 +133,7 @@ func (l *LSTM) output(h []float64) []float64 {
 // state.
 func (l *LSTM) Step(s State, x []float64) ([]float64, State, error) {
 	if len(x) != l.In || len(s) != 2*l.Hidden {
-		return nil, nil, fmt.Errorf("recurrent: input %d and state %d, want %d and %d", len(x), len(s), l.In, 2*l.Hidden)
+		return nil, nil, fmt.Errorf("recurrent: input %d and state %d, want %d and %d; pass the observation size and the state the cell returned", len(x), len(s), l.In, 2*l.Hidden)
 	}
 	k := l.cellStep(x, s[:l.Hidden], s[l.Hidden:])
 	next := make(State, 2*l.Hidden)
@@ -160,7 +160,7 @@ func (l *LSTM) Forward(xs [][]float64) (*Trace, error) {
 	c := make([]float64, H)
 	for t, x := range xs {
 		if len(x) != l.In {
-			return nil, fmt.Errorf("recurrent: observation %d has %d values, want %d", t, len(x), l.In)
+			return nil, fmt.Errorf("recurrent: observation %d has %d values, want %d; the cell was built for another observation size", t, len(x), l.In)
 		}
 		w := gates[t*6*H : (t+1)*6*H]
 		k := lcache{x: x, hPrev: h, cPrev: c,

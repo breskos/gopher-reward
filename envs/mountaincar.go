@@ -6,6 +6,7 @@ import (
 
 	reward "github.com/breskos/gopher-reward"
 	"github.com/breskos/gopher-reward/env"
+	"github.com/breskos/gopher-reward/internal/must"
 	"github.com/breskos/gopher-reward/space"
 )
 
@@ -42,13 +43,9 @@ type MountainCar struct {
 // r is nil.
 func NewMountainCar(r reward.Reward) (*MountainCar, error) {
 	obs, err := space.NewBox([]float64{mcMinPos, -mcMaxSpeed}, []float64{mcMaxPos, mcMaxSpeed})
-	if err != nil {
-		return nil, err
-	}
+	must.OK(err) // the bounds are constants
 	act, err := space.NewBox([]float64{-1}, []float64{1})
-	if err != nil {
-		return nil, err
-	}
+	must.OK(err) // the bounds are constants
 	return &MountainCar{
 		r:        orDefault(r, reward.Func(mountainCarReward)),
 		obsSpace: obs,

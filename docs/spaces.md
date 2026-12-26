@@ -4,6 +4,8 @@ The spaces describe the observations and the actions of an environment. Version 
 
 Package: `github.com/breskos/gopher-reward/space`.
 
+![Structured spaces](img/spaces.svg)
+
 ## The spaces
 
 | Space | Value | `Dim` | `Width` (what a network sees) |
@@ -43,7 +45,7 @@ The encoding of `actions` for the value above is the one-hot block of the shelf 
 
 ## What does not work yet
 
-- Branching DQN trains on `MultiDiscrete` actions (`dqn.TrainBranching`, see [branching](branching.md)). The policy-gradient algorithms do not yet: an environment with a `MultiDiscrete` action is rejected by `pg.Train` (PPO on multi-discrete actions is open in v0.26).
+- Two learners train on `MultiDiscrete` actions: branching DQN (`dqn.TrainBranching`, see [branching](branching.md)) and the policy gradients PPO, A2C and TRPO (`pg.Train` with one softmax per dimension, see [policy gradients](policy-gradients.md#multi-discrete-actions)). The other learners refuse a `MultiDiscrete` action with an error.
 - Observations of these spaces reach the algorithms as the flat vector of the space; a `Dict` observation is not split into several networks.
 
 ## Compatibility

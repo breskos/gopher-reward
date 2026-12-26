@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 420" width="1000" height="420" role="img"><title>Agent: decide, learn, retrain with a guardrail</title><rect width="100%" height="100%" fill="#ffffff"/><defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#444"/></marker></defs>
+<text x="20" y="30" text-anchor="start" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="18" fill="#333" font-weight="700">An agent in a service</text>
+<rect x="20" y="70" width="190" height="70" rx="10" fill="#f4f7fb" stroke="#3b5b7a" stroke-width="1.5"/>
+<text x="115.0" y="100.16666666666667" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#1d2b3a" font-weight="600">Application</text>
+<text x="115.0" y="119.16666666666667" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#1d2b3a" >context x</text>
+<rect x="270" y="70" width="220" height="70" rx="10" fill="#eef7ee" stroke="#3d7a3d" stroke-width="1.5"/>
+<text x="380.0" y="100.16666666666667" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#1d2b3a" font-weight="600">Act(x)</text>
+<text x="380.0" y="119.16666666666667" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#1d2b3a" >action, probability, ID</text>
+<rect x="550" y="70" width="190" height="70" rx="10" fill="#f4f7fb" stroke="#3b5b7a" stroke-width="1.5"/>
+<text x="645.0" y="100.16666666666667" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#1d2b3a" font-weight="600">Application</text>
+<text x="645.0" y="119.16666666666667" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#1d2b3a" >uses the action</text>
+<rect x="800" y="70" width="180" height="70" rx="10" fill="#eef7ee" stroke="#3d7a3d" stroke-width="1.5"/>
+<text x="890.0" y="100.16666666666667" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#1d2b3a" font-weight="600">Reward(ID, r)</text>
+<text x="890.0" y="119.16666666666667" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#1d2b3a" >or Outcome(ID, …)</text>
+<line x1="210" y1="105" x2="270" y2="105" stroke="#444" stroke-width="1.6" marker-end="url(#arr)"/>
+<line x1="490" y1="105" x2="550" y2="105" stroke="#444" stroke-width="1.6" marker-end="url(#arr)"/>
+<text x="520.0" y="99.0" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#555">Decision</text>
+<line x1="740" y1="105" x2="800" y2="105" stroke="#444" stroke-width="1.6" marker-end="url(#arr)"/>
+<text x="770.0" y="99.0" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#555">later</text>
+<rect x="800" y="200" width="180" height="80" rx="10" fill="#f4f7fb" stroke="#3b5b7a" stroke-width="1.5"/>
+<text x="890.0" y="225.66666666666666" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#1d2b3a" font-weight="600">Live policy</text>
+<text x="890.0" y="244.66666666666666" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#1d2b3a" >learns online,</text>
+<text x="890.0" y="263.66666666666663" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#1d2b3a" >drift detector</text>
+<rect x="550" y="200" width="190" height="80" rx="10" fill="#f4f7fb" stroke="#3b5b7a" stroke-width="1.5"/>
+<text x="645.0" y="225.66666666666666" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#1d2b3a" font-weight="600">Event log</text>
+<text x="645.0" y="244.66666666666666" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#1d2b3a" >x, action, reward,</text>
+<text x="645.0" y="263.66666666666663" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#1d2b3a" >probability</text>
+<rect x="270" y="200" width="220" height="80" rx="10" fill="#fdf3e7" stroke="#a8692a" stroke-width="1.5"/>
+<text x="380.0" y="225.66666666666666" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#1d2b3a" font-weight="600">Retrain</text>
+<text x="380.0" y="244.66666666666666" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#1d2b3a" >candidate fitted</text>
+<text x="380.0" y="263.66666666666663" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#1d2b3a" >on the log</text>
+<rect x="20" y="200" width="190" height="80" rx="10" fill="#fdf3e7" stroke="#a8692a" stroke-width="1.5"/>
+<text x="115.0" y="225.66666666666666" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#1d2b3a" font-weight="600">Guardrail</text>
+<text x="115.0" y="244.66666666666666" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#1d2b3a" >SNIPS on the newest</text>
+<text x="115.0" y="263.66666666666663" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#1d2b3a" >held-out events</text>
+<line x1="890" y1="140" x2="890" y2="200" stroke="#444" stroke-width="1.6" marker-end="url(#arr)"/>
+<line x1="850" y1="140" x2="700" y2="200" stroke="#444" stroke-width="1.6" marker-end="url(#arr)"/>
+<line x1="550" y1="240" x2="490" y2="240" stroke="#444" stroke-width="1.6" marker-end="url(#arr)"/>
+<line x1="270" y1="240" x2="210" y2="240" stroke="#444" stroke-width="1.6" marker-end="url(#arr)"/>
+<line x1="115" y1="280" x2="115" y2="320" stroke="#444" stroke-width="1.6" marker-end="url(#arr)"/>
+<rect x="20" y="320" width="470" height="60" rx="10" fill="#ffffff" stroke="#888" stroke-width="1.5"/>
+<text x="255.0" y="345.3333333333333" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#1d2b3a" font-weight="600">Swap only when the candidate&#x27;s lower bound</text>
+<text x="255.0" y="363.3333333333333" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="11" fill="#1d2b3a" >beats the live policy&#x27;s value; Rollback undoes a swap</text>
+<rect x="550" y="320" width="430" height="60" rx="10" fill="#f7f7f7" stroke="#888" stroke-width="1.5"/>
+<text x="765.0" y="345.3333333333333" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#1d2b3a" font-weight="600">Stats and RegisterMetrics</text>
+<text x="765.0" y="363.3333333333333" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="11" fill="#1d2b3a" >decisions, rewards, drifts, swaps, pending, version</text>
+<line x1="890" y1="280" x2="890" y2="320" stroke="#444" stroke-width="1.6" marker-end="url(#arr)" stroke-dasharray="6 4"/>
+<text x="20" y="408" text-anchor="start" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#555" font-weight="400">Decisions not rewarded within Expiry get DefaultReward; MinProbability keeps every action possible, so the log can judge any candidate.</text></svg>

@@ -50,7 +50,7 @@ type HVACEnv struct {
 // NewHVACEnv returns the environment of h.
 func NewHVACEnv(h HVAC) (*HVACEnv, error) {
 	if h.Horizon < 1 || h.Leak < 0 || h.Leak > 1 || h.Gain <= 0 || h.Noise < 0 {
-		return nil, fmt.Errorf("usecase: invalid hvac %+v", h)
+		return nil, fmt.Errorf("usecase: invalid hvac %+v; Horizon must be at least 1, Leak in [0, 1], Gain positive and Noise zero or more", h)
 	}
 	return &HVACEnv{h: h}, nil
 }

@@ -26,7 +26,7 @@ func ReadNetwork(r io.Reader) (*nn.Network, error) {
 		return nil, err
 	}
 	if len(b) > MaxModelBytes {
-		return nil, fmt.Errorf("onnx: model is larger than %d bytes", MaxModelBytes)
+		return nil, fmt.Errorf("onnx: model is larger than %d bytes (export.MaxModelBytes); the file is not a network written by export.Network, or it is corrupt", MaxModelBytes)
 	}
 	return decodeNetwork(b)
 }
@@ -52,7 +52,7 @@ type field struct {
 	b    []byte
 }
 
-var errTruncated = errors.New("onnx: truncated protobuf message")
+var errTruncated = errors.New("onnx: truncated protobuf message; the file was cut short, write it again with export.Network")
 
 // fields splits a message into its fields, in order.
 func fields(b []byte) ([]field, error) {
@@ -89,7 +89,7 @@ func fields(b []byte) ([]field, error) {
 			}
 			f.v, b = uint64(binary.LittleEndian.Uint32(b)), b[4:]
 		default:
-			return nil, fmt.Errorf("onnx: unsupported protobuf wire type %d", f.wire)
+			return nil, fmt.Errorf("onnx: unsupported protobuf wire type %d; the file is not an ONNX model or it is corrupt", f.wire)
 		}
 		out = append(out, f)
 	}
@@ -270,10 +270,10 @@ func decodeNetwork(b []byte) (*nn.Network, error) {
 		}
 	}
 	if graph == nil {
-		return nil, errors.New("onnx: model has no graph")
+		return nil, errors.New("onnx: model has no graph; read a model written by export.Network")
 	}
 	if kind := meta["gopher-learn"]; kind != "network" {
-		return nil, fmt.Errorf("onnx: model holds %q, want a network", kind)
+		return nil, fmt.Errorf("onnx: model holds %q, want a network; read recurrent models with export.ReadGRU or export.ReadLSTM", kind)
 	}
 
 	var nodes []node
@@ -335,27 +335,27 @@ func buildNetwork(nodes []node, inits map[string]tensor) (*nn.Network, error) {
 		case "Gemm":
 			i++
 			if len(n.inputs) != 3 || len(n.outputs) != 1 {
-				return nil, errors.New("onnx: Gemm needs an input, weights, biases and one output")
+				return nil, errors.New("onnx: Gemm needs an input, weights, biases and one output; the reader reads the layout export.Network writes")
 			}
 			if tb, ok := n.attrs["transB"]; !ok || tb.i != 1 {
-				return nil, errors.New("onnx: Gemm must have transB=1")
+				return nil, errors.New("onnx: Gemm must have transB=1, the layout export.Network writes; export the network again with export.Network")
 			}
 			w, okW := inits[n.inputs[1]]
 			bias, okB := inits[n.inputs[2]]
 			if !okW || !okB || len(w.dims) != 2 || len(bias.dims) != 1 {
-				return nil, errors.New("onnx: Gemm weights or biases are missing or malformed")
+				return nil, errors.New("onnx: Gemm weights or biases are missing or malformed; the file is corrupt or was not written by export.Network")
 			}
 			layer := &nn.Layer{Outputs: int(w.dims[0]), Inputs: int(w.dims[1]), Weights: w.floats, Biases: bias.floats, Activation: nn.Linear}
 			cur = n.outputs[0]
 			if ln, ok := next(cur); ok && ln.op == "LayerNormalization" {
 				i++
 				if len(ln.inputs) != 3 || len(ln.outputs) != 1 {
-					return nil, errors.New("onnx: LayerNormalization needs an input, a gain, a shift and one output")
+					return nil, errors.New("onnx: LayerNormalization needs an input, a gain, a shift and one output; the file was not written by export.Network")
 				}
 				gain, okG := inits[ln.inputs[1]]
 				shift, okS := inits[ln.inputs[2]]
 				if !okG || !okS {
-					return nil, errors.New("onnx: LayerNormalization parameters are missing")
+					return nil, errors.New("onnx: LayerNormalization parameters are missing; the file is corrupt or was not written by export.Network")
 				}
 				layer.Norm, layer.Gain, layer.Shift = true, gain.floats, shift.floats
 				cur = ln.outputs[0]
@@ -363,7 +363,7 @@ func buildNetwork(nodes []node, inits map[string]tensor) (*nn.Network, error) {
 			if act, ok := next(cur); ok {
 				if a, known := activations[act.op]; known {
 					if len(act.outputs) != 1 {
-						return nil, fmt.Errorf("onnx: %s needs one output", act.op)
+						return nil, fmt.Errorf("onnx: %s needs one output; the file was not written by export.Network", act.op)
 					}
 					i++
 					layer.Activation = a
@@ -374,25 +374,25 @@ func buildNetwork(nodes []node, inits map[string]tensor) (*nn.Network, error) {
 		case "Identity":
 			i++
 			if len(n.outputs) != 1 || n.outputs[0] != "output" {
-				return nil, errors.New("onnx: the output must be named output")
+				return nil, errors.New("onnx: the output must be named output, as export.Network names it; rename the graph output or export the network again")
 			}
 			cur = "output"
 		case "ArgMax":
 			// The label is derived from the outputs and the labels; the node is
 			// checked and then ignored.
 			if len(n.outputs) != 1 {
-				return nil, errors.New("onnx: ArgMax needs one output")
+				return nil, errors.New("onnx: ArgMax needs one output; the file was not written by export.Network")
 			}
 			i++
 		default:
-			return nil, fmt.Errorf("onnx: unsupported operator %q", n.op)
+			return nil, fmt.Errorf("onnx: unsupported operator %q; the reader knows Gemm, LayerNormalization, Sigmoid, Tanh, Relu, Softmax, Identity and ArgMax, the operators export.Network writes", n.op)
 		}
 	}
 	if len(net.Layers) == 0 {
-		return nil, errors.New("onnx: the model has no layers")
+		return nil, errors.New("onnx: the model has no layers; export a network with at least one layer")
 	}
 	if cur != "output" {
-		return nil, errors.New("onnx: the graph does not end at the output")
+		return nil, errors.New("onnx: the graph does not end at the output; the file was not written by export.Network")
 	}
 	return net, nil
 }

@@ -1,14 +1,60 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
-## [Unreleased] v0.24.0 Checkpoints and resume (dqn, sac, td3)
+## [Unreleased] Gates, version 2 of the method
 
 ### Added
-- **`dqn.Resume`, `sac.Resume`, `td3.Resume`** with `Config.CheckpointEvery` and `Config.OnCheckpoint`: a run resumes bit for bit from any of its checkpoints. The replay log is saved (`transition.Log.State` and `transition.RestoreLog`), with the priority tree of prioritized replay, the n-step window, the temperature, and the random sources. Guide: [docs/checkpoints.md](docs/checkpoints.md).
-- **`envs.Pendulum` snapshot** (`Snapshot`, `Restore`), so that the pendulum can be resumed mid-episode.
+- **Package `internal/gate`:** confirmation seeds 101 to 110 (and 111 to 120 for a gate's next version), a pass rule on the interquartile mean with its bootstrap interval and a share of 70 % of the seeds, a report with every seed's score, and `Record`, a wrapper that records the return and the cost of every episode without changing the run. The method and every gate result, met or not, are in [docs/gates.md](docs/gates.md).
+- **Reproducibility across platforms** is documented: runs repeat bit for bit on the same platform; across architectures fused multiply-add may change the last bits. The module builds for linux amd64, arm64, 386 and arm, windows, js/wasm and without cgo. [docs/environments.md](docs/environments.md#reproducibility-across-platforms).
+- **Examples** `examples/constraints` (PPO with and without a limit on a cost) and `examples/structured` (branching DQN and PPO on a multi-discrete action), with expected outputs in gopher-reward-data.
+- **Pictures** of the agent loop, the gate method, the encoding of structured spaces and observation normalization in [README.md](README.md#how-it-works-in-pictures).
+
+### Changed
+- **Constrained gates redesigned** (see [docs/gates.md](docs/gates.md#why-the-constrained-gates-changed)). The PPO gate moved from the pendulum, which PPO does not learn without scaling, to cart-pole with a cost for the distance from the centre. The SAC gate moved from a speed cost, which a swing-up cannot lower without giving up the task, to a cost for the torque. Both limits bind: the unconstrained policies exceed them.
+- **Gate results:** PPO constrained v3 is met (cost IQM 4.1 against the limit 10, normalized return 1.0, ten of ten seeds); v2 kept its cost and missed its return clause on training episodes (IQM 0.78 of 0.8). SAC constrained v2 is met (cost IQM 39.2 against the limit 40 that the unconstrained runs exceed with IQM 77.4, normalized return 1.0). The Rainbow gate v2 is met at the margin (IQM 457 against 400, exactly 70 % of the seeds), and so is its comparison (IQM at least 0.9 times the best single improvement, prioritized replay with 493.9). The multi-discrete PPO gate is met (IQM 10 of 10).
+- **Coverage:** every package except the examples is at 95 % or more of its statements; new short tests cover the training paths of `td3`, `recurrent`, `internal/usecase`, `dqn`, `sac`, `envs`, `internal/datagen` and the command.
+- **Error messages** of `export`, `agent`, `bandit`, the command and the use cases name the fix, as in the other packages; impossible errors of constant spaces in `envs` are no longer returned.
+
+### Fixed
+- A test of `internal/usecase` did not compile for 32-bit platforms (a constant that overflows `int`).
+- The CI ran every test without `-short`, which would train every gate; it now runs the short tests, and the new workflow `Gates` runs a gate by hand.
+
+### Dependencies
+- `go.mod` requires the tagged gopher-learn v0.15.0 instead of a pseudo-version of a master commit. The packages gopher-reward uses (`nn`, `drift`, `onnx`, `persist`) give the same results: every short test passes and all 22 examples print their stored output.
+
+## [Unreleased] v0.34.0 Metrics
+
+### Added
+- **Package `metrics`:** counters, gauges and histograms in a registry, written in the text exposition format by `Registry.Write` and served by `Registry.Handler`; names and help texts are validated. `NewCounterFunc` and `NewGaugeFunc` read a value that another type keeps when the registry is written. No dependencies. Guide: [docs/metrics.md](docs/metrics.md).
+- **`agent.Stats` and `agent.RegisterMetrics`:** the agent counts decisions, rewards, expired decisions, drifts, accepted and rejected swaps and rollbacks, and reports pending decisions and the policy version; `RegisterMetrics` exports them under a prefix (default `gopher_reward_agent`).
 
 ### Known limits
-- Coverage of `sac` (93 %), `dqn` (93 %) and `td3` (83 %) is below the 95 % target; the gaps are older code paths.
+- No labels; the counts of `agent.Stats` start at zero when an agent is loaded.
+
+## [Unreleased] v0.27.0 Rainbow as one configuration
+
+### Added
+- **`dqn.Rainbow()`:** double, dueling, three-step returns, noisy layers, prioritized replay and 51 quantiles in one configuration. Guide: [docs/dqn.md](docs/dqn.md#rainbow).
+
+## [Unreleased] v0.26.0 Structured spaces (learners)
+
+### Added
+- **`dqn.TrainBranching` and `dqn.ResumeBranching`:** branching DQN for multi-discrete actions, one block of outputs per dimension, with checkpoints (`dqn.BranchCheckpoint`, `Config.OnBranchCheckpoint`) that resume bit for bit. Guide: [docs/branching.md](docs/branching.md).
+- **PPO, A2C and TRPO on multi-discrete actions:** one softmax per dimension; the log-probability, the entropy and the KL divergence are sums over the dimensions. `pg.MultiGreedy` acts greedily. Checkpoints record the sizes. Gate on the dials environment met (IQM 10 of 10 on seeds 101 to 110). Guide: [docs/policy-gradients.md](docs/policy-gradients.md#multi-discrete-actions).
+- **`envs.Dials`:** a multi-discrete test environment with a known best action.
+
+### Known limits
+- Action masks are not supported together with multi-discrete actions in `pg`.
+
+## [Unreleased] v0.25.0 Constrained reinforcement learning (SAC and the PID controller)
+
+### Added
+- **`sac.Config.Constraint`:** Lagrangian SAC with a cost critic; the actor follows `(dQ − λ·dQc) / (1 + λ)`. The constraint state is in checkpoints.
+- **PID Lagrange multiplier** for `pg` and `sac`: `KP`, `KD` and `Smoothing` next to the learning rate (the integral gain); with `KP` and `KD` at zero it is the plain dual ascent of before.
+- **`env.WithActionCost`:** a cost that depends on the action and the observation reached.
+
+### Known limits
+- A2C and TRPO do not support a constraint; quantile critics and CrossQ are refused with one.
 
 ## [Unreleased] v0.26.0 Structured spaces (part: spaces)
 
@@ -30,6 +76,15 @@ All notable changes to this project will be documented in this file.
 - Only PPO supports a constraint. Soft actor-critic (`sac`) is open.
 - Gate result: the cost clause holds on seeds 1 to 3 (12 to 27 against a limit of 40). The return clause does not: the constrained return is 17 to 33 % below the unconstrained one. The gate is kept as written and reported as not met.
 
+## [Unreleased] v0.24.0 Checkpoints and resume (dqn, sac, td3)
+
+### Added
+- **`dqn.Resume`, `sac.Resume`, `td3.Resume`** with `Config.CheckpointEvery` and `Config.OnCheckpoint`: a run resumes bit for bit from any of its checkpoints. The replay log is saved (`transition.Log.State` and `transition.RestoreLog`), with the priority tree of prioritized replay, the n-step window, the temperature, and the random sources. Guide: [docs/checkpoints.md](docs/checkpoints.md).
+- **`envs.Pendulum` snapshot** (`Snapshot`, `Restore`), so that the pendulum can be resumed mid-episode.
+
+### Known limits
+- Coverage of `sac` (93 %), `dqn` (93 %) and `td3` (83 %) is below the 95 % target; the gaps are older code paths.
+
 ## [Unreleased] v0.24.0 Checkpoints and resume (pg)
 
 ### Added
@@ -40,11 +95,6 @@ All notable changes to this project will be documented in this file.
 - Only `pg` (PPO, A2C, TRPO) supports checkpoints. `dqn`, `sac` and `td3` follow when their replay logs can be saved.
 - Without an environment snapshot a resume starts a new episode.
 
-## [Unreleased] v0.22.0 Sequential off-policy evaluation
-
-### Added
-- **Episode estimators in `ope`:** `PDIS`, `SelfNormalized`, `SequentialDR`, `DirectMethod` and `FQE` (fitted Q evaluation with `nn`), with `Episodes` to split a log at `Done`. Gate on a tabular chain with a known value over 50 logs: differences of at most 0.02 for the estimators, FQE within 0.1 %. Guide: [docs/ope.md](docs/ope.md#sequential-estimates).
-
 ## [Unreleased] v0.23.0 Observation normalization
 
 ### Added
@@ -52,6 +102,11 @@ All notable changes to this project will be documented in this file.
 
 ### Known limits
 - The first clause of the normalization gate is not met: PPO solves cart-pole scaled by 1000 without normalization on seeds 1 and 2 and reaches 495.1 on seed 3. The second clause (with normalization equal to the unscaled run) is met.
+
+## [Unreleased] v0.22.0 Sequential off-policy evaluation
+
+### Added
+- **Episode estimators in `ope`:** `PDIS`, `SelfNormalized`, `SequentialDR`, `DirectMethod` and `FQE` (fitted Q evaluation with `nn`), with `Episodes` to split a log at `Done`. Gate on a tabular chain with a known value over 50 logs: differences of at most 0.02 for the estimators, FQE within 0.1 %. Guide: [docs/ope.md](docs/ope.md#sequential-estimates).
 
 ## [Unreleased] v0.21.0 Evaluation across seeds
 

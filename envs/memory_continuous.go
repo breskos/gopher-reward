@@ -5,6 +5,7 @@ import (
 	"math/rand/v2"
 
 	"github.com/breskos/gopher-reward/env"
+	"github.com/breskos/gopher-reward/internal/must"
 	"github.com/breskos/gopher-reward/space"
 )
 
@@ -37,13 +38,9 @@ func NewDelayedTarget(delay int) (*DelayedTarget, error) {
 		return nil, errTargetDelay
 	}
 	obs, err := space.NewBox([]float64{-1, 0}, []float64{1, 1})
-	if err != nil {
-		return nil, err
-	}
+	must.OK(err) // the bounds are constants
 	act, err := space.NewBox([]float64{-1}, []float64{1})
-	if err != nil {
-		return nil, err
-	}
+	must.OK(err) // the bounds are constants
 	return &DelayedTarget{delay: delay, obsSpace: obs, actSpace: act}, nil
 }
 

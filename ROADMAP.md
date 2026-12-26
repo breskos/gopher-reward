@@ -22,7 +22,7 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | v0.6.0 | Temporal context: stacked states and recurrent policies | done (recurrent PPO with GRU and LSTM solves delays 5 and 30) |
 | v0.7.0 | Continuous control: SAC | done |
 | v0.8.0 | Interop and tooling | done (ONNX reader and writer for dense networks) |
-| v0.9.0 | Developer experience | partly done: examples for every algorithm and the masks, export and offline learning; guides; error messages for the configuration of the learners and the environments; open: the messages of the export reader, the agent store and the command |
+| v0.9.0 | Developer experience | done: examples for every algorithm and the masks, export and offline learning; guides; error messages that name the fix in every package |
 | v0.10.0 | DQN building blocks: dueling, n-step, noisy nets, distributional QR-DQN | done (cart-pole: noisy 500, n-step 499, dueling 425, quantiles 174 after 40,000 steps) |
 | v0.11.0 | Continuous control complete: TD3 (with DDPG as a preset), recurrent PPO for continuous actions | done (pendulum: TD3 −181, DDPG −178; recurrent PPO answers the cue exactly) |
 | v0.12.0 | Offline learning: behaviour cloning, CQL, IQL, BCQ, TD3+BC, continuous IQL | done |
@@ -37,17 +37,17 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | v0.21.0 | Evaluation across seeds: IQM, bootstrap intervals, performance profiles | done |
 | v0.22.0 | Sequential off-policy evaluation: per-decision importance sampling, sequential doubly robust, fitted Q evaluation | done |
 | v0.23.0 | Observation normalization with saved statistics | done; the scaling gate's first clause is not met, a second gate with shifted inputs is met |
-| v0.24.0 | Checkpoints and resume of training runs | done for `pg` (PPO, A2C, TRPO), `dqn`, `sac` and `td3`; the gates are met; coverage of `sac`, `dqn` and `td3` is below 95 % |
-| v0.25.0 | Constrained reinforcement learning | partly done: PPO with a cost (return clause of its gate not met); Lagrangian SAC implemented, its gate passes but the limit never binds |
-| v0.26.0 | Structured spaces | partly done: the spaces and branching DQN (gate met) are in; PPO on multi-discrete actions is open |
-| v0.27.0 | Rainbow as one configuration, measured | partly done: `dqn.Rainbow()`; cart-pole gate not met (seeds 1 and 2 pass with 449.5 and 500.0, seed 3 fails with 143.0); grid part open |
+| v0.24.0 | Checkpoints and resume of training runs | done for `pg` (PPO, A2C, TRPO, also on multi-discrete actions), `dqn` (also branching), `sac` and `td3`; the gates are met; coverage of every package is at 95 % or more |
+| v0.25.0 | Constrained reinforcement learning | done: Lagrangian PPO and SAC with a PID multiplier and costs of the action; gates with binding limits met (PPO v3, SAC v2); see [gates](docs/gates.md) |
+| v0.26.0 | Structured spaces | done: the spaces, branching DQN (gate met, checkpoints) and PPO, A2C and TRPO on multi-discrete actions (gate met) |
+| v0.27.0 | Rainbow as one configuration, measured | done: `dqn.Rainbow()`; gate v2 met at the margin (IQM 457, 70 % of seeds); comparison with the single improvements met, prioritized replay alone is as good |
 | v0.28.0 | Advantage-weighted behaviour cloning (MARWIL) | planned (B) |
 | v0.29.0 | Randomized ensembled double Q-learning (REDQ) | planned (B) |
 | v0.30.0 | Asynchronous actors and learner with V-trace | planned (B) |
 | v0.31.0 | Hyperparameter search without dependencies | planned (B) |
 | v0.32.0 | Bandits with action features and neural bandits | planned (B) |
 | v0.33.0 | Continuous bandit actions with adaptive partitions | planned (B) |
-| v0.34.0 | Metrics for services: counters, gauges, histograms, exposition | partly done: package `metrics` is in; agent and training exports open |
+| v0.34.0 | Metrics for services: counters, gauges, histograms, exposition | done for the agent: package `metrics`, function-backed instruments and `agent.RegisterMetrics`; exports of training loops and labels are open |
 | v0.35.0 | Recurrent DQN with sequence replay | planned (B) |
 | v0.36.0 | Random network distillation for exploration | planned (B) |
 | v0.37.0 | State-dependent exploration for Gaussian policies | planned (B) |
@@ -89,7 +89,7 @@ Goal: actions that also change the future. A policy network (softmax for discret
 - **Done:** cart-pole is solved (mean return of 500 over 100 episodes) by PPO with seed 1 in 100,000 steps, in a test. The same holds for seeds 2 and 3.
 - **Done:** a Gaussian policy with a learned standard deviation for continuous actions (`pg.Train` on a `space.Box`, `pg.Mean` for evaluation). PPO solves the pendulum with the reward scaled by 0.1 (−151 on seed 1 after a million steps). See [docs/policy-gradients.md](docs/policy-gradients.md#continuous-actions).
 
-Prerequisite in gopher-learn: training an `nn.Network` with a gradient at its outputs that the caller computes, instead of a fixed loss against a target. It is in gopher-learn master since v0.15 (`nn.Network.TrainBatchGradient`, `nn.Gradient`); gopher-reward depends on master until gopher-learn v0.15.0 is tagged. The losses of PPO, actor-critic, DQN (v0.4) and SAC (v0.7) are written here and handed to gopher-learn as that gradient; batched training on all cores, the optimizers and the persistence of the networks stay in gopher-learn.
+Prerequisite in gopher-learn: training an `nn.Network` with a gradient at its outputs that the caller computes, instead of a fixed loss against a target. It is in gopher-learn master since v0.15 (`nn.Network.TrainBatchGradient`, `nn.Gradient`); gopher-reward requires the tagged gopher-learn v0.15.0. The losses of PPO, actor-critic, DQN (v0.4) and SAC (v0.7) are written here and handed to gopher-learn as that gradient; batched training on all cores, the optimizers and the persistence of the networks stay in gopher-learn.
 
 ## v0.4.0 — Value-based learning: DQN with a replay buffer
 
@@ -244,10 +244,11 @@ This version is the release candidate of the documentation. The stable API comes
 
 **Still to build:**
 
-- **Error messages:** the export reader and writer, the agent and bandit stores, `cmd/gopher-reward` and the internal use cases. The configuration messages of the public packages are done; many of the rest wrap an inner error and need no change.
-- **Examples:** the guides link them; each of the 20 example sets has an expected output and a README.
-- **Re-run the gates:** the full test suite with coverage (95 % in every package, the examples excluded), the data tests, the race detector and the allocation budgets, after the last change. The full suite now takes about an hour, because the CrossQ gate is long.
+- **Done since:** the error messages of the export reader and writer, the agent and bandit stores, `cmd/gopher-reward` and the use cases name the fix; the 22 example sets print their stored outputs; every package is at 95 % coverage in short mode; the race detector and the 32-bit checks pass.
+- **Gates under method 2:** the gates of the main learners have not been run on ten confirmation seeds yet (see [docs/gates.md](docs/gates.md)).
 - **External:** batch normalization in gopher-learn, for CrossQ as in the paper. The goroutine hand-offs of the batch arithmetic in gopher-learn's `nn` (for speed; see [docs/performance.md](docs/performance.md)).
+
+The complete list of what is open before a release is in [docs/open-items.md](docs/open-items.md).
 
 ## Versions after the release candidate
 
@@ -294,7 +295,8 @@ Goal: a long training run survives an interruption and continues as if it had no
 - **Done in this version:** `Config.CheckpointEvery` with `Config.OnCheckpoint` for `pg` writes a checkpoint every N updates, and `pg.Resume` continues from one. Resume happens at update boundaries.
 - **Gate, `pg`, met:** a run resumed from any of its checkpoints (after a save and a load) gives the same steps, the same returns and the same networks as the uninterrupted run with the same seed, bit for bit, for PPO, A2C and TRPO on cart-pole. Checked also that skipping the restore of the batch generator makes the test fail.
 - **Done in this version, dqn, sac, td3:** `dqn.Resume`, `sac.Resume` and `td3.Resume` with `CheckpointEvery`/`OnCheckpoint`; the replay log is saved with its positions, the learners with their noise and targets, the temperature with its optimizer state. Gate: a resume from any checkpoint gives the same steps, updates, returns and network outputs as the uninterrupted run, bit for bit (dqn: five variants and KeepBest; sac: two critics, fixed temperature, quantile critics, CrossQ; td3: twin critics, DDPG, relabel). Mutation checks confirmed that the tests fail when the priorities, the temperature step count or the policy update count are not restored.
-- **Coverage, open:** `sac` 93 %, `dqn` 93 %, `td3` 83 %, `pg` 94.9 % (short mode). The checkpoint code is covered; the gaps are older paths. Without an environment snapshot a resume starts a new episode; the tests show this path.
+- **Coverage, met:** every package is at 95 % or more in short mode (`sac` 95.8 %, `dqn` 95.1 %, `td3` 97.0 %, `pg` 95.7 %). Without an environment snapshot a resume starts a new episode; the tests show this path.
+- **Done later:** checkpoints of branching DQN (`dqn.ResumeBranching`) and of PPO, A2C and TRPO on multi-discrete actions, with the same resume test.
 - **Not included:** resuming in the middle of a rollout; the normalization statistics (save them with `ObsStats.Save`).
 
 ## v0.25.0 — Constrained reinforcement learning
@@ -306,8 +308,10 @@ Goal: a policy that must keep a cost below a limit, not only maximize a reward. 
 - **Gate, cost clause, met:** on a pendulum with a cost of 1 above 4 rad/s and a limit of 40 per episode, the mean cost in the last 20 % of training is 17.1, 27.2 and 12.3 on seeds 1 to 3.
 - **Gate, return clause, not met:** the return in the same part of training is 17 to 33 % below the unconstrained run (−32.7 %, −21.0 %, −17.2 %), so it is outside 20 % on seeds 1 and 2. The gate was not changed. See [docs/constraints.md](docs/constraints.md).
 - **Done in this version:** Lagrangian SAC (`sac.Config.Constraint`): a cost critic, a learned multiplier, checkpoints that include both. Unit, resume and corruption tests pass.
-- **Gate, SAC, passed but weak:** the cost and return clauses hold on seeds 1 to 3 (mean cost 8.8, 10.0, 10.7 against a limit of 40), but the multiplier stays at zero, so the limit never binds and the gate does not test the dual step. The gate was not changed. A gate with a binding limit for SAC is open.
-- **Not included:** second-order methods and shields.
+- **Gate, SAC, passed but weak:** the cost and return clauses hold on seeds 1 to 3 (mean cost 8.8, 10.0, 10.7 against a limit of 40), but the multiplier stays at zero, so the limit never binds and the gate does not test the dual step. The gate was not changed.
+- **Done later:** a PID controller for the multiplier (`KP`, `KD`, `Smoothing` next to the integral gain), shared by PPO and SAC, and `env.WithActionCost` for costs of the action.
+- **Gates, version 2 and 3, met:** under method 2 of [docs/gates.md](docs/gates.md) and with tasks where the limit binds. PPO (v3): cart-pole with a cost for the distance from the centre, limit 10, final greedy policy on seeds 111 to 120: cost IQM 4.09, normalized return 1.00, the unconstrained cost IQM 43.5. SAC (v2): pendulum with a torque cost, limit 40, seeds 101 to 110: cost IQM 39.2 against 77.4 without the limit, normalized return 1.00. PPO v2 (training episodes) met its cost clauses and missed its return clause (IQM 0.78 of 0.8). The reasons for the new tasks (PPO does not learn the unscaled pendulum; the speed cost cannot be lowered without giving up the swing-up) are in [docs/gates.md](docs/gates.md#why-the-constrained-gates-changed).
+- **Not included:** second-order methods and shields; constraints for A2C, TRPO and TD3.
 
 ## v0.26.0 — Structured spaces
 
@@ -317,7 +321,8 @@ Goal: services have structured inputs and several decisions at once. The spaces 
 - **Done in this version:** branching DQN (`dqn.TrainBranching`) for multi-discrete actions: one head per dimension, the value of an action is the sum of its choices.
 - **Gate, met:** on the dials environment (two dials with three settings each, horizon 10), the greedy return over the last fifth of training is 9.65, 9.71 and 9.62 on seeds 1 to 3, against a threshold of 8.5; a random policy scores about 3.3. The dictionary observation gives the same return as the flat one.
 - **Done in this version, not breaking:** the new spaces implement the existing `Space` interface, which did not change. See [docs/spaces.md](docs/spaces.md).
-- **Not done yet, open:** multi-discrete actions for PPO (`pg.Train` still rejects them) and its gate.
+- **Done later:** PPO, A2C and TRPO on multi-discrete actions (one softmax per dimension; log-probability, entropy and KL summed over the dimensions), `pg.MultiGreedy`, checkpoints. Gate (method 2, seeds 101 to 110): PPO on the dials, greedy IQM 10 of 10, every seed 10.
+- **Not included:** action masks together with multi-discrete actions.
 
 ## v0.27.0 — Rainbow as one configuration
 
@@ -326,7 +331,8 @@ Goal: the combination of the value-based improvements is a configuration, and it
 - **Done in this version:** `dqn.Rainbow()`, a preset with double, dueling, n-step, noisy networks, prioritized replay and quantile returns (the quantile variant instead of the categorical one, as documented in v0.10).
 - **Done in this version:** the preset is in `dqn/rainbow.go`.
 - **Gate, cart-pole, not met:** greedy mean over 100 episodes after 80,000 steps, threshold 400: seed 1 449.5, seed 2 500.0, seed 3 143.0. Two of three seeds pass; the gate needs all three. The gate was not changed. The preset's values were fixed before the run, so this is the result of the preset as it stands.
-- **Not done yet, open:** the grid-goal part of the gate (not worse than the best single variant by more than 10 %), and a look at why seed 3 lags (not investigated yet).
+- **Gate v2, met at the margin:** under method 2 of [docs/gates.md](docs/gates.md), seeds 101 to 110, greedy return over 100 episodes after 80,000 steps: IQM 457 [345, 498] against 400; seven of ten seeds reach 400 (exactly the 70 % required); 163, 270 and 321 do not.
+- **Comparison, met:** the preset's IQM is at least 0.9 times the best single improvement on the same seeds. The best is prioritized replay alone (IQM 493.9, preset 457.1); the probability that the preset beats it is 0.37. The grid-goal comparison of version 1 cannot be run as written (the preset uses three-step returns, the grid needs the one-step relabelling hook); see [docs/dqn.md](docs/dqn.md#rainbow).
 
 ## v0.28.0 — Advantage-weighted behaviour cloning (MARWIL)
 
@@ -380,8 +386,9 @@ Goal: a price or a dose is a number in an interval, not one of a few arms.
 Goal: an agent in a service can be watched with the tools the service already has.
 
 - **Done in this version:** package `metrics`: counters, gauges and histograms without dependencies, a registry, and a handler in the text exposition format.
-- **Not done yet, open:** the agent and the training loops do not export their decisions, rewards, drift events or progress yet. Only the package is done.
-- **Gate, package:** the output parses with a parser written in the tests, the write errors are returned, and the instruments are race-tested. The allocation budget of `Act` is not yet re-checked because the agent is not wired.
+- **Done in this version:** `NewCounterFunc` and `NewGaugeFunc` read a value that another type keeps; `agent.Stats` counts decisions, rewards, expired decisions, drifts, swaps and rollbacks, and `agent.RegisterMetrics` exports them. See [docs/metrics.md](docs/metrics.md).
+- **Gate, met:** the output parses with a parser written in the tests, the write errors are returned, and the instruments and the agent export are race-tested while four goroutines decide. The allocation budget of `Act` with `Reward` holds (8.9 allocations, budget 15, unchanged by the counters).
+- **Not done yet, open:** exports of the training loops (progress, losses) and labels.
 
 ## v0.35.0 — Recurrent DQN with sequence replay
 

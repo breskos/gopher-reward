@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"math/rand/v2"
 	"slices"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/breskos/gopher-learn/persist"
 	"github.com/breskos/gopher-reward/env"
 	"github.com/breskos/gopher-reward/internal/infer"
+	"github.com/breskos/gopher-reward/internal/lagrange"
 	"github.com/breskos/gopher-reward/internal/must"
 	"github.com/breskos/gopher-reward/transition"
 )
@@ -55,12 +57,15 @@ type Checkpoint struct {
 	BatchRng      []byte                  `json:"batch_rng"`
 	Env           []byte                  `json:"env,omitempty"`
 	// The constraint state, present when the run has a Constraint.
-	CostCritic  []byte    `json:"cost_critic,omitempty"`
-	CostTarget  []byte    `json:"cost_target,omitempty"`
-	CostOpt     []byte    `json:"cost_optimizer,omitempty"`
-	Lambda      float64   `json:"lambda,omitempty"`
-	EpisodeCost float64   `json:"episode_cost,omitempty"`
-	Costs       []float64 `json:"costs,omitempty"`
+	CostCritic []byte  `json:"cost_critic,omitempty"`
+	CostTarget []byte  `json:"cost_target,omitempty"`
+	CostOpt    []byte  `json:"cost_optimizer,omitempty"`
+	Lambda     float64 `json:"lambda,omitempty"`
+	// Dual is the state of the multiplier's controller. A checkpoint without it
+	// resumes with Lambda as the integral term.
+	Dual        *lagrange.State `json:"dual,omitempty"`
+	EpisodeCost float64         `json:"episode_cost,omitempty"`
+	Costs       []float64       `json:"costs,omitempty"`
 }
 
 // HasEnvState reports whether the checkpoint holds the state of the environment.
@@ -178,6 +183,7 @@ type runState struct {
 	cq, tq     *nn.Network // cost critic and target, with a Constraint
 	cqStep     nn.Step
 	lambda     float64
+	dual       lagrange.State
 	epCost     float64
 	e          env.Env
 }
@@ -234,6 +240,8 @@ func (s runState) checkpoint() (*Checkpoint, error) {
 		c.CostTarget = netBytes(s.tq)
 		c.CostOpt = optBytes(s.cqStep)
 		c.Lambda, c.EpisodeCost = s.lambda, s.epCost
+		dual := s.dual
+		c.Dual = &dual
 		c.Costs = slices.Clone(s.res.Costs)
 	}
 	c.Env, err = env.SnapshotOf(s.e)
@@ -334,6 +342,19 @@ func (c *Checkpoint) restore(e env.Env, cfg Config, dim int, s runState) (runSta
 			return runState{}, err
 		}
 		out.cqStep = nn.Step{Optimizer: o, LearningRate: cfg.LearningRate, ClipNorm: cfg.MaxGradNorm, Rand: s.netRng}
+		out.dual = lagrange.FromLambda(c.Lambda)
+		if c.Dual != nil {
+			out.dual = *c.Dual
+		}
+		if err := out.dual.Check("sac: checkpoint"); err != nil {
+			return runState{}, err
+		}
+		if out.dual.Lambda != c.Lambda {
+			return runState{}, fmt.Errorf("sac: checkpoint multiplier %v differs from its controller state %v", c.Lambda, out.dual.Lambda)
+		}
+		if math.IsNaN(c.EpisodeCost) || math.IsInf(c.EpisodeCost, 0) || c.EpisodeCost < 0 {
+			return runState{}, fmt.Errorf("sac: checkpoint episode cost %v is not a finite cost", c.EpisodeCost)
+		}
 		out.lambda, out.epCost = c.Lambda, c.EpisodeCost
 		out.res.Costs = slices.Clone(c.Costs)
 	}

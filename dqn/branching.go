@@ -39,9 +39,25 @@ type BranchResult struct {
 // their product.
 //
 // The options Dueling, Noisy, Quantiles, Double, Prioritized, NSteps, Relabel,
-// KeepBest, ActionMask and checkpoints are not supported here and are refused;
-// the other fields of Config have the same meaning as in Train.
+// KeepBest and ActionMask are not supported here and are refused; the other
+// fields of Config have the same meaning as in Train. Checkpoints go to
+// OnBranchCheckpoint; ResumeBranching continues a run from one.
 func TrainBranching(ctx context.Context, e env.Env, cfg Config) (*BranchResult, error) {
+	return runBranching(ctx, e, cfg, nil)
+}
+
+// ResumeBranching continues the run of from with cfg, which must describe the
+// same run (the same network, buffer size and seed). With the environment's
+// state in the checkpoint the episode in progress continues; without it a new
+// episode starts.
+func ResumeBranching(ctx context.Context, e env.Env, cfg Config, from *BranchCheckpoint) (*BranchResult, error) {
+	if from == nil {
+		return nil, errors.New("dqn: ResumeBranching needs a checkpoint; use TrainBranching to start a run")
+	}
+	return runBranching(ctx, e, cfg, from)
+}
+
+func runBranching(ctx context.Context, e env.Env, cfg Config, from *BranchCheckpoint) (*BranchResult, error) {
 	ms, ok := e.ActionSpace().(space.MultiDiscrete)
 	if !ok {
 		return nil, fmt.Errorf("dqn: TrainBranching needs a multi-discrete action space, got %T; use Train for one discrete action", e.ActionSpace())
@@ -61,38 +77,64 @@ func TrainBranching(ctx context.Context, e env.Env, cfg Config) (*BranchResult, 
 		total += n
 	}
 
-	envSrc := rand.NewPCG(cfg.Seed, 11)
-	netSrc := rand.NewPCG(cfg.Seed, 22)
-	exploreSrc := rand.NewPCG(cfg.Seed, 33)
-	batchSrc := rand.NewPCG(cfg.Seed, 44)
-	envRng := rand.New(envSrc)
-	netRng := rand.New(netSrc)
-	exploreRng := rand.New(exploreSrc)
-	batchRng := rand.New(batchSrc)
-
-	obs, err := e.Reset(envRng)
-	if err != nil {
-		return nil, fmt.Errorf("dqn: reset: %w", err)
+	s := branchState{
+		envSrc: rand.NewPCG(cfg.Seed, 11), netSrc: rand.NewPCG(cfg.Seed, 22),
+		exploreSrc: rand.NewPCG(cfg.Seed, 33), batchSrc: rand.NewPCG(cfg.Seed, 44),
+		e: e, sizes: sizes,
 	}
-	q, err := nn.New(nn.Config{
-		Inputs: len(obs), Hidden: cfg.Hidden, Outputs: total,
-		HiddenActivation: nn.ReLU, OutputActivation: nn.Linear, Rand: netRng,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("dqn: network: %w", err)
+	envRng := rand.New(s.envSrc)
+	netRng := rand.New(s.netSrc)
+	exploreRng := rand.New(s.exploreSrc)
+	batchRng := rand.New(s.batchSrc)
+	lastCP := -1
+	if from == nil {
+		s.obs, err = e.Reset(envRng)
+		if err != nil {
+			return nil, fmt.Errorf("dqn: reset: %w", err)
+		}
+		s.q, err = nn.New(nn.Config{
+			Inputs: len(s.obs), Hidden: cfg.Hidden, Outputs: total,
+			HiddenActivation: nn.ReLU, OutputActivation: nn.Linear, Rand: netRng,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("dqn: network: %w", err)
+		}
+		s.target = s.q.Clone()
+		s.buffer, err = transition.NewLog(cfg.BufferSize)
+		must.OK(err) // the buffer size was checked by the defaults
+		s.step = nn.Step{Optimizer: nn.DefaultAdam(), LearningRate: cfg.LearningRate, ClipNorm: cfg.MaxGradNorm, Rand: netRng}
+		s.res = &BranchResult{Q: s.q, Sizes: sizes}
+	} else {
+		if err := from.restore(&s, cfg, netRng); err != nil {
+			return nil, err
+		}
+		lastCP = s.res.Steps
+		if s.obs == nil { // no environment snapshot: the episode in progress starts again
+			s.obs, err = e.Reset(envRng)
+			if err != nil {
+				return nil, fmt.Errorf("dqn: reset: %w", err)
+			}
+			s.episode = 0
+		}
 	}
-	target := q.Clone()
-	buffer, err := transition.NewLog(cfg.BufferSize)
-	must.OK(err) // the buffer size was checked by the defaults
-	step := nn.Step{Optimizer: nn.DefaultAdam(), LearningRate: cfg.LearningRate, ClipNorm: cfg.MaxGradNorm, Rand: netRng}
+	q, target, buffer, step, res := s.q, s.target, s.buffer, s.step, s.res
 	pred := infer.NewCache()
-	res := &BranchResult{Q: q, Sizes: sizes}
 	var batchBuf []transition.Transition
-	episode := 0.0
 
 	for res.Steps < cfg.TotalSteps {
 		if err := ctx.Err(); err != nil {
 			return res, err
+		}
+		if cfg.CheckpointEvery > 0 && res.Steps > 0 && res.Steps != lastCP && res.Steps%cfg.CheckpointEvery == 0 {
+			s.q, s.target, s.step, s.res = q, target, step, res
+			cp, err := s.checkpoint()
+			if err != nil {
+				return res, err
+			}
+			if err := cfg.OnBranchCheckpoint(cp); err != nil {
+				return res, fmt.Errorf("dqn: checkpoint: %w", err)
+			}
+			lastCP = res.Steps
 		}
 		action := make([]float64, len(sizes))
 		if exploreRng.Float64() < cfg.epsilon(res.Steps) {
@@ -100,7 +142,7 @@ func TrainBranching(ctx context.Context, e env.Env, cfg Config) (*BranchResult, 
 				action[k] = float64(exploreRng.IntN(n))
 			}
 		} else {
-			y, err := pred.Predict(q, obs)
+			y, err := pred.Predict(q, s.obs)
 			if err != nil {
 				return res, fmt.Errorf("dqn: act: %w", err)
 			}
@@ -113,23 +155,23 @@ func TrainBranching(ctx context.Context, e env.Env, cfg Config) (*BranchResult, 
 			return res, fmt.Errorf("dqn: step: %w", err)
 		}
 		res.Steps++
-		episode += st.Reward
+		s.episode += st.Reward
 		tr := transition.Transition{
-			State: obs, Action: action, Reward: st.Reward,
+			State: s.obs, Action: action, Reward: st.Reward,
 			NextState: st.Observation, Done: st.Terminated, Probability: 1,
 		}
 		if err := buffer.Append(tr); err != nil {
 			return res, fmt.Errorf("dqn: transition: %w", err)
 		}
 		if st.Done() {
-			res.Returns = append(res.Returns, episode)
-			episode = 0
-			obs, err = e.Reset(envRng)
+			res.Returns = append(res.Returns, s.episode)
+			s.episode = 0
+			s.obs, err = e.Reset(envRng)
 			if err != nil {
 				return res, fmt.Errorf("dqn: reset: %w", err)
 			}
 		} else {
-			obs = st.Observation
+			s.obs = st.Observation
 		}
 
 		if res.Steps < cfg.Warmup || buffer.Len() < cfg.BatchSize {
@@ -223,8 +265,8 @@ func (c Config) branchingCheck() error {
 		return errors.New("dqn: TrainBranching does not support KeepBest yet")
 	case c.ActionMask != nil:
 		return errors.New("dqn: TrainBranching does not support ActionMask yet")
-	case c.CheckpointEvery > 0:
-		return errors.New("dqn: TrainBranching does not write checkpoints yet")
+	case c.CheckpointEvery > 0 && c.OnBranchCheckpoint == nil:
+		return errors.New("dqn: TrainBranching needs OnBranchCheckpoint when CheckpointEvery is positive; OnCheckpoint is for Train")
 	}
 	return nil
 }

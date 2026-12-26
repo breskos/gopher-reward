@@ -4,6 +4,8 @@ A policy sees its observations as numbers. When they are large, or far from zero
 
 Package: `github.com/breskos/gopher-reward/env`.
 
+![Observation normalization](img/normalization.svg)
+
 ## Use
 
 ```go

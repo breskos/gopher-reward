@@ -180,6 +180,41 @@ func (g *Gauge) write(w io.Writer) error {
 	return writeScalar(w, g.n, g.help, "gauge", g.v.load())
 }
 
+// funcMetric is a counter or a gauge whose value is read from a function when
+// the registry is written, for values that another type already keeps.
+type funcMetric struct {
+	n    string
+	help string
+	typ  string
+	fn   func() float64
+}
+
+// NewCounterFunc registers a counter whose value is fn() at the time of each
+// write. fn must be safe for concurrent use and must not go down; the registry
+// does not check that.
+func (r *Registry) NewCounterFunc(name, help string, fn func() float64) error {
+	return r.newFunc(name, help, "counter", fn)
+}
+
+// NewGaugeFunc registers a gauge whose value is fn() at the time of each write.
+// fn must be safe for concurrent use.
+func (r *Registry) NewGaugeFunc(name, help string, fn func() float64) error {
+	return r.newFunc(name, help, "gauge", fn)
+}
+
+func (r *Registry) newFunc(name, help, typ string, fn func() float64) error {
+	if fn == nil {
+		return fmt.Errorf("metrics: %q needs a function that returns its value", name)
+	}
+	return r.register(&funcMetric{n: name, help: help, typ: typ, fn: fn})
+}
+
+func (f *funcMetric) name() string { return f.n }
+
+func (f *funcMetric) write(w io.Writer) error {
+	return writeScalar(w, f.n, f.help, f.typ, f.fn())
+}
+
 // Histogram counts observations in buckets and keeps their sum. The bucket bounds
 // are upper bounds; an observation counts in every bucket whose bound it does not
 // exceed, and the exposition adds the +Inf bucket.

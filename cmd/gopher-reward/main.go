@@ -42,7 +42,7 @@ func main() {
 func run(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
 		_, _ = fmt.Fprint(stderr, usage)
-		return errors.New("no command given")
+		return errors.New("no command given; use train, eval or serve, or help")
 	}
 	switch args[0] {
 	case "eval":
@@ -56,5 +56,5 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return nil
 	}
 	_, _ = fmt.Fprint(stderr, usage)
-	return fmt.Errorf("unknown command %q", args[0])
+	return fmt.Errorf("unknown command %q; use train, eval or serve, or help", args[0])
 }

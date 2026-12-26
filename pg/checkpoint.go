@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"io"
 	"math/rand/v2"
+	"slices"
 
 	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-learn/persist"
 	"github.com/breskos/gopher-reward/env"
+	lag "github.com/breskos/gopher-reward/internal/lagrange"
 	"github.com/breskos/gopher-reward/internal/must"
 	"github.com/breskos/gopher-reward/space"
 )
@@ -31,6 +33,7 @@ const checkpointVersion = 1
 type Checkpoint struct {
 	method        Method
 	actions, dim  int
+	sizes         []int
 	steps, update int
 	obs           []float64
 	episodeReturn float64
@@ -45,6 +48,7 @@ type Checkpoint struct {
 	batchRng      []byte
 	envState      []byte // nil when the environment has no snapshot
 	lambda        float64
+	dual          *lag.State // the multiplier's controller; nil in checkpoints written before it
 	episodeCost   float64
 	costCritic    []byte // nil without a Constraint
 	costOpt       []byte
@@ -64,40 +68,42 @@ func (c *Checkpoint) HasEnvState() bool { return c.envState != nil }
 // checkpointFile is the stored form. Byte slices are written as base64 by
 // encoding/json.
 type checkpointFile struct {
-	Version       int       `json:"version"`
-	Method        int       `json:"method"`
-	Actions       int       `json:"actions"`
-	Dim           int       `json:"dim"`
-	Steps         int       `json:"steps"`
-	Update        int       `json:"update"`
-	Obs           []float64 `json:"obs"`
-	EpisodeReturn float64   `json:"episode_return"`
-	Returns       []float64 `json:"returns"`
-	ValueMean     float64   `json:"value_mean"`
-	ValueStd      float64   `json:"value_std"`
-	Actor         []byte    `json:"actor"`
-	Critic        []byte    `json:"critic"`
-	ActorOpt      []byte    `json:"actor_optimizer"`
-	CriticOpt     []byte    `json:"critic_optimizer"`
-	EnvRng        []byte    `json:"env_rng"`
-	NetRng        []byte    `json:"net_rng"`
-	BatchRng      []byte    `json:"batch_rng"`
-	EnvState      []byte    `json:"env_state,omitempty"`
-	Lambda        float64   `json:"lambda,omitempty"`
-	EpisodeCost   float64   `json:"episode_cost,omitempty"`
-	CostCritic    []byte    `json:"cost_critic,omitempty"`
-	CostOpt       []byte    `json:"cost_optimizer,omitempty"`
+	Version       int        `json:"version"`
+	Method        int        `json:"method"`
+	Actions       int        `json:"actions"`
+	Dim           int        `json:"dim"`
+	Sizes         []int      `json:"sizes,omitempty"`
+	Steps         int        `json:"steps"`
+	Update        int        `json:"update"`
+	Obs           []float64  `json:"obs"`
+	EpisodeReturn float64    `json:"episode_return"`
+	Returns       []float64  `json:"returns"`
+	ValueMean     float64    `json:"value_mean"`
+	ValueStd      float64    `json:"value_std"`
+	Actor         []byte     `json:"actor"`
+	Critic        []byte     `json:"critic"`
+	ActorOpt      []byte     `json:"actor_optimizer"`
+	CriticOpt     []byte     `json:"critic_optimizer"`
+	EnvRng        []byte     `json:"env_rng"`
+	NetRng        []byte     `json:"net_rng"`
+	BatchRng      []byte     `json:"batch_rng"`
+	EnvState      []byte     `json:"env_state,omitempty"`
+	Lambda        float64    `json:"lambda,omitempty"`
+	Dual          *lag.State `json:"dual,omitempty"`
+	EpisodeCost   float64    `json:"episode_cost,omitempty"`
+	CostCritic    []byte     `json:"cost_critic,omitempty"`
+	CostOpt       []byte     `json:"cost_optimizer,omitempty"`
 }
 
 // Write stores the checkpoint as versioned JSON.
 func (c *Checkpoint) Write(w io.Writer) error {
 	return json.NewEncoder(w).Encode(checkpointFile{
-		Version: checkpointVersion, Method: int(c.method), Actions: c.actions, Dim: c.dim,
+		Version: checkpointVersion, Method: int(c.method), Actions: c.actions, Dim: c.dim, Sizes: c.sizes,
 		Steps: c.steps, Update: c.update, Obs: c.obs, EpisodeReturn: c.episodeReturn,
 		Returns: c.returns, ValueMean: c.valueMean, ValueStd: c.valueStd,
 		Actor: c.actor, Critic: c.critic, ActorOpt: c.actorOpt, CriticOpt: c.criticOpt,
 		EnvRng: c.envRng, NetRng: c.netRng, BatchRng: c.batchRng, EnvState: c.envState,
-		Lambda: c.lambda, EpisodeCost: c.episodeCost, CostCritic: c.costCritic, CostOpt: c.costOpt,
+		Lambda: c.lambda, Dual: c.dual, EpisodeCost: c.episodeCost, CostCritic: c.costCritic, CostOpt: c.costOpt,
 	})
 }
 
@@ -118,11 +124,22 @@ func ReadCheckpoint(r io.Reader) (*Checkpoint, error) {
 	if m != PPO && m != A2C && m != TRPO {
 		return nil, fmt.Errorf("pg: checkpoint has method %d; it must be PPO, A2C or TRPO", f.Method)
 	}
-	if (f.Actions > 0) == (f.Dim > 0) {
-		return nil, fmt.Errorf("pg: checkpoint has %d actions and a Box of %d dimensions; a run has one or the other", f.Actions, f.Dim)
-	}
 	if f.Actions < 0 || f.Dim < 0 {
 		return nil, errors.New("pg: checkpoint has a negative action count or dimension")
+	}
+	kinds := 0
+	for _, has := range []bool{f.Actions > 0, f.Dim > 0, len(f.Sizes) > 0} {
+		if has {
+			kinds++
+		}
+	}
+	if kinds != 1 {
+		return nil, fmt.Errorf("pg: checkpoint has %d actions, a Box of %d dimensions and %d multi-discrete dimensions; a run has exactly one of them", f.Actions, f.Dim, len(f.Sizes))
+	}
+	for k, n := range f.Sizes {
+		if n < 1 {
+			return nil, fmt.Errorf("pg: checkpoint multi-discrete dimension %d has %d choices; it needs at least one", k, n)
+		}
 	}
 	if f.Steps < 0 || f.Update < 0 {
 		return nil, fmt.Errorf("pg: checkpoint has %d steps and %d updates; both must be zero or more", f.Steps, f.Update)
@@ -142,12 +159,12 @@ func ReadCheckpoint(r io.Reader) (*Checkpoint, error) {
 		}
 	}
 	return &Checkpoint{
-		method: m, actions: f.Actions, dim: f.Dim, steps: f.Steps, update: f.Update,
+		method: m, actions: f.Actions, dim: f.Dim, sizes: f.Sizes, steps: f.Steps, update: f.Update,
 		obs: f.Obs, episodeReturn: f.EpisodeReturn, returns: f.Returns,
 		valueMean: f.ValueMean, valueStd: f.ValueStd,
 		actor: f.Actor, critic: f.Critic, actorOpt: f.ActorOpt, criticOpt: f.CriticOpt,
 		envRng: f.EnvRng, netRng: f.NetRng, batchRng: f.BatchRng, envState: f.EnvState,
-		lambda: f.Lambda, episodeCost: f.EpisodeCost, costCritic: f.CostCritic, costOpt: f.CostOpt,
+		lambda: f.Lambda, dual: f.Dual, episodeCost: f.EpisodeCost, costCritic: f.CostCritic, costOpt: f.CostOpt,
 	}, nil
 }
 
@@ -155,6 +172,7 @@ func ReadCheckpoint(r io.Reader) (*Checkpoint, error) {
 type runState struct {
 	cfg           Config
 	actions, dim  int
+	sizes         []int
 	obs           []float64
 	episodeReturn float64
 	res           *Result
@@ -196,7 +214,10 @@ func (s *runState) checkpoint() (*Checkpoint, error) {
 	}
 	var costCritic, costOpt []byte
 	var lambda, episodeCost float64
+	var dual *lag.State
 	if s.lg != nil {
+		st := s.lg.state
+		dual = &st
 		costCritic = netBytes(s.lg.critic)
 		costOpt, err = nn.MarshalOptimizer(s.lg.step.Optimizer)
 		if err != nil {
@@ -205,8 +226,8 @@ func (s *runState) checkpoint() (*Checkpoint, error) {
 		lambda, episodeCost = s.lg.lambda, s.lg.episodeCost
 	}
 	return &Checkpoint{
-		lambda: lambda, episodeCost: episodeCost, costCritic: costCritic, costOpt: costOpt,
-		method: s.cfg.Method, actions: s.actions, dim: s.dim,
+		lambda: lambda, dual: dual, episodeCost: episodeCost, costCritic: costCritic, costOpt: costOpt,
+		method: s.cfg.Method, actions: s.actions, dim: s.dim, sizes: slices.Clone(s.sizes),
 		steps: s.res.Steps, update: s.update,
 		obs:           append([]float64(nil), s.obs...),
 		episodeReturn: s.episodeReturn,
@@ -247,7 +268,7 @@ func restoreSource(src *rand.PCG, b []byte, what string) error {
 // episode must start again; the restored networks, counters and optimizers;
 // and the value scale and episode return the run keeps. The random sources are
 // set in place, so the generators built on them continue from the saved state.
-func restoreRun(e env.Env, cfg Config, nActs, dim int, from *Checkpoint,
+func restoreRun(e env.Env, cfg Config, nActs, dim int, sizes []int, from *Checkpoint,
 	envSrc, netSrc, batchSrc *rand.PCG, netRng *rand.Rand,
 ) (obs []float64, res *Result, vn valueScale, update int, episodeReturn float64, actorStep, criticStep nn.Step, err error) {
 	switch {
@@ -255,6 +276,8 @@ func restoreRun(e env.Env, cfg Config, nActs, dim int, from *Checkpoint,
 		return nil, nil, vn, 0, 0, actorStep, criticStep, fmt.Errorf("pg: checkpoint was taken with %v, the config says %v", from.method, cfg.Method)
 	case from.actions != nActs || from.dim != dim:
 		return nil, nil, vn, 0, 0, actorStep, criticStep, fmt.Errorf("pg: checkpoint has %d actions and a Box of %d dimensions, the environment has %d and %d", from.actions, from.dim, nActs, dim)
+	case !slices.Equal(from.sizes, sizes):
+		return nil, nil, vn, 0, 0, actorStep, criticStep, fmt.Errorf("pg: checkpoint has multi-discrete sizes %v, the environment has %v", from.sizes, sizes)
 	}
 	if sp, ok := e.ObservationSpace().(space.Box); ok && len(from.obs) != sp.Dim() {
 		return nil, nil, vn, 0, 0, actorStep, criticStep, fmt.Errorf("pg: checkpoint observation has %d elements, the environment has %d", len(from.obs), sp.Dim())
@@ -317,6 +340,19 @@ func restoreConstraint(cfg Config, from *Checkpoint, netRng *rand.Rand) (*lagran
 		return nil, fmt.Errorf("pg: checkpoint cost optimizer: %w", err)
 	}
 	lg := newLagrange(*cfg.Constraint, critic, nn.Step{Optimizer: opt, LearningRate: cfg.LearningRate, ClipNorm: cfg.MaxGradNorm, Rand: netRng})
+	lg.state = lag.FromLambda(from.lambda)
+	if from.dual != nil {
+		lg.state = *from.dual
+	}
+	if err := lg.state.Check("pg: checkpoint"); err != nil {
+		return nil, err
+	}
+	if lg.state.Lambda != from.lambda {
+		return nil, fmt.Errorf("pg: checkpoint multiplier %v differs from its controller state %v", from.lambda, lg.state.Lambda)
+	}
+	if from.episodeCost < 0 {
+		return nil, fmt.Errorf("pg: checkpoint episode cost %v is negative", from.episodeCost)
+	}
 	lg.lambda = from.lambda
 	lg.episodeCost = from.episodeCost
 	return lg, nil

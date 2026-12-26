@@ -21,6 +21,44 @@ http.Handle("/metrics", reg.Handler())
 
 Every constructor returns an error for a name that is not valid, a name already registered, and histogram bounds that are not finite and strictly increasing (`metrics.ErrBuckets`).
 
+## Values another type keeps
+
+`NewCounterFunc` and `NewGaugeFunc` register a counter or a gauge whose value is read from a function each time the registry is written. Use them when the number already lives somewhere else, so that it is not counted twice:
+
+```go
+err := reg.NewGaugeFunc("app_queue_length", "Jobs waiting.", func() float64 { return float64(q.Len()) })
+```
+
+The function must be safe for concurrent use; for a counter it must not go down. A nil function is refused.
+
+## The agent
+
+`agent.RegisterMetrics(reg, a, prefix)` registers the counts and the state of an agent, read from `Agent.Stats` at each write (`gopher_reward_agent` when the prefix is empty):
+
+| Name | Type | Meaning |
+| --- | --- | --- |
+| `<prefix>_decisions_total` | counter | actions chosen by `Act` |
+| `<prefix>_rewards_total` | counter | rewards recorded by `Reward` and `Outcome` |
+| `<prefix>_expired_total` | counter | decisions rewarded with `DefaultReward` after `Expiry` |
+| `<prefix>_drifts_total` | counter | changes the drift detector found in the rewards |
+| `<prefix>_swaps_accepted_total` | counter | retrainings whose candidate replaced the live policy |
+| `<prefix>_swaps_rejected_total` | counter | retrainings whose candidate was kept out |
+| `<prefix>_rollbacks_total` | counter | successful rollbacks |
+| `<prefix>_pending_decisions` | gauge | decisions waiting for their reward |
+| `<prefix>_policy_version` | gauge | number of the live policy |
+| `<prefix>_exploration_floor` | gauge | `Config.MinProbability` |
+
+```go
+a, _ := agent.New(agent.Config{Actions: 3, Dim: 4})
+reg := metrics.NewRegistry()
+if err := agent.RegisterMetrics(reg, a, "shop_offers"); err != nil {
+	log.Fatal(err)
+}
+http.Handle("/metrics", reg.Handler())
+```
+
+The counts start at zero when the agent is created or loaded; they are not saved with the agent, as the counters of a restarted service start again. A second registration under the same prefix is refused; two agents in one registry need two prefixes. `ExampleRegisterMetrics` in package `agent` shows the whole output. The counters add no allocation to `Act` and `Reward` (8.9 objects per decision before and after, `TestActAllocationBudget`).
+
 ## What it writes
 
 Families are sorted by name. Each has a `# HELP` and a `# TYPE` line, then its samples:
@@ -50,9 +88,9 @@ A histogram's buckets are cumulative, and the `+Inf` bucket equals the count. Th
 
 ## Gate
 
-The output parses with the parser in the tests, every family has its help and type, the histogram buckets are cumulative, and the write error of the writer is returned at every cut of the output (`TestWriteErrorsAreReturned`). The exported agent and training counters are not wired yet; see the roadmap, v0.34.
+The output parses with the parser in the tests, every family has its help and type, the histogram buckets are cumulative, and the write error of the writer is returned at every cut of the output (`TestWriteErrorsAreReturned`). The agent's counters are checked against a run with known decisions, rewards, expiries, a drift, an accepted and a rejected retraining and a rollback (`TestStatsCountWhatTheAgentDid`, `TestStatsCountDrift`).
 
 ## Not included
 
 - Labels, summaries and the protobuf exposition.
-- The agent and the training loops do not export their counters yet.
+- The training loops (`dqn`, `sac`, `pg` and the others) do not register metrics; their progress callbacks and results carry the numbers, and a service can feed them to a gauge or a counter.

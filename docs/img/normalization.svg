@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 300" width="1000" height="300" role="img"><title>Observation normalization with running statistics</title><rect width="100%" height="100%" fill="#ffffff"/><defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#444"/></marker></defs>
+<text x="20" y="30" text-anchor="start" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="18" fill="#333" font-weight="700">Observation normalization</text>
+<rect x="20" y="90" width="180" height="80" rx="10" fill="#f4f7fb" stroke="#3b5b7a" stroke-width="1.5"/>
+<text x="110.0" y="125.16666666666667" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#1d2b3a" font-weight="600">Environment</text>
+<text x="110.0" y="144.16666666666669" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#1d2b3a" >raw observation x</text>
+<rect x="260" y="90" width="220" height="80" rx="10" fill="#eef7ee" stroke="#3d7a3d" stroke-width="1.5"/>
+<text x="370.0" y="115.66666666666667" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#1d2b3a" font-weight="600">Running statistics</text>
+<text x="370.0" y="134.66666666666669" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#1d2b3a" >mean and variance</text>
+<text x="370.0" y="153.66666666666669" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#1d2b3a" >(Welford&#x27;s update)</text>
+<rect x="540" y="90" width="200" height="80" rx="10" fill="#eef7ee" stroke="#3d7a3d" stroke-width="1.5"/>
+<text x="640.0" y="115.66666666666667" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#1d2b3a" font-weight="600">Normalize</text>
+<text x="640.0" y="134.66666666666669" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#1d2b3a" >(x − mean) / std</text>
+<text x="640.0" y="153.66666666666669" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#1d2b3a" >clipped to ±limit</text>
+<rect x="800" y="90" width="180" height="80" rx="10" fill="#f4f7fb" stroke="#3b5b7a" stroke-width="1.5"/>
+<text x="890.0" y="125.16666666666667" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#1d2b3a" font-weight="600">Policy</text>
+<text x="890.0" y="144.16666666666669" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#1d2b3a" >sees values near 0</text>
+<line x1="200" y1="130" x2="260" y2="130" stroke="#444" stroke-width="1.6" marker-end="url(#arr)"/>
+<line x1="480" y1="130" x2="540" y2="130" stroke="#444" stroke-width="1.6" marker-end="url(#arr)"/>
+<line x1="740" y1="130" x2="800" y2="130" stroke="#444" stroke-width="1.6" marker-end="url(#arr)"/>
+<rect x="260" y="210" width="220" height="60" rx="10" fill="#f7f7f7" stroke="#888" stroke-width="1.5"/>
+<text x="370.0" y="235.16666666666666" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#1d2b3a" font-weight="600">Save / Load</text>
+<text x="370.0" y="254.16666666666666" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#1d2b3a" >versioned, validated</text>
+<rect x="540" y="210" width="200" height="60" rx="10" fill="#fdf3e7" stroke="#a8692a" stroke-width="1.5"/>
+<text x="640.0" y="235.16666666666666" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#1d2b3a" font-weight="600">Frozen for serving</text>
+<text x="640.0" y="254.16666666666666" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#1d2b3a" >statistics stop learning</text>
+<line x1="370" y1="170" x2="370" y2="210" stroke="#444" stroke-width="1.6" marker-end="url(#arr)" stroke-dasharray="6 4"/>
+<line x1="640" y1="170" x2="640" y2="210" stroke="#444" stroke-width="1.6" marker-end="url(#arr)" stroke-dasharray="6 4"/>
+<text x="20" y="290" text-anchor="start" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#555" font-weight="400">Parallel workers merge their statistics exactly; a frozen copy in serving sees the numbers training saw.</text></svg>

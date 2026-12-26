@@ -6,6 +6,7 @@ import (
 	"math/rand/v2"
 
 	"github.com/breskos/gopher-reward/env"
+	"github.com/breskos/gopher-reward/internal/must"
 	"github.com/breskos/gopher-reward/space"
 )
 
@@ -33,13 +34,9 @@ const (
 // NewDials returns a dials environment with a flat observation of six values.
 func NewDials() (*Dials, error) {
 	act, err := space.NewMultiDiscrete(DialsSettings, DialsSettings)
-	if err != nil {
-		return nil, err
-	}
+	must.OK(err) // the bounds are constants
 	obs, err := space.NewBox(zeros(2*DialsSettings), ones(2*DialsSettings))
-	if err != nil {
-		return nil, err
-	}
+	must.OK(err) // the bounds are constants
 	return &Dials{obsSpace: obs, actSpace: act}, nil
 }
 
@@ -52,17 +49,11 @@ func NewDialsDict() (*Dials, error) {
 		return nil, err
 	}
 	first, err := space.NewBox(zeros(DialsSettings), ones(DialsSettings))
-	if err != nil {
-		return nil, err
-	}
+	must.OK(err) // the bounds are constants
 	second, err := space.NewBox(zeros(DialsSettings), ones(DialsSettings))
-	if err != nil {
-		return nil, err
-	}
+	must.OK(err) // the bounds are constants
 	dict, err := space.NewDict(space.Named{Name: "first", Space: first}, space.Named{Name: "second", Space: second})
-	if err != nil {
-		return nil, err
-	}
+	must.OK(err) // the bounds are constants
 	d.obsSpace = dict
 	return d, nil
 }

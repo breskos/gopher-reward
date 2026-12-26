@@ -27,7 +27,7 @@ type envelope struct {
 func Save(l Learner, w io.Writer) error {
 	b := baseOf(l)
 	if b == nil {
-		return fmt.Errorf("bandit: cannot save a learner of type %T", l)
+		return fmt.Errorf("bandit: cannot save a learner of type %T; Save supports *EpsilonGreedy, *LinUCB and *Thompson", l)
 	}
 	env := envelope{Actions: b.actions, Dim: b.dim, Models: make([]linalg.State, len(b.models))}
 	switch v := l.(type) {
@@ -69,14 +69,14 @@ func Load(r io.Reader) (Learner, error) {
 	case "thompson":
 		l, err = NewThompson(cfg, env.Param)
 	default:
-		return nil, fmt.Errorf("bandit: load: unknown learner kind %q", env.Kind)
+		return nil, fmt.Errorf("bandit: load: unknown learner kind %q; the file was not written by bandit.Save", env.Kind)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("bandit: load: %w", err)
 	}
 	b := baseOf(l)
 	if len(env.Models) != b.actions {
-		return nil, fmt.Errorf("bandit: load: %d models for %d actions", len(env.Models), b.actions)
+		return nil, fmt.Errorf("bandit: load: %d models for %d actions; the file is corrupt or was not written by bandit.Save", len(env.Models), b.actions)
 	}
 	for k, s := range env.Models {
 		m, err := linalg.RestoreRidge(s)
@@ -84,7 +84,7 @@ func Load(r io.Reader) (Learner, error) {
 			return nil, fmt.Errorf("bandit: load: model %d: %w", k, err)
 		}
 		if m.Dim() != b.dim {
-			return nil, fmt.Errorf("bandit: load: model %d has %d features, want %d", k, m.Dim(), b.dim)
+			return nil, fmt.Errorf("bandit: load: model %d has %d features, want %d; the file is corrupt or was not written by bandit.Save", k, m.Dim(), b.dim)
 		}
 		b.models[k] = m
 	}

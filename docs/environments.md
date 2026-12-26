@@ -65,7 +65,7 @@ Wrappers change an environment without changing its code:
 
 ## Test environments
 
-The `envs` package provides environments whose best policy is known. They are seeded: the same seed gives the same episodes, bit for bit.
+The `envs` package provides environments whose best policy is known. They are seeded: the same seed gives the same episodes, bit for bit, on the same platform (see [Reproducibility across platforms](#reproducibility-across-platforms)).
 
 | Environment | Constructor | Observation | Actions | Best policy |
 | --- | --- | --- | --- | --- |
@@ -98,4 +98,16 @@ steps, err := pool.Step([][]float64{actA, actB, actC, actD})
 The benchmarks in `envs` (`go test -bench Pool ./envs`) show when it pays off. On an Apple M6 with 12 cores, a step that costs about 15 µs takes 78 µs for eight environments in the pool, against 123 µs one after another. A cheap step (the pendulum, 130 ns) is slower in the pool: 2.9 µs for eight, because each step starts goroutines. Use the pool for environments whose step costs several microseconds, such as a simulator.
 
 `pg` and `dqn` do not use the pool yet; they step one environment.
+
+## Reproducibility across platforms
+
+A seed fixes every random draw, so a run repeats bit for bit on the same operating system and processor architecture with the same Go version. Across architectures the numbers may differ in the last bits, and a learning run can then take another path. The Go specification lets the compiler fuse a multiplication and an addition into one instruction with a single rounding (FMA); the compiler does this on arm64, ppc64le, s390x and riscv64, and may do it on amd64 built with `GOAMD64=v3`; it does not on the default amd64 or on 386. The library does not prevent the fusion, because that would slow every network down.
+
+What holds on every platform:
+
+- A run repeats bit for bit on the platform it ran on; the tests check this on the platforms of the CI.
+- A checkpoint or a saved policy loads on any platform; the files store exact `float64` values.
+- A resumed run matches the uninterrupted run when both run on the same platform.
+
+Checked for this guide: the module builds for linux on amd64, arm64, 386 and 32-bit arm, for windows, for js/wasm and without cgo, and `go vet` passes for the 32-bit targets. Running the tests on a second architecture and comparing the numbers is not part of the CI yet.
 

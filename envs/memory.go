@@ -6,6 +6,7 @@ import (
 
 	reward "github.com/breskos/gopher-reward"
 	"github.com/breskos/gopher-reward/env"
+	"github.com/breskos/gopher-reward/internal/must"
 	"github.com/breskos/gopher-reward/space"
 )
 
@@ -40,13 +41,9 @@ func NewDelayedCue(delay int, r reward.Reward) (*DelayedCue, error) {
 		return nil, errDelay
 	}
 	obs, err := space.NewBox([]float64{-1, 0}, []float64{1, 1})
-	if err != nil {
-		return nil, err
-	}
+	must.OK(err) // the bounds are constants
 	act, err := space.NewDiscrete(2)
-	if err != nil {
-		return nil, err
-	}
+	must.OK(err) // the bounds are constants
 	return &DelayedCue{r: orDefault(r, reward.Func(delayedCueReward)), delay: delay, obsSpace: obs, actSpace: act}, nil
 }
 

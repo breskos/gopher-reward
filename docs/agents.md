@@ -2,6 +2,8 @@
 
 `agent` runs a bandit policy inside a service. It serves decisions identified by an event ID, learns from the reward that arrives later under that ID, detects when the rewards change, and replaces the serving policy only when a retrained candidate is better on held-out data.
 
+![An agent in a service](img/agent-loop.svg)
+
 ## Example
 
 ```go

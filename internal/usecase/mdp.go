@@ -60,7 +60,7 @@ func Solve(states, actions int, model Model, gamma float64) (values []float64, p
 // policy, by iterating its Bellman equation until no value changes by more than 1e-10.
 func EvaluatePolicy(states int, model Model, gamma float64, policy []int) ([]float64, error) {
 	if len(policy) != states {
-		return nil, fmt.Errorf("usecase: policy has %d entries for %d states", len(policy), states)
+		return nil, fmt.Errorf("usecase: policy has %d entries for %d states; give one action per state", len(policy), states)
 	}
 	if err := checkMDP(states, 1, gamma); err != nil {
 		return nil, err
@@ -91,7 +91,7 @@ func qValue(s, a int, model Model, gamma float64, v []float64) float64 {
 
 func checkMDP(states, actions int, gamma float64) error {
 	if states < 1 || actions < 1 {
-		return errors.New("usecase: an MDP needs states and actions")
+		return errors.New("usecase: an MDP needs states and actions; give at least one of each")
 	}
 	if !(gamma > 0 && gamma < 1) {
 		return fmt.Errorf("usecase: discount must be in (0, 1), got %v", gamma)

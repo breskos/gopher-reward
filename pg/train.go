@@ -154,7 +154,10 @@ type Iteration struct {
 
 // Result is the outcome of a run.
 type Result struct {
-	// Actor maps an observation to the probabilities of the actions.
+	// Actor maps an observation to the probabilities of the actions (act with
+	// Greedy), to the mean and the spread of a Gaussian for continuous actions
+	// (act with Mean), or to one block of logits per dimension for multi-discrete
+	// actions (act with MultiGreedy).
 	Actor *nn.Network
 	// Critic maps an observation to its value estimate.
 	Critic *nn.Network
@@ -201,8 +204,9 @@ func Resume(ctx context.Context, e env.Env, cfg Config, from *Checkpoint, progre
 // it restores the state of from.
 func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint, progress func(Iteration)) (*Result, error) {
 	var (
-		nActs int // number of discrete actions; 0 for a Box
-		dim   int // dimension of a Box action; 0 for a discrete one
+		nActs int   // number of discrete actions; 0 for a Box or a multi-discrete space
+		dim   int   // dimension of a Box action; 0 for a discrete one
+		sizes []int // choices of each dimension of a multi-discrete action; nil otherwise
 		lo    []float64
 		hi    []float64
 	)
@@ -212,8 +216,10 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint, progress 
 	case space.Box:
 		dim = sp.Dim()
 		lo, hi = sp.Low(), sp.High()
+	case space.MultiDiscrete:
+		sizes = sp.Sizes()
 	default:
-		return nil, errors.New("pg: the action space must be discrete or a Box; other spaces are not supported")
+		return nil, fmt.Errorf("pg: the action space must be discrete, multi-discrete or a Box, got %T", e.ActionSpace())
 	}
 	cfg, err := cfg.withDefaults()
 	if err != nil {
@@ -221,6 +227,9 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint, progress 
 	}
 	if cfg.ActionMask != nil && dim != 0 {
 		return nil, errors.New("pg: ActionMask needs a discrete action space; a Box has no actions to mask")
+	}
+	if cfg.ActionMask != nil && sizes != nil {
+		return nil, errors.New("pg: ActionMask is not supported for a multi-discrete action space yet; it masks the actions of one discrete space")
 	}
 	var cost env.CostReporter
 	if cfg.Constraint != nil {
@@ -254,7 +263,9 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint, progress 
 		if err != nil {
 			return nil, fmt.Errorf("pg: reset: %w", err)
 		}
-		if dim == 0 {
+		if sizes != nil {
+			actor, err = newMultiActor(len(obs), sizes, cfg.Hidden, netRng)
+		} else if dim == 0 {
 			actor, err = newActor(len(obs), nActs, cfg.Hidden, netRng)
 		} else {
 			actor, err = newGaussianActor(len(obs), dim, cfg.Hidden, netRng)
@@ -278,7 +289,7 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint, progress 
 			lg = newLagrange(*cfg.Constraint, costCritic, nn.Step{Optimizer: nn.DefaultAdam(), LearningRate: cfg.LearningRate, ClipNorm: cfg.MaxGradNorm, Rand: netRng})
 		}
 	} else {
-		obs, res, vn, update, episodeReturn, actorStep, criticStep, err = restoreRun(e, cfg, nActs, dim, from, envSrc, netSrc, batchSrc, netRng)
+		obs, res, vn, update, episodeReturn, actorStep, criticStep, err = restoreRun(e, cfg, nActs, dim, sizes, from, envSrc, netSrc, batchSrc, netRng)
 		if err != nil {
 			return nil, err
 		}
@@ -331,7 +342,20 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint, progress 
 			step := rollout.Step{Obs: obs}
 			var envAction []float64
 			var m []bool
-			if dim == 0 {
+			if sizes != nil {
+				v := make([]float64, len(sizes))
+				p := blockSoftmax(y, sizes, nil)
+				lp, off := 0.0, 0
+				for k, n := range sizes {
+					a := sample(envRng, p[off:off+n])
+					v[k] = float64(a)
+					lp += logp(p[off:off+n], a)
+					off += n
+				}
+				step.Vector = v
+				step.LogProb = lp
+				envAction = append([]float64(nil), v...)
+			} else if dim == 0 {
 				probs := y
 				if cfg.ActionMask != nil {
 					m = cfg.ActionMask(obs)
@@ -419,7 +443,7 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint, progress 
 		}
 		rollout.Normalize(adv.Advantage)
 		beta := cfg.entropyAt(res.Steps)
-		h := &polHead{steps: buf.Steps(), adv: adv.Advantage, method: cfg.Method, eps: cfg.ClipEpsilon, dim: dim, masks: masks}
+		h := &polHead{steps: buf.Steps(), adv: adv.Advantage, method: cfg.Method, eps: cfg.ClipEpsilon, dim: dim, blocks: sizes, masks: masks}
 		targets := adv.Return
 		if cfg.NormalizeValues {
 			vn = newValueScale(adv.Return)
@@ -452,7 +476,7 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint, progress 
 		}
 		if cfg.CheckpointEvery > 0 && update%cfg.CheckpointEvery == 0 {
 			cp, err := (&runState{
-				cfg: cfg, actions: nActs, dim: dim, obs: obs, episodeReturn: episodeReturn, res: res,
+				cfg: cfg, actions: nActs, dim: dim, sizes: sizes, obs: obs, episodeReturn: episodeReturn, res: res,
 				vn: vn, update: update, actorStep: actorStep, criticStep: criticStep,
 				envSrc: envSrc, netSrc: netSrc, batchSrc: batchSrc, e: e, lg: lg,
 			}).checkpoint()

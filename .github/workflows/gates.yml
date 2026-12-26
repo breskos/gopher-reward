@@ -1,0 +1,32 @@
+name: Gates
+
+# The gates train policies on ten seeds and take from minutes to hours each
+# (docs/gates.md). They run only when started by hand, for one package and a
+# test pattern, for example package ./sac and pattern TestConstraintGate.
+on:
+  workflow_dispatch:
+    inputs:
+      package:
+        description: "Package to test, for example ./pg"
+        required: true
+      run:
+        description: "Test pattern, for example TestConstraintGate"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - name: Run the gate
+        env:
+          PKG: ${{ inputs.package }}
+          RUN: ${{ inputs.run }}
+        run: go test -count=1 -v -timeout 350m -run "$RUN" "$PKG"

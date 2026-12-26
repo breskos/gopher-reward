@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/breskos/gopher-reward/agent"
@@ -137,5 +138,48 @@ func TestServeReportsAStateThatCannotBeSaved(t *testing.T) {
 	err := serve(ctx, &stdout, "127.0.0.1:0", missing, agent.Config{Actions: 2, Dim: 1, Seed: 1})
 	if err == nil {
 		t.Fatal("state in a missing folder saved")
+	}
+}
+
+// TestTrainEveryAlgorithmBriefly runs each algorithm of the train command for a
+// few hundred steps in short mode, with the ONNX output and the reward scale;
+// the longer tests next to it check that the policies learn.
+func TestTrainEveryAlgorithmBriefly(t *testing.T) {
+	for _, c := range []struct {
+		env, algo string
+		extra     []string
+	}{
+		{"cartpole", "dqn", nil},
+		{"pendulum", "sac", nil},
+		{"pendulum", "ppo", []string{"-scale", "0.1"}},
+	} {
+		t.Run(c.algo, func(t *testing.T) {
+			dir := t.TempDir()
+			args := append([]string{"train", "-env", c.env, "-algo", c.algo, "-steps", "300", "-episodes", "1",
+				"-out", filepath.Join(dir, "net.json"), "-onnx", filepath.Join(dir, "net.onnx")}, c.extra...)
+			var stdout, stderr bytes.Buffer
+			if err := run(args, &stdout, &stderr); err != nil {
+				t.Fatalf("%v: %v\n%s", args, err, stderr.String())
+			}
+			for _, f := range []string{"net.json", "net.onnx"} {
+				if info, err := os.Stat(filepath.Join(dir, f)); err != nil || info.Size() == 0 {
+					t.Errorf("%s: %v", f, err)
+				}
+			}
+			if !strings.Contains(stdout.String(), "ONNX written to") {
+				t.Errorf("output %q does not name the ONNX file", stdout.String())
+			}
+		})
+	}
+	var stdout, stderr bytes.Buffer
+	if err := run([]string{"train", "-env", "cartpole", "-algo", "dqn", "-scale", "0.5", "-out", "x.json"}, &stdout, &stderr); err == nil {
+		t.Error("-scale with dqn was accepted")
+	}
+	if err := run([]string{"train", "-env", "cartpole", "-algo", "ppo", "-scale", "0", "-out", "x.json"}, &stdout, &stderr); err == nil {
+		t.Error("-scale 0 was accepted")
+	}
+	if err := run([]string{"train", "-env", "cartpole", "-algo", "ppo", "-steps", "300", "-episodes", "1",
+		"-out", filepath.Join(t.TempDir(), "n.json"), "-onnx", filepath.Join(t.TempDir(), "missing", "dir", "n.onnx")}, &stdout, &stderr); err == nil {
+		t.Error("an ONNX path in a missing directory was accepted")
 	}
 }

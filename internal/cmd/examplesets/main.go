@@ -47,6 +47,8 @@ var examples = []example{
 	{"offline", "offline", nil},
 	{"masks", "masks", nil},
 	{"export", "export", nil},
+	{"constraints", "constraints", nil},
+	{"structured", "structured", nil},
 }
 
 // fatal reports an error and ends the program; tests replace it.

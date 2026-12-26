@@ -29,7 +29,7 @@ func evalCommand(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	if *policyPath == "" || *logPath == "" {
-		return errors.New("eval needs -policy and -log")
+		return errors.New("eval needs -policy and -log: a saved bandit policy and a CSV log of decisions; see gopher-reward help")
 	}
 	learner, err := loadPolicy(*policyPath)
 	if err != nil {
@@ -105,7 +105,7 @@ func readLog(path string, actions int) ([]transition.Transition, error) {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
 	if len(recs) < 2 {
-		return nil, fmt.Errorf("%s holds no decisions", path)
+		return nil, fmt.Errorf("%s holds no decisions; the log needs a header and at least one row", path)
 	}
 	col := map[string]int{}
 	for i, name := range recs[0] {
@@ -118,16 +118,16 @@ func readLog(path string, actions int) ([]transition.Transition, error) {
 		}
 	}
 	if dim == 0 {
-		return nil, fmt.Errorf("%s has no state columns named x1, x2, and so on", path)
+		return nil, fmt.Errorf("%s has no state columns named x1, x2, and so on; name the state columns of the log x1 to xN", path)
 	}
 	for _, name := range []string{"action", "reward", "propensity"} {
 		if _, ok := col[name]; !ok {
-			return nil, fmt.Errorf("%s has no column %q", path, name)
+			return nil, fmt.Errorf("%s has no column %q; the log needs the columns action, reward and propensity", path, name)
 		}
 	}
 	for i := 1; i <= dim; i++ {
 		if _, ok := col[fmt.Sprintf("x%d", i)]; !ok {
-			return nil, fmt.Errorf("%s has no column x%d", path, i)
+			return nil, fmt.Errorf("%s has no column x%d; the state columns must run from x1 without gaps", path, i)
 		}
 	}
 	out := make([]transition.Transition, 0, len(recs)-1)
@@ -150,7 +150,7 @@ func readLog(path string, actions int) ([]transition.Transition, error) {
 			return nil, err
 		}
 		if a != float64(int(a)) || int(a) < 0 || int(a) >= actions {
-			return nil, fmt.Errorf("%s line %d: action %v outside [0, %d)", path, line+2, a, actions)
+			return nil, fmt.Errorf("%s line %d: action %v outside [0, %d); the policy has %d actions, numbered from 0", path, line+2, a, actions, actions)
 		}
 		r, err := get("reward")
 		if err != nil {
@@ -161,7 +161,7 @@ func readLog(path string, actions int) ([]transition.Transition, error) {
 			return nil, err
 		}
 		if !(p > 0 && p <= 1) {
-			return nil, fmt.Errorf("%s line %d: propensity %v outside (0, 1]", path, line+2, p)
+			return nil, fmt.Errorf("%s line %d: propensity %v outside (0, 1]; log the probability with which the action was chosen", path, line+2, p)
 		}
 		out = append(out, transition.Transition{
 			State: x, Action: []float64{a}, Reward: r, NextState: x, Done: true, Probability: p,

@@ -99,10 +99,10 @@ const InventoryStart = 2
 // InventoryStart units in stock.
 func NewInventoryEnv(in Inventory) (*InventoryEnv, error) {
 	if in.Max < 1 || in.MaxOrder < 0 || in.Demand <= 0 || in.Gamma <= 0 || in.Gamma >= 1 {
-		return nil, fmt.Errorf("usecase: invalid inventory %+v", in)
+		return nil, fmt.Errorf("usecase: invalid inventory %+v; Max must be at least 1, MaxOrder zero or more, Demand positive and Gamma in (0, 1)", in)
 	}
 	if InventoryStart > in.Max {
-		return nil, fmt.Errorf("usecase: start stock %d above the maximum %d", InventoryStart, in.Max)
+		return nil, fmt.Errorf("usecase: start stock %d above the maximum %d; raise Max to at least the start stock", InventoryStart, in.Max)
 	}
 	return &InventoryEnv{in: in, start: InventoryStart}, nil
 }

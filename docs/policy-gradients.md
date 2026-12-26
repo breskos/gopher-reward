@@ -73,6 +73,23 @@ fmt.Println(sum.MeanReturn) // about −150 to −180
 
 Use `env.ScaleReward` for continuous control with PPO. A2C has no clipping and one update per rollout; on the pendulum it does not learn even with the scale. The quality test checks PPO on seed 1 with the scale and a million steps.
 
+## Multi-discrete actions
+
+With a `space.MultiDiscrete` action space (several dimensions, each with a few choices), PPO, A2C and TRPO learn one categorical distribution per dimension. The actor's output holds the logits of every dimension, one block per dimension; each block gets its own softmax. The dimensions are chosen independently given the observation, so the log-probability of an action is the sum of the log-probabilities of its choices, and the entropy and the KL divergence of TRPO are the sums over the blocks. The number of outputs is the sum of the sizes, not their product.
+
+```go
+e, _ := envs.NewDials() // two dials with three settings
+res, err := pg.Train(ctx, e, pg.Config{
+	Method: pg.PPO, TotalSteps: 8_000, Rollout: 200, Hidden: []int{32},
+	Epochs: 4, MiniBatch: 50, LearningRate: 3e-3, Seed: 1,
+}, nil)
+policy := pg.MultiGreedy(res.Actor, []int{3, 3}) // the most probable choice in every dimension
+```
+
+Checkpoints store the sizes and resume bit for bit (`TestMultiDiscreteResumeMatchesUninterruptedRun`). `ActionMask` is refused for multi-discrete spaces; it masks the actions of one discrete space. The gradient of every method is checked against finite differences (`TestMultiGradientMatchesFiniteDifferences`), and so is the gradient of the KL divergence.
+
+**Gate** (`TestMultiDiscreteGate`, method 2 of [gates.md](gates.md)): PPO on the dials, 8,000 steps, confirmation seeds 101 to 110, the greedy policy scored over 50 episodes. Declared: IQM at least 9 of 10, and 70 % of the seeds at least 9. Result: met, IQM 10 [10, 10], every seed 10. On development seeds 1 to 5 PPO and TRPO reached 10 every time; A2C reached 10 on three seeds and 8.7 and 9.1 on the other two.
+
 ## Trust region: TRPO
 
 `pg.TRPO` takes one natural-gradient step per rollout. The step is limited by `Config.MaxKL` (default 0.01), the mean KL divergence between the old and the new policy on the rollout. The direction solves F x = g with ten steps of conjugate gradient, where g is the gradient of the surrogate loss and F the Fisher matrix. A Fisher-vector product is a finite difference of the KL gradient along the vector, with damping 0.1. The step is scaled to the KL limit, then a backtracking line search (factor 0.8, at most ten tries) keeps the first candidate whose surrogate loss is lower and whose exact KL stays within the limit. The critic is fitted for `Epochs` passes on each rollout.
@@ -119,6 +136,8 @@ Cart-pole with the default configuration and seed 1 (the quality test):
 PPO solves cart-pole with seeds 1, 2 and 3 in 100,000 steps (500 each). A2C is weaker: with seed 2 it reached 151 after 300,000 steps, so its test uses seed 1 and states that.
 
 ## Not yet
+
+- Action masks on multi-discrete actions.
 
 - A2C does not learn continuous control here; PPO does. A2C with a Gaussian policy would need its own step size or normalization; not attempted.
 - TRPO on the unscaled pendulum does not reach −200 reliably: with normalized returns, three of five fresh seeds miss the threshold (see above). The scaled gate passes.

@@ -116,3 +116,26 @@ func TestWithCostSnapshotErrors(t *testing.T) {
 		t.Fatalf("restore over an environment without one: %v", err)
 	}
 }
+
+func TestWithActionCostSeesTheAction(t *testing.T) {
+	inner := &seqEnv{obs: [][]float64{{0}, {2}, {5}}}
+	if _, err := WithActionCost(nil, func(a, o []float64) float64 { return 0 }); err == nil {
+		t.Error("nil environment gave no error")
+	}
+	if _, err := WithActionCost(inner, nil); err == nil {
+		t.Error("nil cost function gave no error")
+	}
+	e, err := WithActionCost(inner, func(a, o []float64) float64 { return math.Abs(a[0]) + o[0] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Reset(rand.New(rand.NewPCG(1, 2))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Step([]float64{-3}); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.(CostReporter).LastCost(); got != 5 {
+		t.Fatalf("cost %v for action -3 reaching observation 2, want 5", got)
+	}
+}

@@ -129,6 +129,39 @@ type Agent struct {
 	// since the start. A retraining after a change uses only those events.
 	sinceDrift int
 	drifted    bool
+	stats      Stats // counts since New or Load; Pending and Version are filled in by Stats
+}
+
+// Stats counts what the agent did since it was created or loaded. The counts
+// are not saved with the agent: a loaded agent starts at zero, as counters of a
+// restarted service do.
+type Stats struct {
+	// Decisions is the number of actions chosen by Act.
+	Decisions uint64
+	// Rewards is the number of rewards recorded by Reward and Outcome.
+	Rewards uint64
+	// Expired is the number of decisions rewarded with DefaultReward after Expiry.
+	Expired uint64
+	// Drifts is the number of changes the drift detector found in the rewards.
+	Drifts uint64
+	// Accepted and Rejected count the retrainings whose candidate was swapped in
+	// and the ones whose candidate was kept out.
+	Accepted, Rejected uint64
+	// Rollbacks is the number of successful calls of Rollback.
+	Rollbacks uint64
+	// Pending is the number of decisions waiting for their reward.
+	Pending int
+	// Version is the number of the live policy.
+	Version int
+}
+
+// Stats returns the counts of the agent and its current state.
+func (a *Agent) Stats() Stats {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	s := a.stats
+	s.Pending, s.Version = len(a.pending), a.number
+	return s
 }
 
 // New returns an agent serving the initial policy from cfg.New.
@@ -175,6 +208,7 @@ func (a *Agent) Act(x []float64) (Decision, error) {
 	a.nextID++
 	id := fmt.Sprintf("e%d", a.nextID)
 	a.pending[id] = pending{x: append([]float64(nil), x...), action: action, prob: q[action], created: a.now()}
+	a.stats.Decisions++
 	return Decision{ID: id, Action: action, Probability: q[action]}, nil
 }
 
@@ -194,7 +228,11 @@ func (a *Agent) Reward(id string, r float64) error {
 		return ErrUnknownEvent
 	}
 	delete(a.pending, id)
-	return a.learnLocked(p, r)
+	if err := a.learnLocked(p, r); err != nil {
+		return err
+	}
+	a.stats.Rewards++
+	return nil
 }
 
 // Outcome records what the application observed for the decision with the
@@ -240,6 +278,7 @@ func (a *Agent) learnLocked(p pending, r float64) error {
 	if a.adwin.Add(r) {
 		a.drifted = true
 		a.sinceDrift = 0
+		a.stats.Drifts++
 	}
 	return nil
 }
@@ -259,6 +298,7 @@ func (a *Agent) expireLocked() error {
 		if err := a.learnLocked(p, a.cfg.DefaultReward); err != nil {
 			return err
 		}
+		a.stats.Expired++
 	}
 	return nil
 }
@@ -321,6 +361,9 @@ func (a *Agent) Retrain(ctx context.Context) (Swap, error) {
 		a.keepVersionLocked(version{number: a.number, data: fit})
 		a.drifted = false
 		res.Swapped = true
+		a.stats.Accepted++
+	} else {
+		a.stats.Rejected++
 	}
 	res.Version = a.number
 	return res, nil
@@ -365,6 +408,7 @@ func (a *Agent) Rollback(number int) error {
 	defer a.mu.Unlock()
 	a.live = l
 	a.number = number
+	a.stats.Rollbacks++
 	return nil
 }
 

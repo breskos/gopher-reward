@@ -7,6 +7,7 @@ import (
 
 	reward "github.com/breskos/gopher-reward"
 	"github.com/breskos/gopher-reward/env"
+	"github.com/breskos/gopher-reward/internal/must"
 	"github.com/breskos/gopher-reward/space"
 )
 
@@ -47,13 +48,9 @@ func NewPendulum(r reward.Reward) (*Pendulum, error) {
 		[]float64{-1, -1, -pendMaxSpeed},
 		[]float64{1, 1, pendMaxSpeed},
 	)
-	if err != nil {
-		return nil, err
-	}
+	must.OK(err) // the bounds are constants
 	act, err := space.NewBox([]float64{-pendMaxTorque}, []float64{pendMaxTorque})
-	if err != nil {
-		return nil, err
-	}
+	must.OK(err) // the bounds are constants
 	return &Pendulum{
 		r:        orDefault(r, reward.Func(pendulumReward)),
 		obsSpace: obs,

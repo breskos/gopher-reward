@@ -106,7 +106,7 @@ func readRecurrent(r io.Reader, op string) (recurrentFile, error) {
 		return recurrentFile{}, err
 	}
 	if len(b) > MaxModelBytes {
-		return recurrentFile{}, fmt.Errorf("export: model is larger than %d bytes", MaxModelBytes)
+		return recurrentFile{}, fmt.Errorf("export: model is larger than %d bytes (export.MaxModelBytes); the file is not a recurrent model written by this package, or it is corrupt", MaxModelBytes)
 	}
 	nodes, inits, err := decodeGraph(b)
 	if err != nil {
@@ -123,22 +123,22 @@ func readRecurrent(r io.Reader, op string) (recurrentFile, error) {
 		}
 	}
 	if rec == nil {
-		return recurrentFile{}, fmt.Errorf("export: the model has no %s operator", op)
+		return recurrentFile{}, fmt.Errorf("export: the model has no %s operator; read a GRU with export.ReadGRU and an LSTM with export.ReadLSTM", op)
 	}
 	if head == nil || len(head.inputs) != 3 {
-		return recurrentFile{}, errors.New("export: the model has no output head")
+		return recurrentFile{}, errors.New("export: the model has no output head; the file was not written by export.GRU or export.LSTM")
 	}
 	if a, ok := rec.attrs["linear_before_reset"]; ok && a.i != 0 {
-		return recurrentFile{}, errors.New("export: GRU with linear_before_reset is not supported")
+		return recurrentFile{}, errors.New("export: GRU with linear_before_reset is not supported; the reader reads GRUs written by export.GRU, which leaves it at 0")
 	}
 	hid, ok := rec.attrs["hidden_size"]
 	if !ok || hid.i < 1 {
-		return recurrentFile{}, errors.New("export: the recurrent operator has no hidden_size")
+		return recurrentFile{}, errors.New("export: the recurrent operator has no hidden_size; the file was not written by export.GRU or export.LSTM")
 	}
 	get := func(name string) ([]float64, error) {
 		t, ok := inits[name]
 		if !ok {
-			return nil, fmt.Errorf("export: initializer %q is missing", name)
+			return nil, fmt.Errorf("export: initializer %q is missing; the file is corrupt or was not written by export.GRU or export.LSTM", name)
 		}
 		return t.floats, nil
 	}
@@ -161,11 +161,11 @@ func readRecurrent(r io.Reader, op string) (recurrentFile, error) {
 	}
 	wt, ok := inits[head.inputs[1]]
 	if !ok || len(wt.dims) != 2 {
-		return out, errors.New("export: the output weights must be a matrix")
+		return out, errors.New("export: the output weights must be a matrix; the file was not written by export.GRU or export.LSTM")
 	}
 	out.out = int(wt.dims[0])
 	if out.hidden < 1 || len(out.W) == 0 || len(out.W)%(gatesOf(op)*out.hidden) != 0 {
-		return out, errors.New("export: the recurrent weights do not match the hidden size")
+		return out, errors.New("export: the recurrent weights do not match the hidden size; the file is corrupt")
 	}
 	out.in = len(out.W) / (gatesOf(op) * out.hidden)
 	return out, nil
@@ -216,7 +216,7 @@ func decodeGraph(b []byte) ([]node, map[string]tensor, error) {
 func requireZero(v []float64, what string) error {
 	for _, x := range v {
 		if x != 0 {
-			return fmt.Errorf("export: %s are not zero, which the layer does not have", what)
+			return fmt.Errorf("export: %s are not zero, which the layer does not have; the model uses a feature this reader does not support", what)
 		}
 	}
 	return nil

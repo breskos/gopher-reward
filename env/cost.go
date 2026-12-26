@@ -28,12 +28,26 @@ func WithCost(e Env, cost func(obs []float64) float64) (Env, error) {
 	if cost == nil {
 		return nil, errors.New("env: WithCost needs a cost function; it maps an observation to the cost of reaching it")
 	}
+	return &costEnv{inner: e, cost: func(_, obs []float64) float64 { return cost(obs) }}, nil
+}
+
+// WithActionCost is WithCost for a cost that depends on the action too, such as
+// the energy a step uses: cost receives the action and the observation the step
+// reached. The action is the one passed to Step, before the environment clips
+// it, so a cost on its size sees what the policy asked for.
+func WithActionCost(e Env, cost func(action, obs []float64) float64) (Env, error) {
+	if e == nil {
+		return nil, errors.New("env: WithActionCost needs an environment; pass the one to attach the cost to")
+	}
+	if cost == nil {
+		return nil, errors.New("env: WithActionCost needs a cost function; it maps an action and the observation it reached to a cost")
+	}
 	return &costEnv{inner: e, cost: cost}, nil
 }
 
 type costEnv struct {
 	inner Env
-	cost  func(obs []float64) float64
+	cost  func(action, obs []float64) float64
 	last  float64
 }
 
@@ -53,7 +67,7 @@ func (c *costEnv) Step(action []float64) (Step, error) {
 	if err != nil {
 		return s, err
 	}
-	v := c.cost(s.Observation)
+	v := c.cost(action, s.Observation)
 	if math.IsNaN(v) || math.IsInf(v, 0) {
 		return Step{}, fmt.Errorf("env: cost %v is not finite; the cost function must return finite values", v)
 	}

@@ -2,12 +2,11 @@ package pg
 
 import (
 	"errors"
-	"fmt"
-	"math"
 	"math/rand/v2"
 
 	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/internal/infer"
+	lag "github.com/breskos/gopher-reward/internal/lagrange"
 	"github.com/breskos/gopher-reward/rollout"
 )
 
@@ -19,28 +18,43 @@ import (
 // while it is below.
 //
 // The policy is trained on the advantage (A_reward − λ·A_cost) / (1 + λ), where
-// A_cost comes from a second critic that predicts the discounted cost. After
-// each rollout, λ moves by LearningRate·(mean episode cost − Limit) and stays at
-// zero or more.
+// A_cost comes from a second critic that predicts the discounted cost.
+//
+// After each rollout a PID controller sets λ from the mean episode cost of the
+// rollout. With KP and KD at zero (the default) it is plain dual ascent: λ moves
+// by LearningRate·(mean episode cost − Limit) and stays at zero or more. A
+// proportional gain makes λ react to the current excess at once and fall back
+// when the cost is below the limit, which damps the overshoot of plain dual
+// ascent; KP, KD and Smoothing read an exponential average of the rollout costs.
 type Constraint struct {
 	// Limit is the largest mean cost per episode the policy may have. It must be
 	// finite and not negative.
 	Limit float64
-	// LearningRate is the step of the multiplier per rollout. Default 0.01.
+	// LearningRate is the integral gain: the step of dual ascent per rollout.
+	// Default 0.01 when KP is zero as well.
 	LearningRate float64
+	// KP is the proportional gain on the averaged excess cost. Default 0.
+	KP float64
+	// KD is the derivative gain on a rise of the averaged cost. Default 0.
+	KD float64
+	// Smoothing is the weight of the old value in the exponential average of the
+	// rollout costs that KP and KD read, in [0, 1). Default 0 (the last rollout).
+	Smoothing float64
 }
 
 func (c Constraint) withDefaults() (Constraint, error) {
-	if math.IsNaN(c.Limit) || math.IsInf(c.Limit, 0) || c.Limit < 0 {
-		return c, fmt.Errorf("pg: Constraint.Limit must be finite and not negative, got %v; it is the mean cost per episode allowed", c.Limit)
-	}
-	if c.LearningRate == 0 {
+	if c.LearningRate == 0 && c.KP == 0 {
 		c.LearningRate = 0.01
 	}
-	if math.IsNaN(c.LearningRate) || math.IsInf(c.LearningRate, 0) || c.LearningRate < 0 {
-		return c, fmt.Errorf("pg: Constraint.LearningRate must be positive and finite, got %v", c.LearningRate)
+	if err := c.controller().Validate("pg: Constraint"); err != nil {
+		return c, err
 	}
 	return c, nil
+}
+
+// controller returns the multiplier's controller.
+func (c Constraint) controller() lag.Controller {
+	return lag.Controller{Limit: c.Limit, KI: c.LearningRate, KP: c.KP, KD: c.KD, Smoothing: c.Smoothing}
 }
 
 // lagrange holds the state of a constraint during a run: the multiplier, the
@@ -49,6 +63,7 @@ func (c Constraint) withDefaults() (Constraint, error) {
 type lagrange struct {
 	cfg         Constraint
 	lambda      float64
+	state       lag.State // the controller's memory; state.Lambda equals lambda
 	episodeCost float64
 	critic      *nn.Network
 	step        nn.Step
@@ -146,7 +161,8 @@ func (l *lagrange) fit(epochs, miniBatch int, rng *rand.Rand) error {
 func (l *lagrange) dual() float64 {
 	m := mean(l.finished)
 	if len(l.finished) > 0 {
-		l.lambda = math.Max(0, l.lambda+l.cfg.LearningRate*(m-l.cfg.Limit))
+		l.state = l.cfg.controller().Step(l.state, m)
+		l.lambda = l.state.Lambda
 	}
 	l.finished = l.finished[:0]
 	return m

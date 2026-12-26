@@ -34,7 +34,7 @@ func serveCommand(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	if *statePath == "" {
-		return errors.New("serve needs -state")
+		return errors.New("serve needs -state: an agent state saved with agent.Save; see gopher-reward help")
 	}
 	cfg := agent.Config{Actions: *actions, Dim: *dim, Epsilon: *epsilon, MinProbability: *floor, Seed: *seed}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

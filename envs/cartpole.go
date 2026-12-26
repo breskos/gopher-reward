@@ -7,6 +7,7 @@ import (
 
 	"github.com/breskos/gopher-reward"
 	"github.com/breskos/gopher-reward/env"
+	"github.com/breskos/gopher-reward/internal/must"
 	"github.com/breskos/gopher-reward/space"
 )
 
@@ -52,13 +53,9 @@ func NewCartPole(r reward.Reward) (*CartPole, error) {
 		[]float64{-2 * cpXLimit, -1e3, -2 * cpThetaLimit, -1e3},
 		[]float64{2 * cpXLimit, 1e3, 2 * cpThetaLimit, 1e3},
 	)
-	if err != nil {
-		return nil, err
-	}
+	must.OK(err) // the bounds are constants
 	act, err := space.NewDiscrete(2)
-	if err != nil {
-		return nil, err
-	}
+	must.OK(err) // the bounds are constants
 	return &CartPole{
 		r:        orDefault(r, reward.Func(func(reward.Context) float64 { return 1 })),
 		obsSpace: obs,

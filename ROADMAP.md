@@ -38,16 +38,16 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | v0.22.0 | Sequential off-policy evaluation: per-decision importance sampling, sequential doubly robust, fitted Q evaluation | done |
 | v0.23.0 | Observation normalization with saved statistics | done; the scaling gate's first clause is not met, a second gate with shifted inputs is met |
 | v0.24.0 | Checkpoints and resume of training runs | done for `pg` (PPO, A2C, TRPO), `dqn`, `sac` and `td3`; the gates are met; coverage of `sac`, `dqn` and `td3` is below 95 % |
-| v0.25.0 | Constrained reinforcement learning | partly done: PPO with a cost; the return clause of the gate is not met; SAC open |
-| v0.26.0 | Structured spaces | partly done: the spaces are in; PPO and branching DQN on multi-discrete actions are open |
-| v0.27.0 | Rainbow as one configuration, measured | planned (B) |
+| v0.25.0 | Constrained reinforcement learning | partly done: PPO with a cost (return clause of its gate not met); Lagrangian SAC implemented, its gate passes but the limit never binds |
+| v0.26.0 | Structured spaces | partly done: the spaces and branching DQN (gate met) are in; PPO on multi-discrete actions is open |
+| v0.27.0 | Rainbow as one configuration, measured | partly done: `dqn.Rainbow()`; cart-pole gate not met (seeds 1 and 2 pass with 449.5 and 500.0, seed 3 fails with 143.0); grid part open |
 | v0.28.0 | Advantage-weighted behaviour cloning (MARWIL) | planned (B) |
 | v0.29.0 | Randomized ensembled double Q-learning (REDQ) | planned (B) |
 | v0.30.0 | Asynchronous actors and learner with V-trace | planned (B) |
 | v0.31.0 | Hyperparameter search without dependencies | planned (B) |
 | v0.32.0 | Bandits with action features and neural bandits | planned (B) |
 | v0.33.0 | Continuous bandit actions with adaptive partitions | planned (B) |
-| v0.34.0 | Metrics for services: counters, gauges, histograms, exposition | planned (B) |
+| v0.34.0 | Metrics for services: counters, gauges, histograms, exposition | partly done: package `metrics` is in; agent and training exports open |
 | v0.35.0 | Recurrent DQN with sequence replay | planned (B) |
 | v0.36.0 | Random network distillation for exploration | planned (B) |
 | v0.37.0 | State-dependent exploration for Gaussian policies | planned (B) |
@@ -305,7 +305,8 @@ Goal: a policy that must keep a cost below a limit, not only maximize a reward. 
 - **Done in this version:** Lagrangian PPO (`pg`): a multiplier learned by dual ascent towards the limit, kept at zero or more, saved in the checkpoint.
 - **Gate, cost clause, met:** on a pendulum with a cost of 1 above 4 rad/s and a limit of 40 per episode, the mean cost in the last 20 % of training is 17.1, 27.2 and 12.3 on seeds 1 to 3.
 - **Gate, return clause, not met:** the return in the same part of training is 17 to 33 % below the unconstrained run (−32.7 %, −21.0 %, −17.2 %), so it is outside 20 % on seeds 1 and 2. The gate was not changed. See [docs/constraints.md](docs/constraints.md).
-- **Not done yet, open:** Lagrangian SAC (`sac`), which needs the replay log in the checkpoint first.
+- **Done in this version:** Lagrangian SAC (`sac.Config.Constraint`): a cost critic, a learned multiplier, checkpoints that include both. Unit, resume and corruption tests pass.
+- **Gate, SAC, passed but weak:** the cost and return clauses hold on seeds 1 to 3 (mean cost 8.8, 10.0, 10.7 against a limit of 40), but the multiplier stays at zero, so the limit never binds and the gate does not test the dual step. The gate was not changed. A gate with a binding limit for SAC is open.
 - **Not included:** second-order methods and shields.
 
 ## v0.26.0 — Structured spaces
@@ -313,17 +314,19 @@ Goal: a policy that must keep a cost below a limit, not only maximize a reward. 
 Goal: services have structured inputs and several decisions at once. The spaces of v0.1 are one discrete or one continuous value; that is not enough.
 
 - **Done in this version:** `space.Dict` and `space.Tuple` for observations, flattened in a fixed order with one-hot encoding for discrete parts; `space.MultiDiscrete` and `space.MultiBinary`.
-- **Done in this version:** multi-discrete actions for PPO (one categorical head per dimension) and for DQN (branching: one head per dimension); masks per dimension.
-- **Gate:** a test environment with two discrete dimensions and one best pair is solved by PPO and by branching DQN; the dictionary observation gives the same return as the flat one.
+- **Done in this version:** branching DQN (`dqn.TrainBranching`) for multi-discrete actions: one head per dimension, the value of an action is the sum of its choices.
+- **Gate, met:** on the dials environment (two dials with three settings each, horizon 10), the greedy return over the last fifth of training is 9.65, 9.71 and 9.62 on seeds 1 to 3, against a threshold of 8.5; a random policy scores about 3.3. The dictionary observation gives the same return as the flat one.
 - **Done in this version, not breaking:** the new spaces implement the existing `Space` interface, which did not change. See [docs/spaces.md](docs/spaces.md).
-- **Not done yet, open:** multi-discrete actions for PPO and branching DQN, and their gate.
+- **Not done yet, open:** multi-discrete actions for PPO (`pg.Train` still rejects them) and its gate.
 
 ## v0.27.0 — Rainbow as one configuration
 
 Goal: the combination of the value-based improvements is a configuration, and its result is measured.
 
 - **Done in this version:** `dqn.Rainbow()`, a preset with double, dueling, n-step, noisy networks, prioritized replay and quantile returns (the quantile variant instead of the categorical one, as documented in v0.10).
-- **Gate:** the preset solves cart-pole on seeds 1 to 3; on the grid goal of v0.19 it is not worse than the best single variant by more than 10 %. Both numbers are reported whether the gate holds or not.
+- **Done in this version:** the preset is in `dqn/rainbow.go`.
+- **Gate, cart-pole, not met:** greedy mean over 100 episodes after 80,000 steps, threshold 400: seed 1 449.5, seed 2 500.0, seed 3 143.0. Two of three seeds pass; the gate needs all three. The gate was not changed. The preset's values were fixed before the run, so this is the result of the preset as it stands.
+- **Not done yet, open:** the grid-goal part of the gate (not worse than the best single variant by more than 10 %), and a look at why seed 3 lags (not investigated yet).
 
 ## v0.28.0 — Advantage-weighted behaviour cloning (MARWIL)
 
@@ -377,8 +380,8 @@ Goal: a price or a dose is a number in an interval, not one of a few arms.
 Goal: an agent in a service can be watched with the tools the service already has.
 
 - **Done in this version:** package `metrics`: counters, gauges and histograms without dependencies, a registry, and a handler in the text exposition format.
-- **Done in this version:** the agent exports decisions, rewards received and expired, drift events, versions, accepted and rejected candidates and the current exploration floor; the training loops export their progress through the callbacks.
-- **Gate:** the output parses with a parser written in the tests; the allocation budget of `Act` is unchanged.
+- **Not done yet, open:** the agent and the training loops do not export their decisions, rewards, drift events or progress yet. Only the package is done.
+- **Gate, package:** the output parses with a parser written in the tests, the write errors are returned, and the instruments are race-tested. The allocation budget of `Act` is not yet re-checked because the agent is not wired.
 
 ## v0.35.0 — Recurrent DQN with sequence replay
 

@@ -92,6 +92,10 @@ type Config struct {
 	// OnCheckpoint receives each checkpoint; a non-nil error stops the run. It
 	// must be set when CheckpointEvery is positive.
 	OnCheckpoint func(*Checkpoint) error
+	// Constraint, when set, keeps the cost of an episode near Constraint.Limit:
+	// the environment must report the cost of each step (env.WithCost). Nil learns
+	// without a constraint. See [Constraint].
+	Constraint *Constraint
 }
 
 // Result is the outcome of a run.
@@ -105,6 +109,12 @@ type Result struct {
 	Returns []float64
 	// Steps is the number of environment steps taken.
 	Steps int
+	// Lambda is the multiplier of the cost constraint at the end of the run; zero
+	// without a constraint.
+	Lambda float64
+	// Costs holds the cost of every finished episode, in order; empty without a
+	// constraint.
+	Costs []float64
 	// Updates is the number of gradient updates made.
 	Updates int
 	// Alpha is the final entropy temperature.
@@ -137,6 +147,12 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 	cfg, err := cfg.withDefaults(box.Dim())
 	if err != nil {
 		return nil, err
+	}
+	var cr env.CostReporter
+	if cfg.Constraint != nil {
+		if cr, ok = e.(env.CostReporter); !ok {
+			return nil, errNoCostReport
+		}
 	}
 	dim := box.Dim()
 	low, high := box.Low(), box.High()
@@ -178,6 +194,10 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 		episode    float64
 		episodeLog []transition.Transition // kept only for Config.Relabel
 		lastCP     = -1                    // the step of the last checkpoint, so a resume does not write it again
+		cq, tq     *nn.Network             // cost critic and its target, with a Constraint
+		cqStep     nn.Step
+		lambda     float64 // multiplier of the cost constraint
+		epCost     float64 // cost of the episode in progress
 	)
 	learnAlpha := cfg.Alpha == 0 // the temperature is learned unless Alpha is fixed
 	if from == nil {
@@ -213,6 +233,17 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 			}
 			actorStep, step1, step2 = stepOf(), stepOf(), stepOf()
 		}
+		if cfg.Constraint != nil {
+			cq, err = nn.New(nn.Config{
+				Inputs: od + dim, Hidden: cfg.Hidden, Outputs: 1,
+				HiddenActivation: nn.ReLU, OutputActivation: nn.Linear, Rand: netRng,
+			})
+			if err != nil {
+				return nil, fmt.Errorf("sac: cost critic: %w", err)
+			}
+			tq = cq.Clone()
+			cqStep = nn.Step{Optimizer: nn.Adam(cfg.Beta1, 0.999, 1e-8), LearningRate: cfg.LearningRate, ClipNorm: cfg.MaxGradNorm, Rand: netRng}
+		}
 		buffer, err = transition.NewLog(cfg.BufferSize) // BufferSize is positive after the defaults
 		must.OK(err)
 		if cfg.Alpha > 0 {
@@ -231,6 +262,7 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 		c1, c2, t1, t2 = rs.c1, rs.c2, rs.t1, rs.t2
 		step1, step2, actorStep = rs.step1, rs.step2, rs.actorStep
 		buffer, logAlpha, alphaOpt = rs.buffer, rs.logAlpha, rs.alphaOpt
+		cq, tq, cqStep, lambda, epCost = rs.cq, rs.tq, rs.cqStep, rs.lambda, rs.epCost
 		warmPrev, res, episode, episodeLog = rs.warmPrev, rs.res, rs.episode, rs.episodeLog
 		lastCP = from.Steps
 		if obs == nil { // no environment snapshot: the episode in progress starts again
@@ -243,7 +275,7 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 	}
 	for res.Steps < cfg.TotalSteps {
 		if err := ctx.Err(); err != nil {
-			res.Alpha = math.Exp(logAlpha)
+			res.Alpha, res.Lambda = math.Exp(logAlpha), lambda
 			return res, err
 		}
 		if cfg.CheckpointEvery > 0 && res.Steps > 0 && res.Steps != lastCP && res.Steps%cfg.CheckpointEvery == 0 {
@@ -253,13 +285,14 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 				buffer: buffer, warmPrev: warmPrev, res: res, episode: episode, episodeLog: episodeLog,
 				envSrc: envSrc, netSrc: netSrc, exploreSrc: exploreSrc, batchSrc: batchSrc,
 				netRng: netRng, exploreRng: exploreRng, pred: pred, center: center, scale: scale, e: e,
+				cq: cq, tq: tq, cqStep: cqStep, lambda: lambda, epCost: epCost,
 			}).checkpoint()
 			if err != nil {
-				res.Alpha = math.Exp(logAlpha)
+				res.Alpha, res.Lambda = math.Exp(logAlpha), lambda
 				return res, err
 			}
 			if err := cfg.OnCheckpoint(cp); err != nil {
-				res.Alpha = math.Exp(logAlpha)
+				res.Alpha, res.Lambda = math.Exp(logAlpha), lambda
 				return res, fmt.Errorf("sac: checkpoint: %w", err)
 			}
 			lastCP = res.Steps
@@ -292,11 +325,16 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 		}
 		res.Steps++
 		episode += st.Reward
+		cost := 0.0
+		if cr != nil {
+			cost = cr.LastCost()
+			epCost += cost
+		}
 		// Done means termination only: a truncated episode is bootstrapped from
 		// its last observation.
 		tr := transition.Transition{
 			State: obs, Action: action, Reward: st.Reward,
-			NextState: st.Observation, Done: st.Terminated, Probability: 1,
+			NextState: st.Observation, Done: st.Terminated, Probability: 1, Cost: cost,
 		}
 		if err := buffer.Append(tr); err != nil {
 			return res, fmt.Errorf("sac: transition: %w", err)
@@ -307,6 +345,11 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 		if st.Done() {
 			res.Returns = append(res.Returns, episode)
 			episode = 0
+			if cfg.Constraint != nil {
+				res.Costs = append(res.Costs, epCost)
+				lambda = dualStep(lambda, epCost, *cfg.Constraint)
+				epCost = 0
+			}
 			if cfg.Relabel != nil {
 				for _, extra := range cfg.Relabel(episodeLog) {
 					if err := buffer.Append(extra); err != nil {
@@ -341,6 +384,7 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 					pred: pred, actor: actor, c1: c1, c2: c2, t1: t1, t2: t2,
 					step1: step1, step2: step2, actorStep: actorStep,
 					center: center, scale: scale, alpha: alpha, cfg: cfg, rng: exploreRng,
+					cq: cq, tq: tq, cqStep: cqStep, lambda: lambda,
 				})
 			}
 			if err != nil {
@@ -363,10 +407,15 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 				if err := t2.Blend(c2, cfg.Tau); err != nil {
 					return res, err
 				}
+				if cq != nil {
+					if err := tq.Blend(cq, cfg.Tau); err != nil {
+						return res, err
+					}
+				}
 			}
 		}
 	}
-	res.Alpha = math.Exp(logAlpha)
+	res.Alpha, res.Lambda = math.Exp(logAlpha), lambda
 	return res, nil
 }
 
@@ -423,6 +472,9 @@ type update3 struct {
 	alpha          float64
 	cfg            Config
 	rng            *rand.Rand
+	cq, tq         *nn.Network // cost critic and its target, nil without a Constraint
+	cqStep         nn.Step
+	lambda         float64 // multiplier of the cost constraint
 }
 
 type updateStats struct {
@@ -442,12 +494,19 @@ func update(batch []transition.Transition, u update3) (updateStats, error) {
 	// Targets: the reward plus the discounted soft value of the next state,
 	// with the next action drawn from the current policy.
 	ys := make([]float64, n)
+	var ysc []float64 // cost targets, with a Constraint
+	if u.cq != nil {
+		ysc = make([]float64, n)
+	}
 	states := make([][]float64, n)
 	x := make([]float64, len(batch[0].NextState)+dim) // scratch: next state and action
 	teps := make([]float64, dim)                      // scratch: noise of the target
 	for i, t := range batch {
 		states[i] = t.State
 		ys[i] = t.Reward
+		if ysc != nil {
+			ysc[i] = t.Cost
+		}
 		if t.Done {
 			continue
 		}
@@ -462,6 +521,11 @@ func update(batch []transition.Transition, u update3) (updateStats, error) {
 		q2, err := u.pred.Predict(u.t2, x)
 		must.OK(err)
 		ys[i] += u.cfg.Gamma * (math.Min(q1[0], q2[0]) - u.alpha*logp)
+		if ysc != nil {
+			qc, err := u.pred.Predict(u.tq, x)
+			must.OK(err)
+			ysc[i] += u.cfg.Gamma * qc[0]
+		}
 	}
 
 	// Critics: squared error on the target, for each critic.
@@ -483,6 +547,16 @@ func update(batch []transition.Transition, u update3) (updateStats, error) {
 	}
 	if _, err := u.c2.TrainBatchGradient(xs, grad, u.step2); err != nil {
 		return updateStats{}, fmt.Errorf("sac: critic: %w", err)
+	}
+	if u.cq != nil {
+		gradCost := func(i int, y, dz []float64) float64 {
+			e := y[0] - ysc[i]
+			dz[0] = e
+			return 0.5 * e * e
+		}
+		if _, err := u.cq.TrainBatchGradient(xs, gradCost, u.cqStep); err != nil {
+			return updateStats{}, fmt.Errorf("sac: cost critic: %w", err)
+		}
 	}
 
 	// Actor: the policy follows the reparameterized gradient through the critic
@@ -529,6 +603,21 @@ func update(batch []transition.Transition, u update3) (updateStats, error) {
 			dq[i] = dq2[i]
 		}
 		logps[i] = squashInto(a, scratchU, ys2[i], eps[i], u.center, u.scale)
+	}
+	if u.cq != nil {
+		// The actor minimizes the reward objective less λ times the cost, so the
+		// gradient of the reward critic is reduced by λ times that of the cost critic.
+		dqc, err := inputActionGradients(u.cq, ax, dim)
+		if err != nil {
+			return updateStats{}, err
+		}
+		for i := range dq {
+			eff := make([]float64, dim)
+			for j := range eff {
+				eff[j] = dq[i][j] - u.lambda*dqc[i][j]
+			}
+			dq[i] = eff
+		}
 	}
 	actorGradFn := func(i int, y, dz []float64) float64 {
 		actorGrad(y, eps[i], dq[i], u.scale, u.alpha, dz)
@@ -606,6 +695,16 @@ func (c Config) withDefaults(dim int) (Config, error) {
 	}
 	if c.CheckpointEvery > 0 && c.OnCheckpoint == nil {
 		return c, errors.New("sac: CheckpointEvery needs OnCheckpoint, which receives the checkpoints")
+	}
+	if c.Constraint != nil {
+		if c.Quantiles > 0 || c.CrossQ {
+			return c, errors.New("sac: a Constraint is not supported with quantile critics or CrossQ yet")
+		}
+		cc, err := c.Constraint.withDefaults()
+		if err != nil {
+			return c, err
+		}
+		c.Constraint = &cc
 	}
 	if c.TotalSteps <= 0 {
 		return c, errors.New("sac: TotalSteps must be positive; set it to the number of environment steps to train for")

@@ -24,6 +24,9 @@ type Transition struct {
 	// Probability is the probability of Action under the policy that chose it,
 	// in (0, 1]. A deterministic policy records 1.
 	Probability float64 `json:"probability"`
+	// Cost is the cost of the step, for constrained learning (see sac.Constraint).
+	// Zero when the environment reports no cost.
+	Cost float64 `json:"cost,omitempty"`
 }
 
 // Log is a bounded log of transitions, the most recent ones are kept. Appending

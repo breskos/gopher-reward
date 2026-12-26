@@ -138,7 +138,7 @@ These are single seeds with a fixed budget; the quantile variant is the slowest 
 
 - Stability without checkpoint selection: the learning itself still collapses on about a third of seeds. `KeepBest` hides that from the final result; it does not remove it.
 - Results on other environments: all numbers here are cart-pole.
-- Rainbow as a single configuration with all switches on is not measured yet.
+- Rainbow as a single configuration (`dqn.Rainbow()`) is measured on cart-pole and does not pass its gate: greedy mean 449.5, 500.0 and 143.0 on seeds 1 to 3 after 80,000 steps, against a threshold of 400 on every seed (`TestRainbowSolvesCartPole`, skipped under `-short`). The gate was not changed. The grid-goal part of the v0.27 gate is not run yet.
 - The hindsight hook takes one-step returns only; with `NSteps` above 1 it is refused (see above).
 
 See [the roadmap](../ROADMAP.md#v040--value-based-learning-dqn-with-a-replay-buffer) and [the changelog](../CHANGELOG.md).

@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 360" width="980" height="360" role="img"><title>Checkpoints and resume: train, checkpoint, write, read, resume</title><rect width="100%" height="100%" fill="#ffffff"/><defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#444"/></marker></defs>
+<text x="20" y="30" text-anchor="start" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="18" fill="#333" font-weight="700">Checkpoints and resume</text>
+<rect x="20" y="110" width="170" height="110" rx="10" fill="#f4f7fb" stroke="#3b5b7a" stroke-width="1.5"/>
+<text x="105.0" y="160.16666666666666" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#1d2b3a" font-weight="600">Training loop</text>
+<text x="105.0" y="179.16666666666666" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#1d2b3a" >every N steps</text>
+<rect x="235" y="60" width="220" height="90" rx="10" fill="#eef7ee" stroke="#3d7a3d" stroke-width="1.5"/>
+<text x="345.0" y="90.66666666666667" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#1d2b3a" font-weight="600">Checkpoint</text>
+<text x="345.0" y="109.66666666666667" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#1d2b3a" >networks, optimizers,</text>
+<text x="345.0" y="128.66666666666669" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#1d2b3a" >replay, random sources</text>
+<rect x="235" y="175" width="220" height="80" rx="10" fill="#eef7ee" stroke="#3d7a3d" stroke-width="1.5"/>
+<text x="345.0" y="210.16666666666666" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#1d2b3a" font-weight="600">Environment state</text>
+<text x="345.0" y="229.16666666666666" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#1d2b3a" >if it has a snapshot</text>
+<rect x="500" y="110" width="170" height="110" rx="10" fill="#f4f7fb" stroke="#3b5b7a" stroke-width="1.5"/>
+<text x="585.0" y="160.16666666666666" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#1d2b3a" font-weight="600">Write</text>
+<text x="585.0" y="179.16666666666666" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#1d2b3a" >versioned JSON</text>
+<rect x="715" y="110" width="240" height="110" rx="10" fill="#f4f7fb" stroke="#3b5b7a" stroke-width="1.5"/>
+<text x="835.0" y="150.66666666666666" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#1d2b3a" font-weight="600">Read and check</text>
+<text x="835.0" y="169.66666666666666" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#1d2b3a" >version, sizes, shapes</text>
+<text x="835.0" y="188.66666666666666" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#1d2b3a" >then Resume(…)</text>
+<line x1="190" y1="165" x2="235" y2="110" stroke="#444" stroke-width="1.6" marker-end="url(#arr)"/>
+<line x1="190" y1="180" x2="235" y2="215" stroke="#444" stroke-width="1.6" marker-end="url(#arr)"/>
+<line x1="455" y1="105" x2="500" y2="150" stroke="#444" stroke-width="1.6" marker-end="url(#arr)"/>
+<line x1="455" y1="215" x2="500" y2="180" stroke="#444" stroke-width="1.6" marker-end="url(#arr)"/>
+<line x1="670" y1="165" x2="715" y2="165" stroke="#444" stroke-width="1.6" marker-end="url(#arr)"/>
+<text x="692" y="155" text-anchor="middle" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#555">file</text>
+<text x="20" y="300" text-anchor="start" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#2b4d2b" font-weight="400">Guarantee (tests): a resumed run gives the same steps, updates, returns and network outputs as the run that never stopped.</text>
+<text x="20" y="322" text-anchor="start" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#555" font-weight="400">Without an environment snapshot the episode in progress starts again; the networks and the counters are still restored.</text></svg>

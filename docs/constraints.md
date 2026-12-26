@@ -60,8 +60,22 @@ Pendulum with 200-step episodes, a cost of 1 above 4 rad/s, a limit of 40 per ep
 
 The threshold of 4 rad/s was chosen after looking at the speeds of the unconstrained policy on seeds 1 and 2: it is exceeded on 41 to 50 % of the steps there. Seed 3 was not looked at before the gate ran.
 
+## Lagrangian SAC
+
+`sac.Config.Constraint` adds a cost critic next to the reward critics. After each episode the multiplier moves by `LearningRate · (mean episode cost − Limit)` and stays at zero or more (default learning rate 0.01). The actor follows the reward critic less λ times the gradient of the cost critic. The checkpoint holds the cost critic, its target and optimizer, λ and the episode costs, so a resumed run continues exactly. Quantile critics and CrossQ are refused with a constraint. The environment must report costs (`env.CostReporter`).
+
+Gate (`TestConstraintGate` in `sac`, declared before the run): the same pendulum and limit 40, 60,000 steps, hidden layers 64 and 64, seeds 1 to 3, measured over the last 20 % of training against the same seed without a constraint.
+
+| Seed | Mean cost (limit 40) | Return, unconstrained | Return, constrained | Difference | Multiplier λ |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 8.8 | −121.7 | −123.9 | −1.8 % | 0.000 |
+| 2 | 10.0 | −141.1 | −145.6 | −3.2 % | 0.000 |
+| 3 | 10.7 | −150.7 | −148.9 | +1.2 % | 0.000 |
+
+Both clauses hold, but the gate does not test the multiplier. The limit never binds: λ stays at zero on every seed and the mean cost is a quarter of the limit, so the constrained run is the unconstrained run. The result shows that the constrained code path does not break learning; it does not show that the dual step keeps a cost below a limit that the policy would exceed. The gate was not changed to fit this. A gate with a limit that binds for SAC is still open.
+
 ## Not included
 
-- Soft actor-critic (`sac`): the Lagrangian version needs the replay log in the checkpoint first, so it is open.
+- A binding-limit gate for Lagrangian SAC (see above).
 - Second-order projections and shields.
 - A cost that depends on the action; the wrapper gets the observation the step reached.

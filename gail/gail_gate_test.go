@@ -2,94 +2,102 @@ package gail
 
 import (
 	"context"
-	"fmt"
 	"testing"
 
 	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/env"
 	"github.com/breskos/gopher-reward/envs"
 	"github.com/breskos/gopher-reward/eval"
+	"github.com/breskos/gopher-reward/internal/gate"
 	"github.com/breskos/gopher-reward/pg"
 	"github.com/breskos/gopher-reward/space"
 )
 
-// The gate configuration was fixed on the tuning seeds 11 to 13 before this
-// test was written: a discriminator with 16 hidden neurons, learning rate 1e-3
-// and 10 steps per rollout. The gate seeds 1 to 3 were not used for tuning.
-// The expert is a TRPO policy trained on the pendulum with the reward scaled
-// by 0.1, as in the TRPO gate.
+// The gate of GAIL, version 2, declared before the run under method 2 of
+// docs/gates.md. The configuration is that of version 1, fixed on the tuning
+// seeds 11 to 13: a discriminator with 16 hidden neurons, learning rate 1e-3 and
+// 10 steps per rollout; the policy is TRPO with rollouts of 2048, hidden 64 and
+// 64, 200,000 steps. The expert is a TRPO policy trained on the pendulum with
+// the reward scaled by 0.1, as in the TRPO gate, and gives 10 demonstration
+// episodes. The score of a seed is the imitator's return minus the expert's,
+// both with the mean action over 50 episodes of the unscaled pendulum with the
+// evaluation seed 1001. Passes when the IQM is at least −50 and at least 70 % of
+// the ten confirmation seeds reach −50.
+//
+// Version 1 asked for −50 on each of the seeds 1 to 3 and was met; the tuning
+// seed 15 failed under every setting tried (docs/gail.md).
+const gailTolerance = 50
 
 // meanReturn evaluates a policy on the unscaled pendulum.
-func meanReturn(t *testing.T, actor *nn.Network, seed uint64) float64 {
-	t.Helper()
+func meanReturn(actor *nn.Network) (float64, error) {
 	pd, err := envs.NewPendulum(nil)
 	if err != nil {
-		t.Fatal(err)
+		return 0, err
 	}
 	box := pd.ActionSpace().(space.Box)
-	sum, err := eval.Run(context.Background(), pd, pg.Mean(actor, box), eval.Config{Episodes: 20, Seed: 100 + seed})
+	sum, err := eval.Run(context.Background(), pd, pg.Mean(actor, box), eval.Config{Episodes: 50, Seed: 1001})
 	if err != nil {
-		t.Fatal(err)
+		return 0, err
 	}
-	return sum.MeanReturn
+	return sum.MeanReturn, nil
 }
 
-// TestGAILMatchesTheExpertOnPendulum needs the expert's return and the imitator's
-// return to be within 50 of each other, on every gate seed.
 func TestGAILMatchesTheExpertOnPendulum(t *testing.T) {
 	if testing.Short() {
-		t.Skip("the gate runs in the full suite")
+		t.Skip("gate: trains twenty policies, run without -short")
 	}
 	ctx := context.Background()
-	const tolerance = 50
-	var failed []string
-	for _, seed := range []uint64{1, 2, 3} {
+	policy := func(seed uint64) pg.Config {
+		return pg.Config{Method: pg.TRPO, TotalSteps: 200000, Rollout: 2048, Seed: seed, Hidden: []int{64, 64}}
+	}
+	gaps, err := gate.Run(gate.ConfirmSeeds, func(seed uint64) (float64, error) {
 		pd, err := envs.NewPendulum(nil)
 		if err != nil {
-			t.Fatal(err)
+			return 0, err
 		}
 		scaled, err := env.ScaleReward(pd, 0.1)
 		if err != nil {
-			t.Fatal(err)
+			return 0, err
 		}
-		expert, err := pg.Train(ctx, scaled, pg.Config{Method: pg.TRPO, TotalSteps: 200000, Rollout: 2048, Seed: seed, Hidden: []int{64, 64}}, nil)
+		expert, err := pg.Train(ctx, scaled, policy(seed), nil)
 		if err != nil {
-			t.Fatal(err)
+			return 0, err
 		}
-		expertReturn := meanReturn(t, expert.Actor, seed)
-
+		expertReturn, err := meanReturn(expert.Actor)
+		if err != nil {
+			return 0, err
+		}
 		demoEnv, err := envs.NewPendulum(nil)
 		if err != nil {
-			t.Fatal(err)
+			return 0, err
 		}
 		demos, err := Collect(ctx, demoEnv, pg.Mean(expert.Actor, demoEnv.ActionSpace().(space.Box)), 10, seed)
 		if err != nil {
-			t.Fatal(err)
+			return 0, err
 		}
-
 		gEnv, err := envs.NewPendulum(nil)
 		if err != nil {
-			t.Fatal(err)
+			return 0, err
 		}
 		res, err := Train(ctx, gEnv, demos, Config{
-			Policy:             pg.Config{Method: pg.TRPO, TotalSteps: 200000, Rollout: 2048, Seed: seed, Hidden: []int{64, 64}},
-			Hidden:             []int{16},
-			DiscriminatorRate:  1e-3,
-			DiscriminatorSteps: 10,
-			Seed:               seed,
+			Policy: policy(seed), Hidden: []int{16}, DiscriminatorRate: 1e-3, DiscriminatorSteps: 10, Seed: seed,
 		}, nil)
 		if err != nil {
-			t.Fatal(err)
+			return 0, err
 		}
-		gailReturn := meanReturn(t, res.Actor, seed)
-		t.Logf("seed %d: expert %.1f, GAIL %.1f (%d demonstration pairs)", seed, expertReturn, gailReturn, demos.Len())
-		if gailReturn < expertReturn-tolerance {
-			failed = append(failed, fmt.Sprintf("seed %d: expert %.1f, GAIL %.1f", seed, expertReturn, gailReturn))
+		gailReturn, err := meanReturn(res.Actor)
+		if err != nil {
+			return 0, err
 		}
+		t.Logf("seed %d: expert %.1f, GAIL %.1f", seed, expertReturn, gailReturn)
+		return gailReturn - expertReturn, nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
-	// The gate is not met yet if a seed falls short of the tolerance; the numbers
-	// are logged above and kept open in ROADMAP.md rather than hidden.
-	if len(failed) > 0 {
-		t.Errorf("GAIL gate not met (tolerance %d): %v", tolerance, failed)
+	r, err := gate.Judge(gate.ConfirmSeeds, gaps, gate.Criterion{Name: "GAIL return minus the expert's on the pendulum", Threshold: -gailTolerance})
+	if err != nil {
+		t.Fatal(err)
 	}
+	gate.Assert(t, r)
 }

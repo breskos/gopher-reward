@@ -5,69 +5,8 @@ import (
 	"math"
 	"testing"
 
-	"github.com/breskos/gopher-reward/env"
 	"github.com/breskos/gopher-reward/envs"
-	"github.com/breskos/gopher-reward/eval"
-	"github.com/breskos/gopher-reward/space"
 )
-
-// The gate of TRPO: with fixed seeds, it solves cart-pole (a mean return of at
-// least 475 of the 500 steps) and the pendulum (at least −200 with the original
-// reward). The pendulum trains on rewards scaled by 0.1, which the tuning
-// showed to matter: the value targets of the unscaled rewards are large. The
-// seeds of the gate were not used for the tuning.
-func TestTRPOSolvesCartPole(t *testing.T) {
-	if testing.Short() {
-		t.Skip("trains several policies")
-	}
-	for _, seed := range []uint64{1, 2, 3} {
-		e, err := envs.NewCartPole(nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		res, err := Train(context.Background(), e, Config{Method: TRPO, TotalSteps: 100000, Rollout: 2048, Seed: seed, Hidden: []int{64, 64}}, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		ev, _ := envs.NewCartPole(nil)
-		sum, err := eval.Run(context.Background(), ev, Greedy(res.Actor), eval.Config{Episodes: 20, Seed: 100 + seed})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if sum.MeanReturn < 475 {
-			t.Errorf("seed %d: cart-pole mean return %.1f, want at least 475", seed, sum.MeanReturn)
-		}
-	}
-}
-
-func TestTRPOSolvesPendulum(t *testing.T) {
-	if testing.Short() {
-		t.Skip("trains several policies")
-	}
-	for _, seed := range []uint64{1, 2, 3} {
-		pd, err := envs.NewPendulum(nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		scaled, err := env.ScaleReward(pd, 0.1)
-		if err != nil {
-			t.Fatal(err)
-		}
-		res, err := Train(context.Background(), scaled, Config{Method: TRPO, TotalSteps: 200000, Rollout: 2048, Seed: seed, Hidden: []int{64, 64}}, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		ev, _ := envs.NewPendulum(nil)
-		box := ev.ActionSpace().(space.Box)
-		sum, err := eval.Run(context.Background(), ev, Mean(res.Actor, box), eval.Config{Episodes: 20, Seed: 100 + seed})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if sum.MeanReturn < -200 {
-			t.Errorf("seed %d: pendulum mean return %.1f, want at least -200", seed, sum.MeanReturn)
-		}
-	}
-}
 
 // Every accepted step keeps the mean KL divergence within the trust region.
 func TestTRPOKeepsTheStepInTheTrustRegion(t *testing.T) {

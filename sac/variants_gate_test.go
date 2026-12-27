@@ -2,10 +2,10 @@ package sac
 
 import (
 	"context"
-	"sync"
 	"testing"
 
 	"github.com/breskos/gopher-reward/envs"
+	"github.com/breskos/gopher-reward/internal/gate"
 )
 
 // stepsToReturn returns the environment steps until the mean of five training
@@ -27,54 +27,62 @@ func stepsToReturn(returns []float64, threshold float64) int {
 // TestCrossQWithAdamBeta05IsFasterThanSACOnThePendulum is the v0.16 gate for
 // the pendulum: CrossQ with Adam's first moment at 0.5 and 256-unit critics
 // (the CrossQ paper's optimizer setting, found on the tuning seeds 11 to 16)
-// reaches a return of −200 in fewer steps than SAC on average, on the fresh
-// seeds 81 to 86. The variants are not compared at the default settings, which
-// were slower than SAC.
+// reaches a return of −200 in fewer steps than SAC.
+//
+// Version 2, declared before the run under method 2 of docs/gates.md: both
+// learners train for 25,000 steps on the ten confirmation seeds; the score of a
+// run is the number of steps until the mean of five training episodes reaches
+// −200, and 25,200 when it never does. The gate passes when the probability
+// that a CrossQ run needs fewer steps than a SAC run has a 95 % bootstrap
+// interval whose lower end is above 0.5. Version 1 compared the means on the
+// seeds 81 to 86 and was met; its result is kept in docs/gates.md.
 func TestCrossQWithAdamBeta05IsFasterThanSACOnThePendulum(t *testing.T) {
 	if testing.Short() {
-		t.Skip("trains twelve policies")
+		t.Skip("gate: trains twenty policies, run without -short")
 	}
-	seeds := []uint64{81, 82, 83, 84, 85, 86}
-	sacSteps := make([]int, len(seeds))
-	crossSteps := make([]int, len(seeds))
-	var wg sync.WaitGroup
-	run := func(out []int, i int, cfg Config, seed uint64) {
-		defer wg.Done()
-		e, err := envs.NewPendulum(nil)
-		if err != nil {
-			t.Error(err)
-			return
+	const budget = 25000
+	steps := func(cfg Config) ([]float64, error) {
+		return gate.Run(gate.ConfirmSeeds, func(seed uint64) (float64, error) {
+			e, err := envs.NewPendulum(nil)
+			if err != nil {
+				return 0, err
+			}
+			run := cfg
+			run.TotalSteps, run.Seed = budget, seed
+			res, err := Train(context.Background(), e, run)
+			if err != nil {
+				return 0, err
+			}
+			n := stepsToReturn(res.Returns, -200)
+			if n < 0 {
+				n = budget + 200
+			}
+			return float64(n), nil
+		})
+	}
+	sacSteps, err := steps(Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	crossSteps, err := steps(Config{CrossQ: true, Beta1: 0.5, Hidden: []int{256, 256}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	neg := func(v []float64) []float64 {
+		out := make([]float64, len(v))
+		for i, x := range v {
+			out[i] = -x
 		}
-		cfg.Seed = seed
-		res, err := Train(context.Background(), e, cfg)
-		if err != nil {
-			t.Error(err)
-			return
-		}
-		out[i] = stepsToReturn(res.Returns, -200)
+		return out
 	}
-	for i, seed := range seeds {
-		wg.Add(2)
-		go run(sacSteps, i, Config{TotalSteps: 25000}, seed)
-		go run(crossSteps, i, Config{TotalSteps: 25000, CrossQ: true, Beta1: 0.5, Hidden: []int{256, 256}}, seed)
+	iv, err := gate.Improvement(neg(crossSteps), neg(sacSteps))
+	if err != nil {
+		t.Fatal(err)
 	}
-	wg.Wait()
-	if t.Failed() {
-		return
-	}
-	sacMean, crossMean := 0.0, 0.0
-	for i, seed := range seeds {
-		t.Logf("seed %d: steps to −200, SAC %d, CrossQ %d", seed, sacSteps[i], crossSteps[i])
-		if crossSteps[i] < 0 {
-			t.Errorf("seed %d: CrossQ never reaches −200 within 25,000 steps", seed)
-		}
-		sacMean += float64(sacSteps[i])
-		crossMean += float64(crossSteps[i])
-	}
-	sacMean /= float64(len(seeds))
-	crossMean /= float64(len(seeds))
-	t.Logf("mean steps to −200: SAC %.0f, CrossQ %.0f", sacMean, crossMean)
-	if crossMean >= sacMean {
-		t.Errorf("CrossQ mean %.0f steps, SAC %.0f: CrossQ is not faster", crossMean, sacMean)
+	t.Logf("steps to −200 per seed %v: SAC %v, CrossQ %v; medians SAC %.0f, CrossQ %.0f",
+		gate.ConfirmSeeds, sacSteps, crossSteps, gate.Median(sacSteps), gate.Median(crossSteps))
+	t.Logf("probability that CrossQ is faster: %.2f [%.2f, %.2f]", iv.Point, iv.Low, iv.High)
+	if iv.Low <= 0.5 {
+		t.Errorf("CrossQ is not shown faster: probability %.2f, lower end %.2f is not above 0.5", iv.Point, iv.Low)
 	}
 }

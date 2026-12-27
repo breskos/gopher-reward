@@ -1,11 +1,13 @@
 package pg
 
 import (
+	"context"
 	"math/rand/v2"
 	"testing"
 
 	"github.com/breskos/gopher-reward/env"
 	"github.com/breskos/gopher-reward/envs"
+	"github.com/breskos/gopher-reward/internal/gate"
 	"github.com/breskos/gopher-reward/space"
 )
 
@@ -17,8 +19,7 @@ type offsetObs struct {
 	box   space.Box
 }
 
-func newOffsetObs(t *testing.T, inner env.Env, shift float64) env.Env {
-	t.Helper()
+func newOffsetObs(inner env.Env, shift float64) (env.Env, error) {
 	b := inner.ObservationSpace().(space.Box)
 	low, high := make([]float64, b.Dim()), make([]float64, b.Dim())
 	for i := range low {
@@ -27,9 +28,9 @@ func newOffsetObs(t *testing.T, inner env.Env, shift float64) env.Env {
 	}
 	box, err := space.NewBox(low, high)
 	if err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
-	return &offsetObs{inner: inner, shift: shift, box: box}
+	return &offsetObs{inner: inner, shift: shift, box: box}, nil
 }
 
 func (o *offsetObs) ObservationSpace() space.Space { return o.box }
@@ -65,51 +66,80 @@ func (o *offsetObs) move(obs []float64) []float64 {
 // does not hold: PPO solves the scaled cart-pole without normalization too. The
 // offset is a harder input: the cart-pole observations are shifted by +100.
 //
-// Declared before the run: PPO for 100,000 steps on seeds 1 to 3, greedy
-// evaluation over 100 episodes. Clauses:
-//   - without normalization the shifted cart-pole reaches less than 500 on every
-//     seed (the normalization is needed);
-//   - with normalization (frozen after training) it reaches at least 90 % of the
-//     unshifted run on the same seed.
+// Version 2, declared before the run under method 2 of docs/gates.md: PPO for
+// 100,000 steps on the confirmation seeds, greedy evaluation over 100 episodes
+// with the evaluation seed 1001. Clauses, each judged by IQM and a share of 70 %:
+//   - without normalization the shifted cart-pole returns at most 490 (the
+//     normalization is needed; the solved score is 500);
+//   - with normalization (frozen after training) it reaches at least 90 % of
+//     the unshifted run on the same seed (the ratio of the two returns).
 //
-// Seeds 1 and 2 were looked at in a one-off measurement before the gate was
-// written; seed 3 was not. The test is skipped under -short.
+// Version 1 ran on seeds 1 to 3 and was met; its result is in docs/gates.md.
+// The test is skipped under -short.
 func TestObservationOffsetGate(t *testing.T) {
 	if testing.Short() {
-		t.Skip("gate: trains nine policies, run without -short")
+		t.Skip("gate: trains thirty policies, run without -short")
 	}
 	const shift = 100
-	for seed := uint64(1); seed <= 3; seed++ {
+	type offsetRun struct{ raw, ratio float64 }
+	runs, err := gate.Run(gate.ConfirmSeeds, func(seed uint64) (offsetRun, error) {
+		train := func(e env.Env) (*Result, error) {
+			return Train(context.Background(), e, Config{Method: PPO, TotalSteps: 100000, Seed: seed}, nil)
+		}
 		plain, err := envs.NewCartPole(nil)
 		if err != nil {
-			t.Fatal(err)
+			return offsetRun{}, err
 		}
-		reference := greedyMean(t, trainCartPole(t, plain, seed), plain, 100+seed)
+		res, err := train(plain)
+		if err != nil {
+			return offsetRun{}, err
+		}
+		reference, err := evalReturn(plain, Greedy(res.Actor))
+		if err != nil {
+			return offsetRun{}, err
+		}
 
-		shifted := newOffsetObs(t, plain, shift)
-		raw := greedyMean(t, trainCartPole(t, shifted, seed), shifted, 100+seed)
-		if raw >= 500 {
-			t.Errorf("seed %d: without normalization the shifted cart-pole reaches %.1f, want below 500", seed, raw)
+		shifted, err := newOffsetObs(plain, shift)
+		if err != nil {
+			return offsetRun{}, err
+		}
+		if res, err = train(shifted); err != nil {
+			return offsetRun{}, err
+		}
+		raw, err := evalReturn(shifted, Greedy(res.Actor))
+		if err != nil {
+			return offsetRun{}, err
 		}
 
 		stats, err := env.NewObsStats(shifted.ObservationSpace().(space.Box).Dim())
 		if err != nil {
-			t.Fatal(err)
+			return offsetRun{}, err
 		}
 		learning, err := env.NormalizeObs(shifted, stats, 0)
 		if err != nil {
-			t.Fatal(err)
+			return offsetRun{}, err
 		}
-		res := trainCartPole(t, learning, seed)
+		if res, err = train(learning); err != nil {
+			return offsetRun{}, err
+		}
 		stats.Freeze()
 		frozen, err := env.NormalizeObs(shifted, stats, 0)
 		if err != nil {
-			t.Fatal(err)
+			return offsetRun{}, err
 		}
-		normalized := greedyMean(t, res, frozen, 100+seed)
-		if normalized < 0.9*reference {
-			t.Errorf("seed %d: with normalization %.1f, unshifted reference %.1f: want at least 90 %%", seed, normalized, reference)
+		normalized, err := evalReturn(frozen, Greedy(res.Actor))
+		if err != nil {
+			return offsetRun{}, err
 		}
-		t.Logf("seed %d: unshifted %.1f, shifted raw %.1f, shifted normalized %.1f", seed, reference, raw, normalized)
+		return offsetRun{raw: raw, ratio: normalized / reference}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
+	raw, ratio := make([]float64, len(runs)), make([]float64, len(runs))
+	for i, r := range runs {
+		raw[i], ratio[i] = r.raw, r.ratio
+	}
+	assertGate(t, raw, gate.Criterion{Name: "shifted cart-pole without normalization", Threshold: 490, AtMost: true})
+	assertGate(t, ratio, gate.Criterion{Name: "normalized return over the unshifted return", Threshold: 0.9})
 }

@@ -251,6 +251,7 @@ func (l *LSTM) backward(steps []lcache, dOut [][]float64, grads *LSTM) error {
 }
 
 func (l *LSTM) outputSize() int { return l.Out }
+func (l *LSTM) inputs() int     { return l.In }
 func (l *LSTM) stateSize() int  { return 2 * l.Hidden }
 func (l *LSTM) newState() State { return l.NewState() }
 func (l *LSTM) newGrads() cell  { return l.zeros() }

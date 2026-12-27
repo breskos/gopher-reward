@@ -43,10 +43,24 @@ type state struct {
 	SinceDrift int                     `json:"since_drift"`
 	Drifted    bool                    `json:"drifted"`
 	Rng        []byte                  `json:"rng"`
+	// Stats holds the counts of Agent.Stats; a state written before v0.39 has
+	// none, and its agent starts counting at zero.
+	Stats *savedStats `json:"stats,omitempty"`
+}
+
+type savedStats struct {
+	Decisions uint64 `json:"decisions"`
+	Rewards   uint64 `json:"rewards"`
+	Expired   uint64 `json:"expired"`
+	Drifts    uint64 `json:"drifts"`
+	Accepted  uint64 `json:"accepted"`
+	Rejected  uint64 `json:"rejected"`
+	Rollbacks uint64 `json:"rollbacks"`
 }
 
 // Write writes the state of the agent: the live policy, the logged events, the
-// kept versions, the decisions waiting for a reward and the drift detector.
+// kept versions, the decisions waiting for a reward, the drift detector and the
+// counts of Stats.
 // A loaded agent continues where this one stopped.
 func (a *Agent) Write(w io.Writer) error {
 	a.mu.Lock()
@@ -65,6 +79,10 @@ func (a *Agent) Write(w io.Writer) error {
 		ADWIN:      a.adwin,
 		SinceDrift: a.sinceDrift,
 		Drifted:    a.drifted,
+		Stats: &savedStats{
+			Decisions: a.stats.Decisions, Rewards: a.stats.Rewards, Expired: a.stats.Expired, Drifts: a.stats.Drifts,
+			Accepted: a.stats.Accepted, Rejected: a.stats.Rejected, Rollbacks: a.stats.Rollbacks,
+		},
 	}
 	rng, err := a.src.MarshalBinary()
 	if err != nil {
@@ -134,5 +152,11 @@ func Read(r io.Reader, cfg Config) (*Agent, error) {
 	a.adwin = st.ADWIN
 	a.sinceDrift = st.SinceDrift
 	a.drifted = st.Drifted
+	if s := st.Stats; s != nil {
+		a.stats = Stats{
+			Decisions: s.Decisions, Rewards: s.Rewards, Expired: s.Expired, Drifts: s.Drifts,
+			Accepted: s.Accepted, Rejected: s.Rejected, Rollbacks: s.Rollbacks,
+		}
+	}
 	return a, nil
 }

@@ -114,6 +114,10 @@ price, the regret of the adaptive partition over 5,000 rounds was 0.07 of a
 fixed grid's with as many intervals as the partition ended with (IQM of the
 ratio, all ten seeds below 0.15).
 
+## Saving
+
+`bandit.Write` and `bandit.Read` store the epsilon-greedy, LinUCB and Thompson learners. The learners over feature vectors and intervals have their own (v0.39): `SharedLinUCB.Write` with `bandit.ReadSharedLinUCB`, `NeuralLinear.Write` with `bandit.ReadNeuralLinear` (the configuration, the network with its optimizer state, the linear head, the rewards kept and the counters), and `Interval.Write` with `bandit.ReadInterval` (the configuration and every leaf with its statistics and samples). Each keeps the random source, so a read learner makes the same choices as the one that was written; the readers refuse unknown fields, another version and states that do not fit the configuration.
+
 ## Quality
 
 The tests play every learner against a contextual bandit with a linear reward (four actions, three features, noise 0.1) for 4000 rounds. Over the last 1000 rounds, LinUCB and Thompson sampling have a mean regret below 0.02, epsilon-greedy with ε = 0.1 stays near its exploration floor of 0.1 times the regret of a random policy, and the regret falls as the models learn. Linear algebra is checked against a direct matrix inversion after 500 updates.

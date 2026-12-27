@@ -91,6 +91,8 @@ type Config struct {
 	// Quantiles, when positive, turns the critics into truncated quantile critics
 	// (TQC): each outputs this many quantiles, and the target drops the largest
 	// Drop values of each critic. Zero keeps the scalar critics.
+	//
+	// Experimental: on the pendulum TQC was not faster than SAC (docs/sac.md).
 	Quantiles int
 	// Drop is the number of quantiles of each critic that the target drops, with
 	// Quantiles. Zero takes 2; it must be less than Quantiles.
@@ -101,6 +103,9 @@ type Config struct {
 	// CrossQ removes the target networks: the Bellman target is computed by the
 	// critics themselves (see ensemble.go). The critics use layer normalization,
 	// not the batch normalization of the paper. Tau is not used.
+	//
+	// Experimental: CrossQ is not shown to be faster than SAC; its gate is not
+	// met (docs/gates.md). Batch normalization comes with gopher-learn v1.0.
 	CrossQ bool
 	// Relabel, when set, is called at the end of every episode with the
 	// episode's transitions in order. The transitions it returns are added to the

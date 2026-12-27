@@ -253,6 +253,7 @@ func (g *GRU) backward(steps []cache, dOut [][]float64, grads *GRU) error {
 // Interface methods used by the training code.
 
 func (g *GRU) outputSize() int { return g.Out }
+func (g *GRU) inputs() int     { return g.In }
 func (g *GRU) stateSize() int  { return g.Hidden }
 func (g *GRU) newState() State { return g.NewState() }
 func (g *GRU) newGrads() cell  { return g.zeros() }

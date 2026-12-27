@@ -6,6 +6,7 @@ import "fmt"
 // which gating it uses. GRU and LSTM implement it.
 type cell interface {
 	outputSize() int
+	inputs() int
 	stateSize() int
 	newState() State
 	step(s State, x []float64) ([]float64, State, error)

@@ -51,6 +51,10 @@ cue after 100,000 steps on nine of ten confirmation seeds (seed 103 stayed at
 chance); feed-forward DQN without stacked observations stayed at chance on all
 ten (IQM 0.48). See [gates](gates.md).
 
+## Checkpoints
+
+`Config.CheckpointEvery` (updates) and `DQNConfig.CheckpointEvery` (episodes) take checkpoints; `recurrent.Resume` and `recurrent.ResumeDQN` continue from them, bit for bit. The checkpoint of recurrent DQN holds its replay of whole episodes. See [checkpoints](checkpoints.md#what-ars-offline-and-recurrent-hold-v039).
+
 ## Not yet
 
 - **ONNX export of recurrent layers** (v0.14): `export.SaveGRU` and `export.SaveLSTM` write the GRU and LSTM with their states as inputs and outputs; see [tooling](tooling.md#recurrent-layers). The recurrent PPO in the `recurrent` package works on discrete and on continuous actions.

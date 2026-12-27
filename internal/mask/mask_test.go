@@ -3,6 +3,7 @@ package mask
 import (
 	"math"
 	"math/rand/v2"
+	"strings"
 	"testing"
 )
 
@@ -58,5 +59,18 @@ func TestApplyGreedyAndRandomKeepTheAllowedActions(t *testing.T) {
 func TestGreedyOfNothingIsTheFirstAction(t *testing.T) {
 	if got := Greedy(nil, nil); got != 0 {
 		t.Fatalf("greedy of no values is %d, want 0", got)
+	}
+}
+
+func TestCheckBlocksNeedsAnAllowedChoiceInEveryDimension(t *testing.T) {
+	sizes := []int{2, 3}
+	if err := CheckBlocks([]bool{false, true, true, false, false}, sizes); err != nil {
+		t.Fatalf("a valid mask: %v", err)
+	}
+	if err := CheckBlocks([]bool{true, true, true}, sizes); err == nil {
+		t.Error("a mask of the wrong length was accepted")
+	}
+	if err := CheckBlocks([]bool{true, false, false, false, false}, sizes); err == nil || !strings.Contains(err.Error(), "dimension 1") {
+		t.Errorf("a dimension without a choice: %v", err)
 	}
 }

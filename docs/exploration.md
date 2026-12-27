@@ -92,3 +92,19 @@ which a run first reaches it during training (200,001 when never). It is
 bonus 5), and the probability that the bonus finds it sooner is 0.80
 [0.52, 1.00]; with the bonus every run found it, between 1,800 and 28,700
 steps, without it six of ten.
+
+**The intrinsic head (v0.39, experimental).** The published form is
+available too: `rnd.WrapIntrinsic(e, b)` leaves the reward unchanged and
+reports the bonus of every step through `env.IntrinsicReporter`, and
+`pg.Config.Intrinsic` gives PPO, A2C and TRPO a second critic for it with its
+own discount (default 0.99) and GAE; the advantage is the task's plus `Coef`
+(default 0.5) times the intrinsic one. The intrinsic return is not episodic
+unless `Episodic` is set: an episode's end does not cut it. On the
+development seeds 41 to 50 (PPO, 200,000 steps, the sparse grid), the greedy
+policy reached the goal on 10 of 10 seeds with the added, decaying bonus of
+version 2, on 4 without a bonus, and with the head on 6 (`Coef` 0.5), 5
+(`Coef` 1), 8 (`Coef` 1 and `DecaySteps` 100,000) and 9 (the same, episodic).
+Every variant with a bonus found the goal during training on every seed. The
+head is therefore not better than the added bonus here, and no gate claims
+it; the added bonus with `DecaySteps` stays the recommended use. With
+`Intrinsic` a run takes no checkpoints.

@@ -38,6 +38,12 @@ type ContinuousConfig struct {
 	// Progress, when not nil, is called every ReportEvery gradient steps and
 	// after the last.
 	Progress func(Iteration)
+	// CheckpointEvery, when positive, takes a checkpoint after every that many
+	// gradient steps and passes it to OnCheckpoint. ResumeContinuousIQL continues the run.
+	CheckpointEvery int
+	// OnCheckpoint receives the checkpoints; an error it returns ends the run
+	// and is returned. It must be set when CheckpointEvery is positive.
+	OnCheckpoint func(*Checkpoint) error
 }
 
 // ContinuousResult holds the policy learned from a log of continuous actions. The
@@ -71,6 +77,20 @@ func (r *ContinuousResult) Act(obs []float64) []float64 {
 // advantage-weighted regression onto the logged actions, with weights
 // exp(β(Q − V)) capped at 100.
 func TrainContinuousIQL(ctx context.Context, data []transition.Transition, box space.Box, cfg ContinuousConfig) (*ContinuousResult, error) {
+	return trainContinuousIQL(ctx, data, box, cfg, nil)
+}
+
+// ResumeContinuousIQL continues the run of the checkpoint on the same log with
+// the same configuration, and gives the same result as a run that was never
+// interrupted.
+func ResumeContinuousIQL(ctx context.Context, data []transition.Transition, box space.Box, cfg ContinuousConfig, from *Checkpoint) (*ContinuousResult, error) {
+	if from == nil {
+		return nil, errors.New("offline: a resume needs a checkpoint; use TrainContinuousIQL to start a run")
+	}
+	return trainContinuousIQL(ctx, data, box, cfg, from)
+}
+
+func trainContinuousIQL(ctx context.Context, data []transition.Transition, box space.Box, cfg ContinuousConfig, from *Checkpoint) (*ContinuousResult, error) {
 	cfg, err := cfg.withDefaults()
 	if err != nil {
 		return nil, cfgerr.Wrap(ErrConfig, err)
@@ -93,7 +113,8 @@ func TrainContinuousIQL(ctx context.Context, data []transition.Transition, box s
 			return nil, fmt.Errorf("offline: action dimension %d has an empty range; its low and high bounds must differ", j)
 		}
 	}
-	rng := rand.New(rand.NewPCG(cfg.Seed, 11))
+	src := rand.NewPCG(cfg.Seed, 11)
+	rng := rand.New(src)
 	actor, err := newNet(d, cfg.Hidden, dim, rng)
 	if err != nil {
 		return nil, err
@@ -109,8 +130,12 @@ func TrainContinuousIQL(ctx context.Context, data []transition.Transition, box s
 	must.OK(err)
 	stepQ := [2]nn.Step{stepOfCont(cfg, rng), stepOfCont(cfg, rng)}
 	stepV, stepPi := stepOfCont(cfg, rng), stepOfCont(cfg, rng)
-
-	for range steps(cfg.TotalSteps, cfg.Progress) {
+	ses, err := newSession("iql-continuous", cfg.TotalSteps, cfg.Progress, cfg.CheckpointEvery, cfg.OnCheckpoint, src, from,
+		[]*nn.Network{actor, qs[0], qs[1], qts[0], qts[1], v}, []*nn.Step{&stepQ[0], &stepQ[1], &stepV, &stepPi}, nil)
+	if err != nil {
+		return nil, err
+	}
+	for range ses.each() {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -193,6 +218,9 @@ func TrainContinuousIQL(ctx context.Context, data []transition.Transition, box s
 			return nil, fmt.Errorf("offline: iql actor: %w", err)
 		}
 	}
+	if ses.err != nil {
+		return nil, ses.err
+	}
 	return &ContinuousResult{Actor: actor, Center: center, Scale: scale, Steps: cfg.TotalSteps}, nil
 }
 
@@ -208,6 +236,9 @@ func stepOfCont(cfg ContinuousConfig, rng *rand.Rand) nn.Step {
 }
 
 func (c ContinuousConfig) withDefaults() (ContinuousConfig, error) {
+	if err := checkCheckpoints(c.CheckpointEvery, c.OnCheckpoint); err != nil {
+		return c, err
+	}
 	if c.Hidden == nil {
 		c.Hidden = []int{64, 64}
 	}

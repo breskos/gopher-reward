@@ -105,6 +105,10 @@ The test requires DR within 0.03 of the truth. Cart-pole is not used for this ch
 because its reward is 1 at every step whatever the policy does, so it cannot show a
 disagreement.
 
+## Checkpoints
+
+Every learner takes a checkpoint after every `CheckpointEvery` gradient steps and passes it to `OnCheckpoint`; `ResumeBehaviourCloning`, `ResumeDiscrete`, `ResumeContinuousIQL` and `ResumeMARWIL` continue from it on the same log, with the same networks as a run that never stopped. See [checkpoints](checkpoints.md#what-ars-offline-and-recurrent-hold-v039).
+
 ## Limits
 
 - Offline learning is only as good as the coverage of the log. A policy that goes

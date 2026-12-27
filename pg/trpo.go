@@ -192,7 +192,7 @@ func surrogateAt(trial *nn.Network, p []float64, xs [][]float64, h *polHead, old
 // respect to the mean and the log standard deviation.
 func (h *polHead) klAt(i int, oldY, y, dz []float64) float64 {
 	if h.blocks != nil {
-		return multiKL(blockSoftmax(oldY, h.blocks, nil), blockSoftmax(y, h.blocks, nil), dz)
+		return multiKL(h.blockPolicy(i, oldY), h.blockPolicy(i, y), dz)
 	}
 	if h.dim == 0 {
 		po := h.policy(i, oldY)

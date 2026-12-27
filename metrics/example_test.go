@@ -38,3 +38,42 @@ func ExampleRegistry_WriteTo() {
 	// gopher_reward_reward_count 1
 	// done
 }
+
+// ExampleRegistry_NewCounterVec counts served requests by route and status code,
+// one series per combination.
+func ExampleRegistry_NewCounterVec() {
+	reg := metrics.NewRegistry()
+	served, _ := reg.NewCounterVec("app_served_total", "Requests served.", "route", "code")
+	ok, _ := served.With("/offer", "200")
+	ok.Add(2)
+	failed, _ := served.With("/offer", "500")
+	failed.Inc()
+
+	_, _ = reg.WriteTo(os.Stdout)
+	// Output:
+	// # HELP app_served_total Requests served.
+	// # TYPE app_served_total counter
+	// app_served_total{route="/offer",code="200"} 2
+	// app_served_total{route="/offer",code="500"} 1
+}
+
+// ExampleNewTraining shows the gauges of a training loop; a learner's Progress
+// callback calls Report, as in cfg.Progress = func(it pg.Iteration) {
+// tm.Report(it.Index, it.Steps, it.MeanReturn) }.
+func ExampleNewTraining() {
+	reg := metrics.NewRegistry()
+	tm, _ := metrics.NewTraining(reg, "shop_ppo")
+	tm.Report(12, 12288, 187.5)
+
+	_, _ = reg.WriteTo(os.Stdout)
+	// Output:
+	// # HELP shop_ppo_mean_return Mean return of the episodes of the last report.
+	// # TYPE shop_ppo_mean_return gauge
+	// shop_ppo_mean_return 187.5
+	// # HELP shop_ppo_steps Environment steps (or gradient steps of an offline learner) so far.
+	// # TYPE shop_ppo_steps gauge
+	// shop_ppo_steps 12288
+	// # HELP shop_ppo_updates Updates (or iterations) of the training loop so far.
+	// # TYPE shop_ppo_updates gauge
+	// shop_ppo_updates 12
+}

@@ -130,12 +130,13 @@ type Agent struct {
 	// since the start. A retraining after a change uses only those events.
 	sinceDrift int
 	drifted    bool
-	stats      Stats // counts since New or Read; Pending and Version are filled in by Stats
+	stats      Stats // counts since New, kept by Write and Read; Pending and Version are filled in by Stats
 }
 
-// Stats counts what the agent did since it was created or loaded. The counts
-// are not saved with the agent: a loaded agent starts at zero, as counters of a
-// restarted service do.
+// Stats counts what the agent did since it was created. Write saves the counts
+// and Read restores them (since v0.39), so the counters of a service that
+// reloads its agent go on from where they were; an agent read from a state
+// written before v0.39 starts at zero.
 type Stats struct {
 	// Decisions is the number of actions chosen by Act.
 	Decisions uint64

@@ -36,7 +36,7 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | v0.20.0 | Documentation and guides, before the release | release candidate: the breakdown below lists what is open; v1.0 waits for it |
 | v0.21.0 | Evaluation across seeds: IQM, bootstrap intervals, performance profiles | done |
 | v0.22.0 | Sequential off-policy evaluation: per-decision importance sampling, sequential doubly robust, fitted Q evaluation | done |
-| v0.23.0 | Observation normalization with saved statistics | done; the scaling gate's first clause is not met, a second gate with shifted inputs is met |
+| v0.23.0 | Observation normalization with saved statistics | done; the scaling gate's first clause was not met (its premise was wrong), its version 2 with unequal scales and the gate with shifted inputs are met |
 | v0.24.0 | Checkpoints and resume of training runs | done for `pg` (PPO, A2C, TRPO, also on multi-discrete actions), `dqn` (also branching), `sac` and `td3`; the gates are met; coverage of every package is at 95 % or more |
 | v0.25.0 | Constrained reinforcement learning | done: Lagrangian PPO and SAC with a PID multiplier and costs of the action; gates with binding limits met (PPO v3, SAC v2); see [gates](docs/gates.md) |
 | v0.26.0 | Structured spaces | done: the spaces, branching DQN (gate met, checkpoints) and PPO, A2C and TRPO on multi-discrete actions (gate met) |
@@ -52,7 +52,7 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | v0.36.0 | Random network distillation for exploration | done: `rnd` with `DecaySteps` and `envs.SparseGrid`; gate version 2 met at the margin (7 of 10 seeds reach the goal; the bonus finds it sooner, 0.80 [0.52, 1.00]) |
 | v0.37.0 | State-dependent exploration for Gaussian policies | done: `pg.Config.GSDE`; gradients checked, pendulum gate met (IQM −173); not better than the default (−159), reported |
 | v0.38.0 | One shape for every learner | done: `Train(ctx, env, Config)` with `Config.Progress`, `Result.Policy()`, `ErrConfig`, `Write`/`Read` and `Save`/`Load`; the proposals of the API review |
-| v0.39.0 | gopher-learn v1.0; CrossQ with batch normalization | in progress: GAIL removed; waits for gopher-learn v1.0 |
+| v0.39.0 | gopher-learn v1.0; CrossQ with batch normalization; checkpoints for every learner but async | in progress: GAIL removed, checkpoints done; waits for gopher-learn v1.0 |
 | v1.0.0 | Stable API | planned after v0.39.0; no version is 1.0 until the breakdown is done |
 
 Performance and efficiency are gates of every version, not only of v0.15: each new algorithm comes with an allocation check per step and a benchmark in `bench_test.go` (see v0.15).
@@ -330,7 +330,7 @@ Goal: services have structured inputs and several decisions at once. The spaces 
 - **Gate, met:** on the dials environment (two dials with three settings each, horizon 10), the greedy return over the last fifth of training is 9.65, 9.71 and 9.62 on seeds 1 to 3, against a threshold of 8.5; a random policy scores about 3.3. The dictionary observation gives the same return as the flat one.
 - **Done in this version, not breaking:** the new spaces implement the existing `Space` interface, which did not change. See [docs/spaces.md](docs/spaces.md).
 - **Done later:** PPO, A2C and TRPO on multi-discrete actions (one softmax per dimension; log-probability, entropy and KL summed over the dimensions), `pg.MultiGreedy`, checkpoints. Gate (method 2, seeds 101 to 110): PPO on the dials, greedy IQM 10 of 10, every seed 10.
-- **Not included:** action masks together with multi-discrete actions.
+- **Done later (v0.39):** action masks together with multi-discrete actions, in `pg` and in branching DQN.
 
 ## v0.27.0 — Rainbow as one configuration
 
@@ -433,13 +433,14 @@ Goal: exploration noise that depends on the state, not one fixed noise per dimen
 ## v0.39.0 — gopher-learn v1.0
 
 - **Done:** GAIL removed (package, example, guide). Without a gradient penalty on the discriminator, which needs second derivatives that gopher-learn will not provide, it stayed unstable across seeds. Its results stay in [docs/gates.md](docs/gates.md) and in the v0.18 section above.
+- **Done:** checkpoints for ARS, every offline learner and the recurrent PPO and DQN; saving the feature and interval bandits; the experimental intrinsic value head (`pg.Config.Intrinsic`, `rnd.WrapIntrinsic`), with no gate since it was not better on the development seeds; the ope and normalization gates under method 2; the main learners' gates on linux/amd64.
 - **Planned:** `go.mod` on gopher-learn v1.0; CrossQ with batch normalization as in the paper, and a version 3 of its gate, declared before it runs, on fresh seeds.
 
 ## v1.0.0 — Stable API
 
 - No breaking changes without a major version, from v1.0.0 on.
 - Review of every exported name and of the `Config` fields before the freeze: done in v0.38 ([API review](docs/api-review.md)); gopher-learn v1.0 is still open.
-- Experimental parts, with the open gates above, marked as such in their doc comments.
+- Experimental parts, with the open gates above, marked as such in their doc comments: done (`sac.Config.CrossQ` and `Quantiles`, `pg.Config.GSDE`, package `rnd`).
 - The changelog lists every breaking change since v0.1.0 with migration notes.
 - The benchmark comparison of v0.15 is current. The comparison stays outside the repository.
 

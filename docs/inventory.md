@@ -9,23 +9,23 @@ Numbers are from one run on darwin/arm64, Go 1.24. Tests counts are the `Test`, 
 | Package | What it does | Tests | Coverage (short) | Guide |
 | --- | --- | ---: | ---: | --- |
 | `reward` (module root) | Reward functions: weighted sums of named terms, penalties, clipping, normalization, potential-based shaping | 18 | 100.0 % | [rewards](rewards.md) |
-| `agent` | Online agent: decisions with probabilities, delayed rewards, drift, guarded policy swap, persistence, counts and metrics export | 41 | 99.3 % | [agents](agents.md), [metrics](metrics.md) |
-| `ars` | Augmented random search | 17 | 99.5 % | [ars](ars.md) |
+| `agent` | Online agent: decisions with probabilities, delayed rewards, drift, guarded policy swap, persistence, counts and metrics export | 43 | 99.3 % | [agents](agents.md), [metrics](metrics.md) |
+| `ars` | Augmented random search; checkpoints | 23 | 99.3 % | [ars](ars.md) |
 | `async` | Asynchronous actors and a learner with V-trace; policy lag and throughput | 8 | 98.7 % | [async](async.md) |
-| `bandit` | Epsilon-greedy, LinUCB, Thompson sampling; shared LinUCB and a neural-linear model over action features; a bandit over an interval with an adaptive partition | 44 | 97.9 % | [bandits](bandits.md) |
+| `bandit` | Epsilon-greedy, LinUCB, Thompson sampling; shared LinUCB and a neural-linear model over action features; a bandit over an interval with an adaptive partition; saving every learner | 48 | 97.5 % | [bandits](bandits.md) |
 | `cmd/gopher-reward` | Command line: `train`, `eval`, `serve` | 34 | 96.2 % | [tooling](tooling.md) |
-| `dqn` | DQN with double, dueling, n-step, noisy, prioritized and quantile variants; Rainbow preset; branching DQN; checkpoints of both | 82 | 95.1 % | [dqn](dqn.md), [branching](branching.md), [checkpoints](checkpoints.md) |
+| `dqn` | DQN with double, dueling, n-step, noisy, prioritized and quantile variants; Rainbow preset; branching DQN; checkpoints of both; action masks on branching DQN | 89 | 95.5 % | [dqn](dqn.md), [branching](branching.md), [checkpoints](checkpoints.md) |
 | `env` | Environment interface, wrappers (time limit, scaling, normalization, stacking, costs of the state or the action), snapshots | 54 | 98.7 % | [environments](environments.md), [normalization](normalization.md), [constraints](constraints.md) |
 | `envs` | Example environments: cart-pole, pendulum, mountain car, grid goal, point goal, sparse grid, memory, bandit, chain, dials | 66 | 97.6 % | [environments](environments.md) |
 | `eval` | Evaluation of a policy over episodes | 14 | 98.0 % | [evaluation](evaluation.md) |
 | `export` | ONNX export and reading of dense, GRU and LSTM networks | 22 | 95.9 % | [tooling](tooling.md) |
 | `her` | Hindsight experience replay for TD3, SAC and DQN | 15 | 100.0 % | [her](her.md) |
-| `metrics` | Counters, gauges, histograms, function-backed instruments; registry; text exposition handler | 11 | 97.3 % | [metrics](metrics.md) |
-| `offline` | Behaviour cloning, MARWIL, CQL, IQL, BCQ, continuous IQL | 24 | 96.1 % | [offline](offline.md) |
+| `metrics` | Counters, gauges, histograms, function-backed instruments; labelled counters and gauges; training gauges; registry; text exposition handler | 17 | 98.4 % | [metrics](metrics.md) |
+| `offline` | Behaviour cloning, MARWIL, CQL, IQL, BCQ, continuous IQL; checkpoints | 30 | 95.6 % | [offline](offline.md) |
 | `ope` | Off-policy evaluation: importance sampling, self-normalized, doubly robust, sequential DR, fitted Q evaluation | 33 | 98.5 % | [ope](ope.md) |
-| `pg` | PPO, A2C, TRPO on discrete, continuous and multi-discrete actions; constrained PPO; state-dependent exploration (gSDE); checkpoints | 91 | 96.2 % | [policy gradients](policy-gradients.md), [constraints](constraints.md), [checkpoints](checkpoints.md) |
-| `recurrent` | GRU and LSTM policies for PPO; recurrent DQN with sequence replay | 27 | 95.7 % | [temporal](temporal.md) |
-| `rnd` | Random network distillation: an exploration bonus for any learner | 6 | 99.2 % | [exploration](exploration.md) |
+| `pg` | PPO, A2C, TRPO on discrete, continuous and multi-discrete actions; constrained PPO; action masks on discrete and multi-discrete actions; state-dependent exploration (gSDE); an intrinsic value head (experimental); checkpoints | 100 | 96.1 % | [policy gradients](policy-gradients.md), [constraints](constraints.md), [checkpoints](checkpoints.md) |
+| `recurrent` | GRU and LSTM policies for PPO; recurrent DQN with sequence replay; checkpoints | 37 | 96.4 % | [temporal](temporal.md) |
+| `rnd` | Random network distillation: an exploration bonus for any learner; the bonus reported apart for an intrinsic value head | 9 | 98.5 % | [exploration](exploration.md) |
 | `rollout` | Rollout buffer, generalized advantage estimation | 11 | 95.2 % | [policy gradients](policy-gradients.md) |
 | `sac` | Soft actor-critic: two critics, TQC, CrossQ, REDQ, learned temperature, discrete variant; Lagrangian constraint; checkpoints | 67 | 95.9 % | [sac](sac.md), [constraints](constraints.md), [checkpoints](checkpoints.md) |
 | `space` | Discrete, Box, MultiDiscrete, MultiBinary, Dict, Tuple | 22 | 100.0 % | [spaces](spaces.md) |
@@ -53,8 +53,8 @@ A gate is a declared check with a threshold fixed before the run; the method and
 
 | Version | Gate | Status |
 | --- | --- | --- |
-| v0.22 | OPE: the chain gate | met |
-| v0.23 | Normalization: scaling gate, first clause | not met (the premise was wrong; documented) |
+| v0.22 | OPE: the chain gate | met; version 2 met under method 2 (PDIS at the margin) |
+| v0.23 | Normalization: scaling gate | version 1 first clause not met (the premise was wrong); version 2 with unequal scales met (method 2) |
 | v0.23 | Normalization: shifted-input gate | met |
 | v0.24 | Checkpoints: exact resume for pg, dqn (also branching), sac, td3 | met |
 | v0.25 | Constrained PPO, v3 (final policy, seeds 111 to 120) | met |

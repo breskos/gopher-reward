@@ -70,6 +70,13 @@ type DQNConfig struct {
 	// episode. It runs on the training goroutine; a slow callback slows the
 	// run.
 	Progress func(Episode)
+	// CheckpointEvery, when positive, takes a checkpoint after every that many
+	// episodes, once their updates are done, and passes it to OnCheckpoint.
+	// ResumeDQN continues the run from it.
+	CheckpointEvery int
+	// OnCheckpoint receives the checkpoints; an error it returns ends the run
+	// and is returned. It must be set when CheckpointEvery is positive.
+	OnCheckpoint func(*DQNCheckpoint) error
 }
 
 func (c DQNConfig) withDefaults() (DQNConfig, error) {
@@ -106,6 +113,9 @@ func (c DQNConfig) withDefaults() (DQNConfig, error) {
 	deff(&c.MaxGradNorm, 10)
 	deff(&c.EpsilonStart, 1)
 	deff(&c.EpsilonEnd, 0.05)
+	if err := checkDQNCheckpoints(c.CheckpointEvery, c.OnCheckpoint); err != nil {
+		return c, err
+	}
 	switch {
 	case c.Hidden < 1 || c.SeqLen < 1 || c.BurnIn < 0 || c.BatchSize < 1 || c.BufferEpisodes < 1 || c.UpdatesPerEpisode < 1 || c.Warmup < 0 || c.TargetEvery < 1 || c.EpsilonSteps < 1:
 		return c, errors.New("recurrent: Hidden, SeqLen, BatchSize, BufferEpisodes, UpdatesPerEpisode, TargetEvery and EpsilonSteps must be positive, BurnIn and Warmup not negative; 0 takes the defaults")
@@ -162,6 +172,20 @@ func unrescale(x float64) float64 {
 // burn-in steps, and fits double-Q targets from a target network. It is the
 // value-based counterpart of Train for decisions that depend on the past.
 func TrainDQN(ctx context.Context, e env.Env, cfg DQNConfig) (*DQNResult, error) {
+	return trainDQN(ctx, e, cfg, nil)
+}
+
+// ResumeDQN continues the run of the checkpoint with the same configuration and
+// an environment of the same kind, and gives the same result as a run that was
+// never interrupted.
+func ResumeDQN(ctx context.Context, e env.Env, cfg DQNConfig, from *DQNCheckpoint) (*DQNResult, error) {
+	if from == nil {
+		return nil, errors.New("recurrent: ResumeDQN needs a checkpoint; use TrainDQN to start a run")
+	}
+	return trainDQN(ctx, e, cfg, from)
+}
+
+func trainDQN(ctx context.Context, e env.Env, cfg DQNConfig, from *DQNCheckpoint) (*DQNResult, error) {
 	if e == nil {
 		return nil, errors.New("recurrent: TrainDQN needs an environment; pass the environment to learn in")
 	}
@@ -173,7 +197,8 @@ func TrainDQN(ctx context.Context, e env.Env, cfg DQNConfig) (*DQNResult, error)
 	if !ok {
 		return nil, errors.New("recurrent: TrainDQN needs a discrete action space")
 	}
-	rng := rand.New(rand.NewPCG(cfg.Seed, 23))
+	src := rand.NewPCG(cfg.Seed, 23)
+	rng := rand.New(src)
 	obs, err := e.Reset(rng)
 	if err != nil {
 		return nil, fmt.Errorf("recurrent: reset: %w", err)
@@ -187,6 +212,12 @@ func TrainDQN(ctx context.Context, e env.Env, cfg DQNConfig) (*DQNResult, error)
 	opt := newAdam(online, cfg.LearningRate)
 	res := &DQNResult{Net: online.(Policy)}
 	var buffer []storedEpisode
+	run := dqnRun{cell: cfg.Cell, online: online, target: target, opt: opt, buffer: &buffer, src: src, res: res}
+	if from != nil {
+		if err := run.restore(from, cfg, d.N()); err != nil {
+			return nil, err
+		}
+	}
 	for res.Steps < cfg.TotalSteps {
 		if err := ctx.Err(); err != nil {
 			return res, err
@@ -234,22 +265,34 @@ func TrainDQN(ctx context.Context, e env.Env, cfg DQNConfig) (*DQNResult, error)
 		if len(buffer) > cfg.BufferEpisodes {
 			buffer = buffer[1:]
 		}
-		if res.Steps < cfg.Warmup {
-			continue
-		}
-		for range cfg.UpdatesPerEpisode {
-			loss, err := dqnUpdate(buffer, online, target, opt, cfg, rng)
-			if err != nil {
+		if res.Steps >= cfg.Warmup {
+			if err := dqnUpdates(buffer, online, target, opt, cfg, rng, res); err != nil {
 				return res, err
 			}
-			res.Loss = loss
-			res.Updates++
-			if res.Updates%cfg.TargetEvery == 0 {
-				copyParams(target, online)
+		}
+		if cfg.CheckpointEvery > 0 && len(res.Returns)%cfg.CheckpointEvery == 0 {
+			if err := cfg.OnCheckpoint(run.checkpoint()); err != nil {
+				return res, err
 			}
 		}
 	}
 	return res, nil
+}
+
+// dqnUpdates makes the updates that follow an episode.
+func dqnUpdates(buffer []storedEpisode, online, target cell, opt *adam, cfg DQNConfig, rng *rand.Rand, res *DQNResult) error {
+	for range cfg.UpdatesPerEpisode {
+		loss, err := dqnUpdate(buffer, online, target, opt, cfg, rng)
+		if err != nil {
+			return err
+		}
+		res.Loss = loss
+		res.Updates++
+		if res.Updates%cfg.TargetEvery == 0 {
+			copyParams(target, online)
+		}
+	}
+	return nil
 }
 
 // copyParams copies the parameters of src into dst, cells of the same shape.

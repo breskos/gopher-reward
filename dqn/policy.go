@@ -13,7 +13,11 @@ func (r *Result) Policy() eval.Policy {
 }
 
 // Policy returns the policy to deploy: the choice with the largest Q-value in
-// every dimension. It is BranchGreedy of Q.
+// every dimension, only among the allowed choices when the run had an
+// ActionMask. It is BranchGreedy or MaskedBranchGreedy of Q.
 func (r *BranchResult) Policy() eval.Policy {
+	if r.mask != nil {
+		return MaskedBranchGreedy(r.Q, r.Sizes, r.mask)
+	}
 	return BranchGreedy(r.Q, r.Sizes)
 }

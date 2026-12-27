@@ -96,7 +96,6 @@ func TestBranchingRefusesOtherSpacesAndOptions(t *testing.T) {
 		"NSteps":      func(c *Config) { c.NSteps = 3 },
 		"Relabel":     func(c *Config) { c.Relabel = func(ep []transition.Transition) []transition.Transition { return nil } },
 		"KeepBest":    func(c *Config) { c.KeepBest = true },
-		"ActionMask":  func(c *Config) { c.ActionMask = func([]float64) []bool { return nil } },
 		"Checkpoint":  func(c *Config) { c.CheckpointEvery = 10; c.OnCheckpoint = func(*Checkpoint) error { return nil } },
 	}
 	for name, mod := range refused {

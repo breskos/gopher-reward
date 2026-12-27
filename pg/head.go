@@ -66,6 +66,17 @@ func (h *polHead) policy(i int, y []float64) []float64 {
 	return mask.Renormalize(y, h.masks[i])
 }
 
+// blockPolicy returns the block probabilities of step i of a multi-discrete
+// policy under the logits y, each block restricted to its allowed choices when
+// the step has a mask.
+func (h *polHead) blockPolicy(i int, y []float64) []float64 {
+	p := blockSoftmax(y, h.blocks, nil)
+	if h.masks == nil {
+		return p
+	}
+	return maskBlocks(p, h.blocks, h.masks[i])
+}
+
 // grad writes d(loss)/d(output) of step i into dz, which must be zero on entry,
 // and returns the loss of the step. y is the actor's output for the step.
 func (h *polHead) grad(i int, y, dz []float64, beta float64) float64 {
@@ -81,7 +92,7 @@ func (h *polHead) grad(i int, y, dz []float64, beta float64) float64 {
 // logp returns the log-probability of the action of step i under output y.
 func (h *polHead) logp(i int, y []float64) float64 {
 	if h.blocks != nil {
-		return multiLogp(blockSoftmax(y, h.blocks, nil), h.blocks, h.steps[i].Vector)
+		return multiLogp(h.blockPolicy(i, y), h.blocks, h.steps[i].Vector)
 	}
 	if h.dim == 0 {
 		return logp(h.policy(i, y), h.steps[i].Action)
@@ -95,7 +106,7 @@ func (h *polHead) logp(i int, y []float64) float64 {
 // entropy returns the entropy of the policy of step i with output y.
 func (h *polHead) entropy(i int, y []float64) float64 {
 	if h.blocks != nil {
-		p := blockSoftmax(y, h.blocks, nil)
+		p := h.blockPolicy(i, y)
 		e, off := 0.0, 0
 		for _, n := range h.blocks {
 			e += entropy(p[off : off+n])

@@ -2,35 +2,39 @@ package pg
 
 import (
 	"context"
+	"fmt"
 	"math/rand/v2"
 	"testing"
 
 	"github.com/breskos/gopher-reward/env"
 	"github.com/breskos/gopher-reward/envs"
+	"github.com/breskos/gopher-reward/internal/gate"
 	"github.com/breskos/gopher-reward/space"
 )
 
-// scaledObs multiplies every observation of the inner environment by factor.
-// The dynamics are the same; only the scale of the inputs changes.
+// scaledObs multiplies observation i of the inner environment by factors[i].
+// The dynamics are the same; only the scales of the inputs change.
 type scaledObs struct {
-	inner  env.Env
-	factor float64
-	box    space.Box
+	inner   env.Env
+	factors []float64
+	box     space.Box
 }
 
-func newScaledObs(t *testing.T, inner env.Env, factor float64) env.Env {
-	t.Helper()
+func newScaledObs(inner env.Env, factors []float64) (env.Env, error) {
 	b := inner.ObservationSpace().(space.Box)
+	if len(factors) != b.Dim() {
+		return nil, fmt.Errorf("%d factors for %d observations", len(factors), b.Dim())
+	}
 	low, high := make([]float64, b.Dim()), make([]float64, b.Dim())
 	for i := range low {
-		low[i] = b.Low()[i] * factor
-		high[i] = b.High()[i] * factor
+		low[i] = b.Low()[i] * factors[i]
+		high[i] = b.High()[i] * factors[i]
 	}
 	box, err := space.NewBox(low, high)
 	if err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
-	return &scaledObs{inner: inner, factor: factor, box: box}
+	return &scaledObs{inner: inner, factors: factors, box: box}, nil
 }
 
 func (s *scaledObs) ObservationSpace() space.Space { return s.box }
@@ -56,77 +60,91 @@ func (s *scaledObs) Step(action []float64) (env.Step, error) {
 func (s *scaledObs) scale(obs []float64) []float64 {
 	out := make([]float64, len(obs))
 	for i, v := range obs {
-		out[i] = v * s.factor
+		out[i] = v * s.factors[i]
 	}
 	return out
 }
 
-// trainCartPole trains PPO on e with the configuration of the cart-pole test
-// and returns the trained result.
-func trainCartPole(t *testing.T, e env.Env, seed uint64) *Result {
-	t.Helper()
-	res, err := Train(context.Background(), e, Config{
-		Method: PPO, TotalSteps: 100000, Seed: seed,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return res
-}
-
-// TestObservationNormalizationGate is the gate of v0.23. Cart-pole with its
-// observations multiplied by 1000 on seeds 1 to 3, PPO for 100,000 steps:
-//   - without normalization the greedy policy does not reach a mean return of
-//     500 over 100 episodes on any of the seeds (NOT MET, see below);
-//   - with normalization it reaches 90 % of the return of the unscaled run on
-//     the same seed.
+// TestObservationNormalizationGate is the scaling gate of v0.23, version 2,
+// declared before its run under method 2 of docs/gates.md. The cart-pole
+// observations are scaled unequally: the position and velocity of the cart by
+// 1000, the angle and angular velocity of the pole by 0.001. PPO for 100,000
+// steps on the confirmation seeds, greedy evaluation over 100 episodes with the
+// evaluation seed 1001. Clauses, each judged by IQM and a share of 70 %:
+//   - without normalization the scaled cart-pole returns at most 490 (the
+//     normalization is needed; the solved score is 500);
+//   - with normalization (frozen after training) it reaches at least 90 % of
+//     the unscaled run on the same seed (the ratio of the two returns).
 //
-// The first clause was written before the measurement and is not met: PPO
-// solves the scaled cart-pole without normalization as well (500, 500 and 495 on
-// seeds 1 to 3). The test records that result and does not fail on it, so the
-// suite stays a regression test; the roadmap lists the clause as not met. The
-// second clause is asserted.
-//
-// The normalization learns while training and is frozen for the evaluation,
-// as serving does. The gate is skipped under -short.
+// Version 1 scaled every observation by 1000 on seeds 1 to 3. Its first clause
+// was not met: PPO solves that task without normalization too, so its premise
+// was wrong; its result is in docs/gates.md. On the development seeds 21 to 24
+// the unequal scales gave about 40 without normalization and 500 with it. The
+// test is skipped under -short.
 func TestObservationNormalizationGate(t *testing.T) {
 	if testing.Short() {
-		t.Skip("gate: trains six policies, run without -short")
+		t.Skip("gate: trains thirty policies, run without -short")
 	}
-	const factor = 1000
-	for seed := uint64(1); seed <= 3; seed++ {
+	factors := []float64{1000, 1000, 0.001, 0.001}
+	type scaledRun struct{ raw, ratio float64 }
+	runs, err := gate.Run(gate.ConfirmSeeds, func(seed uint64) (scaledRun, error) {
+		train := func(e env.Env) (*Result, error) {
+			return Train(context.Background(), e, Config{Method: PPO, TotalSteps: 100000, Seed: seed})
+		}
 		plain, err := envs.NewCartPole(nil)
 		if err != nil {
-			t.Fatal(err)
+			return scaledRun{}, err
 		}
-		reference := greedyMean(t, trainCartPole(t, plain, seed), plain, 100+seed)
+		res, err := train(plain)
+		if err != nil {
+			return scaledRun{}, err
+		}
+		reference, err := evalReturn(plain, Greedy(res.Actor))
+		if err != nil {
+			return scaledRun{}, err
+		}
 
-		scaled := newScaledObs(t, plain, factor)
-		raw := greedyMean(t, trainCartPole(t, scaled, seed), scaled, 100+seed)
-		if raw >= 500 {
-			t.Logf("seed %d: first clause met: without normalization the scaled cart-pole reaches %.1f", seed, raw)
-		} else {
-			t.Logf("seed %d: first clause NOT met: without normalization the scaled cart-pole reaches %.1f", seed, raw)
+		scaled, err := newScaledObs(plain, factors)
+		if err != nil {
+			return scaledRun{}, err
+		}
+		if res, err = train(scaled); err != nil {
+			return scaledRun{}, err
+		}
+		raw, err := evalReturn(scaled, Greedy(res.Actor))
+		if err != nil {
+			return scaledRun{}, err
 		}
 
 		stats, err := env.NewObsStats(scaled.ObservationSpace().(space.Box).Dim())
 		if err != nil {
-			t.Fatal(err)
+			return scaledRun{}, err
 		}
 		learning, err := env.NormalizeObs(scaled, stats, 0)
 		if err != nil {
-			t.Fatal(err)
+			return scaledRun{}, err
 		}
-		res := trainCartPole(t, learning, seed)
+		if res, err = train(learning); err != nil {
+			return scaledRun{}, err
+		}
 		stats.Freeze()
 		frozen, err := env.NormalizeObs(scaled, stats, 0)
 		if err != nil {
-			t.Fatal(err)
+			return scaledRun{}, err
 		}
-		normalized := greedyMean(t, res, frozen, 100+seed)
-		if normalized < 0.9*reference {
-			t.Errorf("seed %d: with normalization %.1f, unscaled reference %.1f: want at least 90 %%", seed, normalized, reference)
+		normalized, err := evalReturn(frozen, Greedy(res.Actor))
+		if err != nil {
+			return scaledRun{}, err
 		}
-		t.Logf("seed %d: unscaled %.1f, scaled raw %.1f, scaled normalized %.1f", seed, reference, raw, normalized)
+		return scaledRun{raw: raw, ratio: normalized / reference}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
+	raw, ratio := make([]float64, len(runs)), make([]float64, len(runs))
+	for i, r := range runs {
+		raw[i], ratio[i] = r.raw, r.ratio
+	}
+	assertGate(t, raw, gate.Criterion{Name: "unequally scaled cart-pole without normalization", Threshold: 490, AtMost: true})
+	assertGate(t, ratio, gate.Criterion{Name: "normalized return over the unscaled return", Threshold: 0.9})
 }

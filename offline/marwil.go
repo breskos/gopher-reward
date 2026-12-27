@@ -8,6 +8,7 @@ import (
 	"math/rand/v2"
 	"slices"
 
+	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/internal/cfgerr"
 	"github.com/breskos/gopher-reward/space"
 	"github.com/breskos/gopher-reward/transition"
@@ -42,9 +43,18 @@ type MARWILConfig struct {
 	// Progress, when not nil, is called every ReportEvery gradient steps and
 	// after the last.
 	Progress func(Iteration)
+	// CheckpointEvery, when positive, takes a checkpoint after every that many
+	// gradient steps and passes it to OnCheckpoint. ResumeMARWIL continues the run.
+	CheckpointEvery int
+	// OnCheckpoint receives the checkpoints; an error it returns ends the run
+	// and is returned. It must be set when CheckpointEvery is positive.
+	OnCheckpoint func(*Checkpoint) error
 }
 
 func (c MARWILConfig) withDefaults() (MARWILConfig, error) {
+	if err := checkCheckpoints(c.CheckpointEvery, c.OnCheckpoint); err != nil {
+		return c, err
+	}
 	if c.Hidden == nil {
 		c.Hidden = []int{64, 64}
 	}
@@ -85,6 +95,20 @@ func (c MARWILConfig) withDefaults() (MARWILConfig, error) {
 // cross-entropy; for a Box it is a deterministic action fitted by weighted least
 // squares. The result is a [Cloned] policy, as from [BehaviourCloning].
 func MARWIL(ctx context.Context, data []transition.Transition, as space.Space, cfg MARWILConfig) (*Cloned, error) {
+	return marwil(ctx, data, as, cfg, nil)
+}
+
+// ResumeMARWIL continues the run of the checkpoint on the same log with the
+// same configuration, and gives the same policy as a run that was never
+// interrupted.
+func ResumeMARWIL(ctx context.Context, data []transition.Transition, as space.Space, cfg MARWILConfig, from *Checkpoint) (*Cloned, error) {
+	if from == nil {
+		return nil, errors.New("offline: a resume needs a checkpoint; use MARWIL to start a run")
+	}
+	return marwil(ctx, data, as, cfg, from)
+}
+
+func marwil(ctx context.Context, data []transition.Transition, as space.Space, cfg MARWILConfig, from *Checkpoint) (*Cloned, error) {
 	cfg, err := cfg.withDefaults()
 	if err != nil {
 		return nil, cfgerr.Wrap(ErrConfig, err)
@@ -107,7 +131,8 @@ func MARWIL(ctx context.Context, data []transition.Transition, as space.Space, c
 		return nil, fmt.Errorf("offline: unsupported action space %T; MARWIL takes a Discrete or a Box action space", as)
 	}
 	returns := episodeReturns(data, cfg.Gamma)
-	rng := rand.New(rand.NewPCG(cfg.Seed, 13))
+	src := rand.NewPCG(cfg.Seed, 13)
+	rng := rand.New(src)
 	d := len(data[0].State)
 	policy, err := newNet(d, cfg.Hidden, outputs, rng)
 	if err != nil {
@@ -121,7 +146,16 @@ func MARWIL(ctx context.Context, data []transition.Transition, as space.Space, c
 	polStep, valStep := newStep(bc, rng), newStep(bc, rng)
 	sqAdv := math.NaN() // the moving average of A²; set by the first batch
 	weights := make([]float64, cfg.BatchSize)
-	for range steps(cfg.TotalSteps, cfg.Progress) {
+	kind := "marwil-box"
+	if discrete {
+		kind = "marwil-discrete"
+	}
+	ses, err := newSession(kind, cfg.TotalSteps, cfg.Progress, cfg.CheckpointEvery, cfg.OnCheckpoint, src, from,
+		[]*nn.Network{policy, value}, []*nn.Step{&polStep, &valStep}, []*float64{&sqAdv})
+	if err != nil {
+		return nil, err
+	}
+	for range ses.each() {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -187,6 +221,9 @@ func MARWIL(ctx context.Context, data []transition.Transition, as space.Space, c
 		if _, err := policy.TrainBatchGradient(xs, polGrad, polStep); err != nil {
 			return nil, fmt.Errorf("offline: MARWIL policy: %w", err)
 		}
+	}
+	if ses.err != nil {
+		return nil, ses.err
 	}
 	return &Cloned{Net: policy, discrete: discrete, low: low, high: high}, nil
 }

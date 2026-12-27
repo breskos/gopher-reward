@@ -430,7 +430,7 @@ Goal: exploration noise that depends on the state, not one fixed noise per dimen
 ## v1.0.0 — Stable API
 
 - No breaking changes without a major version, from v1.0.0 on.
-- Review of every exported name and of the `Config` fields before the freeze, not yet started. The new fields of this round (`sac.Config.Beta1` and `Relabel`, `dqn.Config.Relabel`, `pg.Config.NormalizeValues`, `ars.Config.Rollouts` and `MinSpread`, `envs.NewGridGoal`) are candidates for the review.
+- Review of every exported name and of the `Config` fields before the freeze: done in v0.38 ([API review](docs/api-review.md)); gopher-learn v1.0 is still open.
 - Experimental parts, with the open gates above, marked as such in their doc comments.
 - The changelog lists every breaking change since v0.1.0 with migration notes.
 - The benchmark comparison of v0.15 is current. The comparison stays outside the repository.

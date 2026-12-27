@@ -283,7 +283,7 @@ func (c *Checkpoint) restore(e env.Env, cfg Config, dim int, s runState) (runSta
 		return runState{}, fmt.Errorf("sac: checkpoint warm-up state has %d elements, the action space has %d", len(c.WarmPrev), dim)
 	}
 	if c.Ensemble != cfg.ensembleOn() {
-		return runState{}, errors.New("sac: checkpoint and config disagree on the critics (quantiles or CrossQ); resume with the config the run was started with")
+		return runState{}, errors.New("sac: checkpoint and config disagree on the critics (quantiles, CrossQ or REDQ); resume with the config the run was started with")
 	}
 	od := e.ObservationSpace().Dim()
 	actor, err := readNet(c.Actor, "actor")

@@ -6,6 +6,7 @@ import (
 	"math/rand/v2"
 	"testing"
 
+	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/envs"
 )
 
@@ -74,6 +75,8 @@ func TestEnsembleConfigDefaultsAndChecks(t *testing.T) {
 		{"tqc defaults", Config{Quantiles: 25}, Config{Quantiles: 25, Critics: 5, Drop: 2}},
 		{"tqc explicit", Config{Quantiles: 10, Critics: 3, Drop: 1}, Config{Quantiles: 10, Critics: 3, Drop: 1}},
 		{"crossq", Config{CrossQ: true}, Config{CrossQ: true, Critics: 2}},
+		{"redq defaults", Config{REDQ: true}, Config{REDQ: true, Critics: 10, Subset: 2}},
+		{"redq explicit", Config{REDQ: true, Critics: 4, Subset: 4}, Config{REDQ: true, Critics: 4, Subset: 4}},
 	}
 	for _, c := range ok {
 		got, err := c.cfg.withEnsemble()
@@ -82,7 +85,7 @@ func TestEnsembleConfigDefaultsAndChecks(t *testing.T) {
 			continue
 		}
 		if got.Critics != c.want.Critics || got.Quantiles != c.want.Quantiles ||
-			got.Drop != c.want.Drop || got.CrossQ != c.want.CrossQ {
+			got.Drop != c.want.Drop || got.CrossQ != c.want.CrossQ || got.Subset != c.want.Subset {
 			t.Errorf("%s: got critics %d quantiles %d drop %d crossq %v, want %d %d %d %v", c.name,
 				got.Critics, got.Quantiles, got.Drop, got.CrossQ,
 				c.want.Critics, c.want.Quantiles, c.want.Drop, c.want.CrossQ)
@@ -97,6 +100,12 @@ func TestEnsembleConfigDefaultsAndChecks(t *testing.T) {
 		{"three scalar critics", Config{Critics: 3}},
 		{"one tqc critic", Config{Quantiles: 5, Critics: 1}},
 		{"drop reaches quantiles", Config{Quantiles: 4, Drop: 4}},
+		{"subset without redq", Config{Subset: 2}},
+		{"negative subset", Config{REDQ: true, Subset: -1}},
+		{"redq with quantiles", Config{REDQ: true, Quantiles: 5}},
+		{"redq with crossq", Config{REDQ: true, CrossQ: true}},
+		{"one redq critic", Config{REDQ: true, Critics: 1, Subset: 1}},
+		{"subset above critics", Config{REDQ: true, Critics: 3, Subset: 4}},
 	}
 	for _, c := range bad {
 		if _, err := c.cfg.withEnsemble(); err == nil {
@@ -109,6 +118,7 @@ func TestTrainWithTQCAndCrossQLearns(t *testing.T) {
 	variants := map[string]Config{
 		"tqc":    {Critics: 3, Quantiles: 5, Drop: 1},
 		"crossq": {CrossQ: true},
+		"redq":   {REDQ: true, Critics: 4, UpdatesPerStep: 2},
 	}
 	for name, v := range variants {
 		e, err := envs.NewPendulum(nil)
@@ -177,5 +187,40 @@ func TestTrainRejectsBadEnsembleConfig(t *testing.T) {
 	}
 	if _, err := Train(context.Background(), e, Config{TotalSteps: 10, Drop: 2}); err == nil {
 		t.Fatal("Drop without Quantiles accepted")
+	}
+}
+
+// The subset of a REDQ target holds Subset distinct critics, and over many
+// draws every critic is drawn.
+func TestREDQSubsetIsRandomAndDistinct(t *testing.T) {
+	cfg, err := Config{REDQ: true, Critics: 5, Subset: 2}.withEnsemble()
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &ensemble{subset: cfg.Subset, perm: make([]int, cfg.Critics), sub: make([]*nn.Network, cfg.Subset), rng: rand.New(rand.NewPCG(1, 2))}
+	tgt := make([]*nn.Network, cfg.Critics)
+	index := map[*nn.Network]int{}
+	for i := range tgt {
+		tgt[i] = &nn.Network{}
+		index[tgt[i]] = i
+	}
+	seen := make([]int, cfg.Critics)
+	for range 200 {
+		sub := e.targetSubset(tgt)
+		if len(sub) != 2 || sub[0] == sub[1] {
+			t.Fatalf("subset %v is not two distinct critics", sub)
+		}
+		for _, c := range sub {
+			seen[index[c]]++
+		}
+	}
+	for i, n := range seen {
+		if n < 40 {
+			t.Errorf("critic %d drawn %d times of 400, want about 80", i, n)
+		}
+	}
+	all := (&ensemble{}).targetSubset(tgt)
+	if len(all) != len(tgt) {
+		t.Errorf("without REDQ the target takes %d critics, want all %d", len(all), len(tgt))
 	}
 }

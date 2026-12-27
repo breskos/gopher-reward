@@ -67,6 +67,19 @@ func newGaussianActor(inputs, dim int, hidden []int, rng *rand.Rand) (*nn.Networ
 	})
 }
 
+// newMeanActor returns a network that maps an observation to the mean of each
+// action dimension, for the state-dependent noise of Config.GSDE.
+func newMeanActor(inputs, dim int, hidden []int, rng *rand.Rand) (*nn.Network, error) {
+	return nn.New(nn.Config{
+		Inputs:           inputs,
+		Hidden:           hidden,
+		Outputs:          dim,
+		HiddenActivation: nn.Tanh,
+		OutputActivation: nn.Linear,
+		Rand:             rng,
+	})
+}
+
 // Greedy returns the policy that always plays the most probable action of the
 // actor, in the form eval.Run takes. It is the policy to evaluate after
 // training, since the sampled policy explores.

@@ -40,6 +40,9 @@ type ensemble struct {
 	quantiles int // outputs of each critic; 1 for scalar critics
 	drop      int // quantiles of each critic dropped from the pooled target
 	tqc       bool
+	subset    int           // REDQ: target critics per minimum; 0 without REDQ
+	perm      []int         // REDQ: scratch for drawing the subset
+	sub       []*nn.Network // REDQ: the drawn subset
 	cfg       Config
 	rng       *rand.Rand
 }
@@ -52,6 +55,11 @@ func newEnsemble(cfg Config, pred *infer.Cache, actor *nn.Network, od, dim int,
 		pred: pred, actor: actor, center: center, scale: scale,
 		quantiles: m, drop: cfg.Drop, tqc: cfg.Quantiles > 0, cfg: cfg, rng: exploreRng,
 		actorStep: newStep(cfg, netRng),
+	}
+	if cfg.REDQ {
+		e.subset = cfg.Subset
+		e.perm = make([]int, cfg.Critics)
+		e.sub = make([]*nn.Network, cfg.Subset)
 	}
 	for range cfg.Critics {
 		c, err := nn.New(nn.Config{
@@ -128,7 +136,7 @@ func (e *ensemble) update(batch []transition.Transition, alpha float64) (updateS
 			continue
 		}
 		best := 0.0
-		for k, c := range tgt {
+		for k, c := range e.targetSubset(tgt) {
 			out, err := e.pred.Predict(c, x)
 			must.OK(err)
 			if k == 0 || out[0] < best {
@@ -163,7 +171,8 @@ func (e *ensemble) update(batch []transition.Transition, alpha float64) (updateS
 	}
 
 	// Actor: the policy follows the critics' value of the sampled action. TQC uses
-	// the mean over all quantiles of all critics; the others the lowest critic.
+	// the mean over all quantiles of all critics, REDQ the mean of all critics,
+	// CrossQ the lowest critic.
 	states := make([][]float64, n)
 	eps := make([][]float64, n)
 	epsFlat := make([]float64, n*dim)
@@ -189,8 +198,11 @@ func (e *ensemble) update(batch []transition.Transition, alpha float64) (updateS
 	}
 	grads := make([][][]float64, N)
 	w := 1.0
-	if e.tqc {
+	switch {
+	case e.tqc:
 		w = 1 / float64(N*M)
+	case e.subset > 0:
+		w = 1 / float64(N) // REDQ: the mean of all critics
 	}
 	for k, c := range e.critics {
 		g, err := actionGradients(c, ax, dim, w)
@@ -201,7 +213,7 @@ func (e *ensemble) update(batch []transition.Transition, alpha float64) (updateS
 	}
 	dq := make([][]float64, n)
 	for i := range batch {
-		if e.tqc {
+		if e.tqc || e.subset > 0 {
 			sum := make([]float64, dim)
 			for k := range e.critics {
 				for j := range dim {
@@ -242,6 +254,23 @@ func (e *ensemble) update(batch []transition.Transition, alpha float64) (updateS
 		stats.dLogAlpha = -alpha * (mean + e.cfg.TargetEntropy)
 	}
 	return stats, nil
+}
+
+// targetSubset returns the target critics whose minimum forms a target: all of
+// them, or with REDQ a random subset of e.subset, drawn with e.rng.
+func (e *ensemble) targetSubset(tgt []*nn.Network) []*nn.Network {
+	if e.subset == 0 {
+		return tgt
+	}
+	for i := range e.perm {
+		e.perm[i] = i
+	}
+	for i := range e.sub {
+		j := i + e.rng.IntN(len(e.perm)-i)
+		e.perm[i], e.perm[j] = e.perm[j], e.perm[i]
+		e.sub[i] = tgt[e.perm[i]]
+	}
+	return e.sub
 }
 
 // blend moves the targets towards the critics, when there are targets.

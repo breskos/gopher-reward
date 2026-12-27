@@ -52,6 +52,7 @@ type Checkpoint struct {
 	episodeCost   float64
 	costCritic    []byte // nil without a Constraint
 	costOpt       []byte
+	sde           *sdeFile // nil without GSDE
 }
 
 // Steps returns the environment steps the run had taken.
@@ -93,6 +94,7 @@ type checkpointFile struct {
 	EpisodeCost   float64    `json:"episode_cost,omitempty"`
 	CostCritic    []byte     `json:"cost_critic,omitempty"`
 	CostOpt       []byte     `json:"cost_optimizer,omitempty"`
+	SDE           *sdeFile   `json:"sde,omitempty"`
 }
 
 // Write stores the checkpoint as versioned JSON.
@@ -104,6 +106,7 @@ func (c *Checkpoint) Write(w io.Writer) error {
 		Actor: c.actor, Critic: c.critic, ActorOpt: c.actorOpt, CriticOpt: c.criticOpt,
 		EnvRng: c.envRng, NetRng: c.netRng, BatchRng: c.batchRng, EnvState: c.envState,
 		Lambda: c.lambda, Dual: c.dual, EpisodeCost: c.episodeCost, CostCritic: c.costCritic, CostOpt: c.costOpt,
+		SDE: c.sde,
 	})
 }
 
@@ -165,6 +168,7 @@ func ReadCheckpoint(r io.Reader) (*Checkpoint, error) {
 		actor: f.Actor, critic: f.Critic, actorOpt: f.ActorOpt, criticOpt: f.CriticOpt,
 		envRng: f.EnvRng, netRng: f.NetRng, batchRng: f.BatchRng, envState: f.EnvState,
 		lambda: f.Lambda, dual: f.Dual, episodeCost: f.EpisodeCost, costCritic: f.CostCritic, costOpt: f.CostOpt,
+		sde: f.SDE,
 	}, nil
 }
 
@@ -185,6 +189,7 @@ type runState struct {
 	batchSrc      *rand.PCG
 	e             env.Env
 	lg            *lagrange // nil without a Constraint
+	sde           *sdeState // nil without GSDE
 }
 
 // checkpoint copies the state of the run, as it is now, into a Checkpoint.
@@ -225,7 +230,12 @@ func (s *runState) checkpoint() (*Checkpoint, error) {
 		}
 		lambda, episodeCost = s.lg.lambda, s.lg.episodeCost
 	}
+	var sde *sdeFile
+	if s.sde != nil {
+		sde = s.sde.file()
+	}
 	return &Checkpoint{
+		sde:    sde,
 		lambda: lambda, dual: dual, episodeCost: episodeCost, costCritic: costCritic, costOpt: costOpt,
 		method: s.cfg.Method, actions: s.actions, dim: s.dim, sizes: slices.Clone(s.sizes),
 		steps: s.res.Steps, update: s.update,
@@ -319,6 +329,21 @@ func restoreRun(e env.Env, cfg Config, nActs, dim int, sizes []int, from *Checkp
 	actorStep = nn.Step{Optimizer: actorOpt, LearningRate: cfg.LearningRate, ClipNorm: cfg.MaxGradNorm, Rand: netRng}
 	criticStep = nn.Step{Optimizer: criticOpt, LearningRate: cfg.LearningRate, ClipNorm: cfg.MaxGradNorm, Rand: netRng}
 	return obs, res, vn, from.update + 1, episodeReturn, actorStep, criticStep, nil
+}
+
+// restoreGSDE restores the state-dependent noise of from. It returns nil when
+// the run has none; a checkpoint and a config that disagree are an error.
+func restoreGSDE(cfg Config, from *Checkpoint, actor *nn.Network, dim int) (*sdeState, error) {
+	if cfg.GSDE != (from.sde != nil) {
+		return nil, errors.New("pg: checkpoint and config disagree on GSDE: resume with the setting the run was started with")
+	}
+	if from.sde == nil {
+		return nil, nil
+	}
+	if actor.OutputSize() != dim || len(actor.Layers) < 2 {
+		return nil, fmt.Errorf("pg: checkpoint actor has %d outputs and %d layers; GSDE needs the %d means and a hidden layer", actor.OutputSize(), len(actor.Layers), dim)
+	}
+	return restoreSDE(from.sde, sdeBody(actor).OutputSize(), dim)
 }
 
 // restoreConstraint restores the constraint state of from. It returns nil when

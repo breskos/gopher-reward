@@ -78,10 +78,13 @@ The `envs` package provides environments whose best policy is known. They are se
 | Mountain car (continuous) | `envs.NewMountainCar(r)` | position, velocity | engine force in [−1, 1] | reach the flag at 0.45 by swinging: +100 minus the force cost |
 | Point with a goal (continuous, goal-conditioned) | `envs.NewPointGoal()` | x, y, goal x, goal y | velocity in [−1, 1]² | reach the goal within 0.05: 0 per step, −1 elsewhere |
 | Grid with a goal (discrete, goal-conditioned) | `envs.NewGridGoal(n)` | x, y, goal x, goal y, scaled to [−1, 1] | stay, up, down, right, left | stand on the goal cell: 0 per step, −1 elsewhere |
+| Sparse grid (exploration) | `envs.NewSparseGrid(n, maxSteps)` | x, y, scaled to [−1, 1] | up, down, right, left | walk from the corner (0, 0) to the opposite corner: reward 1 there, which ends the episode, 0 elsewhere |
 
 The default rewards are: cart-pole 1 per step; bandits the drawn value; chain 1 for reaching the goal, 0 otherwise. Bandits and the contextual bandit put the drawn value into `reward.Context.Outcome["draw"]`, so a custom reward can use it.
 
 The pendulum's default reward is the Gym cost, negated, so it is between about −16 and 0 per step and the returns are in the thousands. Scale it with `env.ScaleReward` (0.1 works) before policy gradient training; see [policy gradients](policy-gradients.md#continuous-actions). The mountain car's reward is −0.1 per squared unit of force and +100 at the flag. Its goal is sparse, so exploration decides the outcome: with the reward scaled by 0.1, PPO reaches the flag in all 20 evaluation episodes on seed 2 after 300,000 steps, but not on seed 1; SAC with 100,000 steps reached it on neither seed.
+
+The sparse grid has no reward before the goal. On 20×20 with episodes of 200 steps a random walk finds the far corner in about 0.4 % of the episodes; it is the task of the exploration bonus in [package `rnd`](exploration.md).
 
 The cart-pole example in [examples/cartpole](../examples/cartpole) shows the balancing policy with a mean return of 500 over 100 episodes, which the tests require at least 475.
 

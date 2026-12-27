@@ -42,6 +42,8 @@ The defaults are the paper's values for a linear policy. The pendulum needs the 
 
 The cart-pole gate (at least 475 on seeds 1 to 3) is met. The pendulum gate (at least −200 on every seed) is met on the seeds 61 to 65, which no run used before the configuration was fixed.
 
+**Version 2 of the cart-pole gate, not met.** Under method 2 ([gates](gates.md)), on the confirmation seeds 101 to 110 with the same setting, seven seeds reach 500 and three (107, 108, 110) stay at 9 to 10, a policy that drops the pole at once: IQM 418 [173, 500] against 475, exactly 70 % of the seeds. The share is met, the IQM is not. With 300 iterations a run either finds the balancing direction or stays where it started; the three seeds stay. The gate was not changed. The pendulum gate, version 2, is met: IQM −153 [−153, −153], every seed between −155 and −152.
+
 The pendulum run is expensive: 12,000 iterations with 16 candidates of 8 episodes of up to 200 steps is about 300 million environment steps, against 200,000 for TRPO on the same task. Its speed is about 40 seconds per seed on 8 processors.
 
 ## How the pendulum gate was reached

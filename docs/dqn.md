@@ -91,6 +91,8 @@ Seeds 61 to 84, never used before (24 runs, greedy mean over 20 episodes):
 
 `KeepBest` costs one greedy evaluation of 10 episodes every 5,000 steps: about 16 checks per 80,000-step run, far cheaper than the training itself. It does not make learning more stable; it stops the network from being judged after it has forgotten. It also depends on the check episodes being representative: with 10 episodes the check is noisy, and a policy that is good on the check episodes but not in general would still be selected.
 
+Under method 2 ([gates](gates.md)), on the confirmation seeds 101 to 110 with 80,000 steps, double DQN with τ 0.01 meets its gate of 200 only at the margin (IQM 381, exactly seven of ten seeds; 101, 103 and 107 stay between 95 and 136), and `KeepBest` reaches 500 on every seed. Use `KeepBest` when the result must be reliable.
+
 The quality test checks seed 1 with the default setting and the threshold 200. The regression test `TestKeepBestAvoidsCollapse` checks seeds 61 and 62 with `KeepBest` and the threshold 200; it is skipped in short mode.
 
 ## Prioritized replay

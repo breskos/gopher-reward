@@ -3,7 +3,9 @@ package pg
 import (
 	"math"
 
+	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/internal/mask"
+	"github.com/breskos/gopher-reward/internal/must"
 	"github.com/breskos/gopher-reward/rollout"
 )
 
@@ -27,9 +29,32 @@ type polHead struct {
 	adv    []float64
 	method Method
 	eps    float64
-	dim    int      // action dimension of a Gaussian policy; 0 for a discrete one
-	blocks []int    // choices of each dimension of a multi-discrete policy; nil otherwise
-	masks  [][]bool // the allowed actions of each step of a discrete policy; nil for none
+	dim    int         // action dimension of a Gaussian policy; 0 for a discrete one
+	blocks []int       // choices of each dimension of a multi-discrete policy; nil otherwise
+	masks  [][]bool    // the allowed actions of each step of a discrete policy; nil for none
+	sde    *sdeState   // the state-dependent noise of a Gaussian policy; nil without GSDE
+	body   *nn.Network // with sde: the actor without its last layer, giving the features
+}
+
+// features returns the features z of step i under the current actor, for the
+// state-dependent noise.
+func (h *polHead) features(i int) []float64 {
+	z, err := h.body.Predict(h.steps[i].Obs)
+	must.OK(err) // the observation was accepted by the actor in the rollout
+	return z
+}
+
+// sdeGrad is grad for the state-dependent noise: the gradient with respect to
+// the mean goes into dz, the one with respect to the log standard deviations
+// into gs.
+func (h *polHead) sdeGrad(i int, y, dz, gs []float64, beta float64) float64 {
+	z := h.features(i)
+	a := h.steps[i].Vector
+	lp := h.sde.logp(y, a, z)
+	loss, c, active := surrogate(h.method, lp, h.steps[i].LogProb, h.adv[i], h.eps)
+	loss -= beta * h.sde.entropy(z)
+	h.sde.grad(y, a, z, c, active, beta, dz, gs)
+	return loss
 }
 
 // policy returns the distribution of step i under the actor's output y: the
@@ -61,6 +86,9 @@ func (h *polHead) logp(i int, y []float64) float64 {
 	if h.dim == 0 {
 		return logp(h.policy(i, y), h.steps[i].Action)
 	}
+	if h.sde != nil {
+		return h.sde.logp(y, h.steps[i].Vector, h.features(i))
+	}
 	return gaussianLogp(y, h.steps[i].Vector, h.dim)
 }
 
@@ -77,6 +105,9 @@ func (h *polHead) entropy(i int, y []float64) float64 {
 	}
 	if h.dim == 0 {
 		return discreteEntropy(h.policy(i, y))
+	}
+	if h.sde != nil {
+		return h.sde.entropy(h.features(i))
 	}
 	return gaussianEntropy(y, h.dim)
 }

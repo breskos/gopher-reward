@@ -28,6 +28,8 @@ The expert is a TRPO policy trained on the pendulum with the reward scaled by 0.
 
 The gate asks that the imitator reaches the expert's return within a tolerance of 50. All three seeds are within it.
 
+**Version 2 of the gate, not met.** Under method 2 ([gates](gates.md)), on the confirmation seeds 101 to 110 with the same setting, the difference to the expert has an IQM of −66.4 [−297, −27.5] against −50; seven seeds are within 50 (exactly the 70 % required), three are far off: 102 at −706, 106 at −190 and 109 at −497. This is the instability of the next section on new seeds: GAIL here imitates the expert on most seeds and fails badly on some.
+
 ## Stability
 
 GAIL is adversarial, and its results depend on the discriminator's strength. The configuration was chosen on the tuning seeds 11 to 13, not on the gate seeds. Tuning showed:

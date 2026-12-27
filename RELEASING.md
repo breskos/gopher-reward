@@ -33,6 +33,7 @@ Check every point on the feature branch (for example `feat/vX.Y-…`):
 - [ ] The quality tests reach the values in the roadmap and the guides (for algorithm changes: compare with the table in the guide).
 - [ ] The examples print the stored outputs: `go run ./internal/cmd/examplesets -check -out ../gopher-reward-data/examples` reports `same` for every example.
 - [ ] Every gate of the version has run on its confirmation seeds, and its result, met or not, is in [docs/gates.md](docs/gates.md).
+- [ ] A changed or new saved format has a new version and stored files for its read test (`go test ./<package> -run Stored -count=1 -args -update-formats`); the stored files of earlier versions are unchanged (`git diff --stat -- '*/testdata/formats/'` shows only new files). See [docs/checkpoints.md](docs/checkpoints.md#stored-formats).
 
 ## Criteria for v1.0.0
 

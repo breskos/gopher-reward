@@ -55,7 +55,51 @@ The details, with every seed, are in [constraints](constraints.md#gates).
 
 ## Gates and results
 
-Method 2 (ten seeds, IQM and share):
+Every result below is from the confirmation seeds 101 to 110 unless the row says otherwise. The intervals are 95 % stratified bootstrap intervals of the IQM, or of the probability of improvement for comparisons. A gate is **met** when both its IQM and its share of 70 % are met (or, for a comparison, when the lower end is above 0.5).
+
+### Main learners, method 2 (declared 2026-12-26)
+
+| Gate | Test | Threshold | Result |
+| --- | --- | --- | --- |
+| PPO on cart-pole | `pg` `TestPPOGate` | greedy return IQM ≥ 475 | **met**: IQM 500, every seed 500 |
+| A2C on cart-pole | `pg` `TestA2CGate` | greedy return IQM ≥ 200 | **met**: IQM 439 [376, 486], every seed (288 to 500) |
+| TRPO on cart-pole | `pg` `TestTRPOCartPoleGate` | greedy return IQM ≥ 475 | **met**: IQM 500, every seed |
+| TRPO on the scaled pendulum | `pg` `TestTRPOPendulumGate` | mean-action return IQM ≥ −200 | **met**: IQM −158 [−167, −155], every seed (−176 to −150) |
+| Observation offset | `pg` `TestObservationOffsetGate` | without normalization IQM ≤ 490; with it, return ratio IQM ≥ 0.9 | **met**: 41.5 [29.9, 52.2] without; ratio 1.00 with, every seed |
+| DQN on cart-pole | `dqn` `TestDQNGate` | greedy return IQM ≥ 200 | **met at the margin**: IQM 381 [203, 500], exactly 70 % (101 = 117, 103 = 95, 107 = 136 miss) |
+| DQN with `KeepBest` | `dqn` `TestDQNKeepBestGate` | greedy return IQM ≥ 475 | **met**: IQM 500, every seed |
+| Branching DQN on the dials | `dqn` `TestBranchingGate` | last fifth IQM ≥ 8.5 | **met**: IQM 9.67 [9.65, 9.70], every seed |
+| TD3 on the pendulum | `td3` `TestTD3Gate` | deterministic return IQM ≥ −200 | **met**: IQM −162 [−232, −161], 90 % (107 = −568 misses) |
+| DDPG on the pendulum | `td3` `TestDDPGGate` | deterministic return IQM ≥ −200 | **met**: IQM −157 [−160, −156], every seed |
+| SAC on the pendulum | `sac` `TestSACGate` | deterministic return IQM ≥ −200 | **met**: IQM −157 [−157, −156], every seed |
+| CrossQ (β₁ 0.5, 256 units) faster than SAC | `sac` `TestCrossQWithAdamBeta05IsFasterThanSACOnThePendulum` | probability of fewer steps to −200, lower end > 0.5 | **not met**: 0.74 [0.48, 0.95]; medians 4,600 against 5,200 steps |
+| HER: offline TD3, point goal | `her` `TestHERSolvesThePointGoalOnlyWithRelabelling` | success with HER IQM ≥ 0.9; without ≤ 0.495 | **met**: 1.00 with, 0.003 without, every seed |
+| HER: online TD3 with the hook | `her` `TestHERSolvesThePointGoalOnlineWithTheHook` | as above | **met**: 1.00 [0.998, 1] with, 0.001 without, every seed |
+| HER: online SAC with the hook | `her` `TestHERSolvesThePointGoalOnlineWithSAC` | as above | **met**: 1.00 with, 0.016 without, every seed |
+| HER: DQN with the hook, grid goal | `her` `TestHERSolvesTheGridGoalWithDQNAndTheHook` | with HER IQM ≥ 0.5; without ≤ 0.295 | **met**: 0.652 [0.59, 0.695] with (90 %; 102 = 0.43), 0.053 without |
+| ARS on cart-pole, linear policy | `ars` `TestARSSolvesCartPole` | return IQM ≥ 475 | **not met**: IQM 418 [173, 500], 70 % (107, 108, 110 stay at 9 to 10) |
+| ARS on the pendulum | `ars` `TestARSSolvesPendulum` | return IQM ≥ −200 | **met**: IQM −153 [−153, −153], every seed |
+| GAIL on the pendulum | `gail` `TestGAILMatchesTheExpertOnPendulum` | return minus the expert's IQM ≥ −50 | **not met**: IQM −66.4 [−297, −27.5], 70 % (102 = −706, 106 = −190, 109 = −497) |
+
+### Versions v0.28 to v0.37, method 2 (declared before their runs)
+
+| Gate | Test | Threshold | Result |
+| --- | --- | --- | --- |
+| MARWIL over cloning on random cart-pole play | `offline` `TestMARWILGate` | return ratio IQM ≥ 2 | **met**: IQM 6.83 [5.23, 12.5], every seed |
+| REDQ (five updates a step) faster than SAC | `sac` `TestREDQGate` | probability of fewer steps to −200, lower end > 0.5 | **met**: 1.00 [1.00, 1.00]; medians 3,100 against 5,200 steps, faster on every seed |
+| Asynchronous learner, four actors | `async` `TestAsyncGate` | greedy return IQM ≥ 475 | **not met**: IQM 467 [368, 500], 60 % (105 = 224, 106 = 343, 107 = 299, 110 = 463 miss); one actor: 500 on every seed, reported |
+| TPE on the toy objective | `tune` `TestToyGate` | share of the optimum IQM ≥ 0.95 | **met**: IQM 0.995 [0.989, 0.999], every seed; random search 0.63 to 0.98 |
+| Tuned SAC against the default, 4,000 steps | `tune` `TestTunedSACGate` | probability of a higher return, lower end > 0.5 | **met**: 1.00 [1.00, 1.00]; medians −156.7 against −263.4 |
+| Shared LinUCB against separate models | `bandit` `TestSharedFeaturesGate` | rounds to 99 % of the best price, ratio IQM ≤ 0.99 | **met**: IQM 0.283 [0.195, 0.552], 90 % (109 misses) |
+| Neural-linear bandit on a non-linear reward | `bandit` `TestNeuralFeaturesGate` | reward over the oracle's IQM ≥ 0.9 | **met**: IQM 0.998, every seed; the linear model reaches 0.61 to 0.64 |
+| Interval bandit against a fixed grid | `bandit` `TestIntervalGate` | regret ratio IQM ≤ 0.99 | **met**: IQM 0.070 [0.058, 0.088], every seed |
+| Recurrent DQN on the delayed cue, delay 30 | `recurrent` `TestRecurrentDQNGate` | accuracy IQM ≥ 1; feed-forward DQN ≤ 0.6 | **met**: IQM 1 [0.916, 1], 90 % (103 = 0.50 misses); feed-forward IQM 0.476 |
+| RND on the 20 × 20 sparse grid | `rnd` `TestRNDGate` | goal reached IQM ≥ 0.5; the bonus helps, lower end > 0.5 | **not met**: first clause met (8 of 10 seeds, without the bonus 4 of 10); probability 0.70 [0.50, 0.90] |
+| gSDE with PPO on the scaled pendulum | `pg` `TestGSDEGate` | return IQM ≥ −200 | **met**: IQM −173 [−263, −166], 90 % (104 = −678 misses); probability that it beats the default Gaussian 0.12 [0.00, 0.32], reported |
+
+### Gates of v0.25 to v0.27, method 2
+
+These ran when they were declared and were run once more on 2026-12-27, after v0.28 to v0.37 had changed `pg`, `sac` and `dqn`. Every rerun gave the same scores, seed for seed: the new options are off by default and leave the random draws of the old configurations unchanged.
 
 | Gate | Test | Version | Seeds | Threshold | Result |
 | --- | --- | --- | --- | --- | --- |
@@ -66,7 +110,9 @@ Method 2 (ten seeds, IQM and share):
 | Constrained SAC, pendulum torque cost | `sac` `TestConstraintGate` | 2 | 101–110 | binds, cost ≤ 40, normalized return ≥ 0.8 | **met**: unconstrained cost IQM 77.4, constrained 39.2 (80 %), return IQM 1.00 |
 | PPO on multi-discrete actions (dials) | `pg` `TestMultiDiscreteGate` | 1 | 101–110 | greedy return IQM ≥ 9 of 10 | **met**: IQM 10, all seeds |
 
-Method 1 (a threshold on each of a few seeds). These gates have not been run again under method 2:
+### Method 1, kept for the record
+
+A threshold on each of a few seeds. The learner gates among them were replaced by the method-2 gates above; their old results stay here:
 
 | Gate | Test | Seeds | Result |
 | --- | --- | --- | --- |
@@ -88,5 +134,6 @@ Older quality tests (`TestPPOSolvesCartPole`, `TestSACSwingsUpPendulum`, `TestTD
 
 ## Open
 
-- The method-1 gates above have not been run under method 2. Before v1.0 the gates of the main learners (PPO, SAC, TD3, DQN) should be run on ten confirmation seeds.
+- Not met under method 2: ARS on cart-pole (IQM 418), GAIL (IQM −66.4), CrossQ faster than SAC (0.74 [0.48, 0.95]), the asynchronous learner with four actors (IQM 467) and the second clause of RND (0.70 [0.50, 0.90]). Each needs a decision: accept as documented, or a new version on the seeds 111 to 120. A new version is never the old gate with a lower threshold. [open items](open-items.md#2-decisions-on-gates-that-are-not-met-or-met-only-at-the-margin)
+- Still under method 1: the sequential estimators of `ope` (50 logs) and the scaling clause of the normalization gate (its premise was wrong).
 - The gates ran on one machine (darwin/arm64). The workflow `Gates` runs one by hand on GitHub; there is no schedule, and the gates have not been run on linux/amd64.

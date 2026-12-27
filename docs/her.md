@@ -85,6 +85,17 @@ The behaviour is uniform random actions, 2,000 episodes, 100,000 steps. `td3.Tra
 
 The offline gate (success at least 0.9 with HER, below 0.5 without) holds on the seeds 1 to 3, which were not used for tuning.
 
+### Under method 2
+
+Version 2 of the four gates ran on the confirmation seeds 101 to 110 with the settings above (success over 200 episodes, IQM and a share of 70 %); all four are met:
+
+| Gate | With HER, IQM | Without, IQM |
+| --- | --- | --- |
+| offline TD3, point goal | 1.00, every seed | 0.003 |
+| online TD3 with the hook, point goal | 1.00 [0.998, 1], every seed | 0.001 |
+| online SAC with the hook, point goal | 1.00, every seed | 0.016 (seed 109: 0.27) |
+| DQN with the hook, 10 × 10 grid goal | 0.652 [0.59, 0.695], 90 % (102: 0.43) | 0.053 |
+
 ### Cost
 
 The hook adds about 28 allocations per environment step on one processor with k = 4, about seven per copy. The learner's own cost is about 255 per step in TD3 (see [performance](performance.md)), so the hook is a small part of a run. The budget test is `TestHookAllocationBudget`.

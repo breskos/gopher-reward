@@ -92,14 +92,15 @@ func requireSameSAC(t *testing.T, want, got *Result) {
 }
 
 // TestSACResumeMatchesUninterruptedRun covers the two-critic form with a learned
-// and a fixed temperature, and the ensemble forms: quantile critics (TQC) and
-// CrossQ.
+// and a fixed temperature, and the ensemble forms: quantile critics (TQC),
+// CrossQ and REDQ.
 func TestSACResumeMatchesUninterruptedRun(t *testing.T) {
 	variants := map[string]func(*Config){
 		"two critics":       func(c *Config) {},
 		"fixed temperature": func(c *Config) { c.Alpha = 0.2 },
 		"quantile critics":  func(c *Config) { c.Quantiles, c.Critics, c.Drop = 5, 2, 1 },
 		"CrossQ":            func(c *Config) { c.CrossQ, c.Critics = true, 2 },
+		"REDQ":              func(c *Config) { c.REDQ, c.Critics, c.UpdatesPerStep = true, 4, 2 },
 	}
 	for name, mod := range variants {
 		t.Run(name, func(t *testing.T) {

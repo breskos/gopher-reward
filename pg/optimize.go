@@ -56,8 +56,21 @@ func optimize(cfg Config, beta float64, h *polHead, returns []float64,
 			grad := func(k int, y, dz []float64) float64 {
 				return h.grad(mbIdx[k], y, dz, beta)
 			}
+			var gs [][]float64 // the gradients of the noise parameters, one row per sample
+			if h.sde != nil {
+				gs = make([][]float64, len(mbIdx))
+				for k := range gs {
+					gs[k] = make([]float64, len(h.sde.logSigma))
+				}
+				grad = func(k int, y, dz []float64) float64 {
+					return h.sdeGrad(mbIdx[k], y, dz, gs[k], beta)
+				}
+			}
 			if _, err := actor.TrainBatchGradient(mbXs, grad, actorStep); err != nil {
 				return entropyMean, 0, epoch, err
+			}
+			if h.sde != nil {
+				h.sde.step(gs, cfg.LearningRate, cfg.MaxGradNorm)
 			}
 			if _, err := critic.TrainBatchWith(mbXs, targets, criticStep); err != nil {
 				return entropyMean, 0, epoch, err

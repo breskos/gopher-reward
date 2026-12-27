@@ -134,17 +134,41 @@ The CrossQ paper uses Adam with β₁ = 0.5 and wider critics. `sac.Config.Beta1
 | SAC | 5,600 | 5,400 | 6,400 | 5,000 | 5,200 | 6,000 | 5,600 |
 | CrossQ, β₁ 0.5, 256 units | 4,000 | 6,000 | 4,000 | 3,800 | 4,600 | 6,000 | 4,733 |
 
-CrossQ is faster on average by about 15 %, on four of the six seeds, slower on one and equal on one. The gate test is `TestCrossQWithAdamBeta05IsFasterThanSACOnThePendulum` (`sac/variants_gate_test.go`). It takes about 45 minutes when other runs share the machine, so it runs only in the full suite.
+CrossQ is faster on average by about 15 %, on four of the six seeds, slower on one and equal on one.
+
+**Version 2 of the gate, not met.** Under method 2 ([gates](gates.md)), on the confirmation seeds 101 to 110 with 25,000 steps, CrossQ (β₁ 0.5, 256 units) needed a median of 4,600 steps to −200 and SAC 5,200; CrossQ was faster on six seeds, equal on two and slower on two. The probability that a CrossQ run is faster is 0.74 with a 95 % interval of [0.48, 0.95]; the gate asks for a lower end above 0.5, so it is not met. CrossQ is probably faster, but ten seeds do not show it at this level. The gate test is `TestCrossQWithAdamBeta05IsFasterThanSACOnThePendulum` (`sac/variants_gate_test.go`). It takes about 45 minutes when other runs share the machine, so it runs only in the full suite.
 
 On the mountain car the same CrossQ setting solves the same seeds as SAC (seeds 11, 13, 14 and 15 in 50,000 steps). The first episode that reaches the flag comes at episode 10 on seed 13 instead of 12, and at the same episode on the other seeds. That is the same speed within the noise, not faster. The measure counts episodes, because the episodes differ in length; a step count per run was not taken, so the mountain car part of the gate is not decided.
 
 TQC with the same optimizer and width does not gain on the pendulum (5,533 against 5,633 for SAC on the tuning seeds).
 
+## REDQ
+
+`REDQ: true` turns on randomized ensembled double Q-learning: `Critics` scalar critics (default 10), each with a target network. For every sample of a minibatch, the target is the minimum over a random subset of `Subset` target critics (default 2), drawn anew per sample from the learner's random source. The policy follows the mean of all critics. REDQ pays off with many updates per step (`UpdatesPerStep`, 5 to 20 in the paper): the ensemble keeps the bias of the target low where two critics would overestimate.
+
+```go
+res, err := sac.Train(ctx, e, sac.Config{
+	TotalSteps:     10000,
+	REDQ:           true, // ten critics, subsets of two
+	UpdatesPerStep: 5,
+})
+```
+
+REDQ cannot be combined with `Quantiles` or `CrossQ`; `Subset` must be at most `Critics`. Checkpoints hold every critic and its target, and a resumed run is the same bit for bit (`TestREDQResumeMatchesUninterruptedRun`). With `REDQ` off, the twin critics and their random draws are unchanged.
+
+| Development seeds 1 to 3, steps until five training episodes reach −200 | 1 | 2 | 3 |
+| --- | --- | --- | --- |
+| SAC, one update per step | 4,600 | 5,000 | 6,400 |
+| REDQ, five updates per step | 2,600 | 2,800 | 3,200 |
+| REDQ, ten updates per step | 2,800 | 2,600 | 3,000 |
+
+Ten updates per step are not faster than five, at twice the cost, so the gate takes five. On the confirmation seeds 101 to 110 (gate `TestREDQGate`, method 2, 10,000 steps) REDQ with five updates per step reached −200 after a median of 3,100 steps (2,600 to 3,800), SAC after 5,200 (4,600 to 6,000); REDQ was faster on every seed, probability of improvement 1.00 [1.00, 1.00]. The gate is met. REDQ pays for it with about 25 times the critic work per environment step (ten critics, five updates), so it is the choice when environment steps are expensive, not compute.
+
 ## Not yet
 
 - Only the pendulum is tested. SAC runs on any Box action space; no other continuous environment is checked yet.
 - No parallel environments and no prioritized replay.
-- The mountain car is solved on 3 of 5 seeds only, with the correlated warm-up and two updates per step. Seeds 4 and 5 stay in the policy of almost no force. Exploration that is state-dependent (gSDE) is the next thing to try.
+- The mountain car is solved on 3 of 5 seeds only, with the correlated warm-up and two updates per step. Seeds 4 and 5 stay in the policy of almost no force. Exploration that is state-dependent (gSDE) is the next thing to try; package `pg` has it since v0.37 ([exploration](exploration.md)), SAC does not.
 - The log standard deviation is clamped to [−5, 2] with zero gradient outside, a fixed choice from the reference implementation.
 
 See [the roadmap](../ROADMAP.md#v070--continuous-control-sac).

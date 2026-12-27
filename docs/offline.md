@@ -8,6 +8,7 @@ so the off-policy estimators in [`ope`](ope.md) can check the result before it g
 | Function | Actions | Method |
 |---|---|---|
 | `offline.BehaviourCloning` | discrete or `space.Box` | supervised copy of the log; the baseline |
+| `offline.MARWIL` | discrete or `space.Box` | advantage-weighted cloning: copies the logged actions in proportion to how much better than usual they turned out |
 | `offline.TrainDiscrete` with `CQL` | discrete | conservative Q-learning: penalizes the values of actions the log does not show |
 | `offline.TrainDiscrete` with `IQL` | discrete | implicit Q-learning: expectile values, advantage-weighted policy |
 | `offline.TrainDiscrete` with `BCQ` | discrete | batch-constrained Q-learning: maximizes only over the actions the behaviour model makes plausible |
@@ -68,6 +69,26 @@ are not forgotten:
   term the policy leaves the log: about −1,500, −820 and −1,250 for the penalty weights
   0.1, 5 and 1. With TD3+BC it works (−184). The penalty is useful as an addition to
   the imitation term, not as a replacement.
+
+## Advantage-weighted cloning (MARWIL)
+
+`offline.MARWIL` (v0.28) is behaviour cloning that weights every logged step by
+`exp(β·A/c)`, clipped at `MaxWeight`. The advantage `A = G − V(s)` is the
+discounted Monte Carlo return of the step minus a learned value of its state,
+and `c` is the square root of a moving average of `A²`, so `β` does not depend
+on the scale of the rewards. With `Beta` 0 it is plain cloning. An episode of
+the log ends at `Done` or where a step's `NextState` is not the next step's
+`State`, so the log must keep the steps of an episode in order.
+
+```go
+cloned, err := offline.MARWIL(ctx, data, actionSpace, offline.MARWILConfig{Beta: 1, Seed: 1})
+```
+
+On logs of random cart-pole play (200 episodes per seed, confirmation seeds 101
+to 110), MARWIL's greedy return was 6.8 times that of behaviour cloning (IQM
+of the ratio, bootstrap interval [5.2, 12.5], every seed above 2); cloning
+copies the random play, about 15 to 47, MARWIL reaches 74 to 430
+(`offline` `TestMARWILGate`, [gates](gates.md)).
 
 ## Off-policy evaluation
 

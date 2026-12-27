@@ -123,6 +123,23 @@ type Config struct {
 	// with a Lagrange multiplier. The environment must report a cost (see
 	// env.WithCost). Nil trains without a constraint.
 	Constraint *Constraint
+
+	// GSDE turns on state-dependent exploration for a Box action space, with PPO
+	// or A2C: the actor gives only the mean, and the noise is a matrix applied to
+	// the actor's last hidden features, drawn at the start of every rollout and
+	// then every SDEEvery steps (see sde.go). Within a draw the same state gives
+	// the same action, so the exploration is smooth in time. The log standard deviations are learned
+	// parameters of their own, in Result.SDELogStd.
+	GSDE bool
+	// SDEEvery is the number of steps between two draws of the noise with GSDE.
+	// Zero takes 8; −1 draws it once per rollout. On the pendulum (reward scaled
+	// by 0.1, a million steps, rollouts of 2048) one draw per rollout stayed
+	// near the random level (about −850 on two seeds), every 8 steps reached
+	// about −176, close to the default Gaussian's −165.
+	SDEEvery int
+	// SDELogStd is the initial log standard deviation of every entry of the
+	// noise matrix with GSDE. Zero takes −2.
+	SDELogStd float64
 }
 
 // Iteration reports the progress after one rollout and its update.
@@ -168,6 +185,10 @@ type Result struct {
 	// Lambda is the Lagrange multiplier at the end of the run; zero without a
 	// Constraint.
 	Lambda float64
+	// SDELogStd holds the learned log standard deviations of the state-dependent
+	// noise with Config.GSDE: one row per feature of the actor's last hidden
+	// layer, one column per action dimension. Nil without GSDE.
+	SDELogStd [][]float64
 }
 
 // Train runs the configured algorithm on e and returns the trained networks.
@@ -225,6 +246,9 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint, progress 
 	if err != nil {
 		return nil, err
 	}
+	if cfg.GSDE && dim == 0 {
+		return nil, errors.New("pg: GSDE needs a Box action space; it is the noise of a Gaussian policy")
+	}
 	if cfg.ActionMask != nil && dim != 0 {
 		return nil, errors.New("pg: ActionMask needs a discrete action space; a Box has no actions to mask")
 	}
@@ -257,6 +281,7 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint, progress 
 		criticStep    nn.Step
 		episodeReturn float64
 		lg            *lagrange // nil without a Constraint
+		sde           *sdeState // nil without GSDE
 	)
 	if from == nil {
 		obs, err = e.Reset(envRng)
@@ -267,11 +292,16 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint, progress 
 			actor, err = newMultiActor(len(obs), sizes, cfg.Hidden, netRng)
 		} else if dim == 0 {
 			actor, err = newActor(len(obs), nActs, cfg.Hidden, netRng)
+		} else if cfg.GSDE {
+			actor, err = newMeanActor(len(obs), dim, cfg.Hidden, netRng)
 		} else {
 			actor, err = newGaussianActor(len(obs), dim, cfg.Hidden, netRng)
 		}
 		if err != nil {
 			return nil, fmt.Errorf("pg: policy: %w", err)
+		}
+		if cfg.GSDE {
+			sde = newSDE(sdeBody(actor).OutputSize(), dim, cfg.SDELogStd)
 		}
 		critic, err = newCritic(len(obs), cfg.Hidden, netRng)
 		if err != nil {
@@ -298,6 +328,13 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint, progress 
 		if err != nil {
 			return nil, err
 		}
+		sde, err = restoreGSDE(cfg, from, actor, dim)
+		if err != nil {
+			return nil, err
+		}
+		if sde != nil {
+			res.SDELogStd = sde.LogStd()
+		}
 		if lg != nil {
 			res.Lambda = lg.lambda // a resume at the end of the run trains nothing more
 		}
@@ -322,7 +359,15 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint, progress 
 		}
 		masks = masks[:0]
 		var finished []float64
+		var body *nn.Network // with GSDE: the actor's features
+		if sde != nil {
+			body = sdeBody(actor)
+			sde.resample(envRng)
+		}
 		for buf.Len() < cfg.Rollout && res.Steps < cfg.TotalSteps {
+			if sde != nil && cfg.SDEEvery > 0 && buf.Len() > 0 && buf.Len()%cfg.SDEEvery == 0 {
+				sde.resample(envRng)
+			}
 			y, err := pred.Predict(actor, obs)
 			if err != nil {
 				return res, err
@@ -368,6 +413,18 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint, progress 
 				step.Action = a
 				step.LogProb = logp(probs, a)
 				envAction = []float64{float64(a)}
+			} else if sde != nil {
+				z, err := body.Predict(obs)
+				if err != nil {
+					return res, err
+				}
+				v := sde.sample(y, z)
+				envAction = make([]float64, dim)
+				for j := range dim {
+					envAction[j] = math.Min(math.Max(v[j], lo[j]), hi[j])
+				}
+				step.Vector = v
+				step.LogProb = sde.logp(y, v, z)
 			} else {
 				v := make([]float64, dim)
 				envAction = make([]float64, dim)
@@ -444,6 +501,9 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint, progress 
 		rollout.Normalize(adv.Advantage)
 		beta := cfg.entropyAt(res.Steps)
 		h := &polHead{steps: buf.Steps(), adv: adv.Advantage, method: cfg.Method, eps: cfg.ClipEpsilon, dim: dim, blocks: sizes, masks: masks}
+		if sde != nil {
+			h.sde, h.body = sde, body
+		}
 		targets := adv.Return
 		if cfg.NormalizeValues {
 			vn = newValueScale(adv.Return)
@@ -452,6 +512,9 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint, progress 
 		entropyMean, kl, epochs, err := optimize(cfg, beta, h, targets, actor, critic, actorStep, criticStep, batchRng)
 		if err != nil {
 			return res, err
+		}
+		if sde != nil {
+			res.SDELogStd = sde.LogStd()
 		}
 		var costMean float64
 		if lg != nil {
@@ -478,7 +541,7 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint, progress 
 			cp, err := (&runState{
 				cfg: cfg, actions: nActs, dim: dim, sizes: sizes, obs: obs, episodeReturn: episodeReturn, res: res,
 				vn: vn, update: update, actorStep: actorStep, criticStep: criticStep,
-				envSrc: envSrc, netSrc: netSrc, batchSrc: batchSrc, e: e, lg: lg,
+				envSrc: envSrc, netSrc: netSrc, batchSrc: batchSrc, e: e, lg: lg, sde: sde,
 			}).checkpoint()
 			if err != nil {
 				return res, err
@@ -516,6 +579,23 @@ func (c Config) withDefaults() (Config, error) {
 	}
 	if c.Lambda == 0 {
 		c.Lambda = 0.95
+	}
+	if c.GSDE && c.Method == TRPO {
+		return c, errors.New("pg: GSDE needs Method PPO or A2C; the trust region of TRPO covers the network's outputs, not the noise parameters")
+	}
+	if c.SDEEvery < -1 || ((c.SDEEvery != 0 || c.SDELogStd != 0) && !c.GSDE) {
+		return c, errors.New("pg: SDEEvery and SDELogStd need GSDE, and SDEEvery must be positive, −1 for one draw per rollout or 0 for the default 8")
+	}
+	if c.GSDE {
+		if c.SDEEvery == 0 {
+			c.SDEEvery = 8
+		}
+		if c.SDELogStd == 0 {
+			c.SDELogStd = -2
+		}
+		if !(c.SDELogStd >= logStdMin && c.SDELogStd <= logStdMax) {
+			return c, fmt.Errorf("pg: SDELogStd %v outside [%v, %v]; −2 is the default", c.SDELogStd, logStdMin, logStdMax)
+		}
 	}
 	if c.Constraint != nil {
 		if c.Method != PPO {

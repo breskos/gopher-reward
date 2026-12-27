@@ -177,3 +177,23 @@ func Assert(t TB, r Report) {
 		t.Errorf("gate %q not met: IQM %.3g, share %.0f %%", r.Criterion.Name, r.IQM.Point, 100*r.Share)
 	}
 }
+
+// Improvement returns the probability that a run with a score from x beats a
+// run with a score from y (higher is better, a tie counts half), with its 95 %
+// bootstrap interval: each resample draws the runs of x and of y with
+// replacement, separately. A comparison "x is better than y" passes when the
+// lower end of the interval is above 0.5. x and y must have the same length.
+func Improvement(x, y []float64) (stats.Interval, error) {
+	if len(x) != len(y) {
+		return stats.Interval{}, fmt.Errorf("gate: %d and %d scores; compare the same seeds", len(x), len(y))
+	}
+	poi := func(m stats.Scores) float64 {
+		p, _ := stats.ProbabilityOfImprovement(stats.Scores{m[0]}, stats.Scores{m[1]})
+		return p
+	}
+	iv, err := stats.Bootstrap(stats.Scores{x, y}, poi, stats.Options{Seed: 1})
+	if err != nil {
+		return stats.Interval{}, fmt.Errorf("gate: %w", err)
+	}
+	return iv, nil
+}

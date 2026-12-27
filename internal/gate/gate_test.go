@@ -146,3 +146,28 @@ func TestAssertLogsAndFails(t *testing.T) {
 		t.Fatal("a failing report did not fail")
 	}
 }
+
+func TestImprovement(t *testing.T) {
+	better := []float64{5, 6, 7, 8, 9}
+	worse := []float64{1, 2, 3, 4, 4.5}
+	iv, err := Improvement(better, worse)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if iv.Point != 1 || iv.Low <= 0.5 {
+		t.Errorf("clear improvement: %+v, want point 1 and a low end above 0.5", iv)
+	}
+	same, err := Improvement(worse, worse)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if same.Point != 0.5 || same.Low > 0.5 {
+		t.Errorf("no improvement: %+v, want point 0.5 and a low end at most 0.5", same)
+	}
+	if _, err := Improvement(better, worse[:2]); err == nil {
+		t.Error("different lengths accepted")
+	}
+	if _, err := Improvement(nil, nil); err == nil {
+		t.Error("no scores accepted")
+	}
+}

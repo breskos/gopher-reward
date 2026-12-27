@@ -1,0 +1,140 @@
+{
+  "version": 1,
+  "capacity": 8,
+  "state_dim": 2,
+  "action_dim": 1,
+  "transitions": [
+    {
+      "state": [
+        0.9,
+        -0.9
+      ],
+      "action": [
+        0
+      ],
+      "reward": 0.75,
+      "next_state": [
+        0.4,
+        0.2
+      ],
+      "done": true,
+      "probability": 0.5,
+      "cost": 0.25
+    },
+    {
+      "state": [
+        0.01,
+        -0.02
+      ],
+      "action": [
+        1
+      ],
+      "reward": 1,
+      "next_state": [
+        0.03,
+        -0.04
+      ],
+      "done": false,
+      "probability": 0.5
+    },
+    {
+      "state": [
+        0.5,
+        0.1
+      ],
+      "action": [
+        2
+      ],
+      "reward": 1.25,
+      "next_state": [
+        -0.2,
+        0.3
+      ],
+      "done": false,
+      "probability": 0.5,
+      "cost": 0.25
+    },
+    {
+      "state": [
+        -0.3,
+        0.8
+      ],
+      "action": [
+        0
+      ],
+      "reward": 1.5,
+      "next_state": [
+        0.05,
+        -0.6
+      ],
+      "done": false,
+      "probability": 0.5
+    },
+    {
+      "state": [
+        0.9,
+        -0.9
+      ],
+      "action": [
+        1
+      ],
+      "reward": 1.75,
+      "next_state": [
+        0.4,
+        0.2
+      ],
+      "done": true,
+      "probability": 0.5,
+      "cost": 0.25
+    },
+    {
+      "state": [
+        0.01,
+        -0.02
+      ],
+      "action": [
+        2
+      ],
+      "reward": 2,
+      "next_state": [
+        0.03,
+        -0.04
+      ],
+      "done": false,
+      "probability": 0.5
+    },
+    {
+      "state": [
+        0.5,
+        0.1
+      ],
+      "action": [
+        0
+      ],
+      "reward": 2.25,
+      "next_state": [
+        -0.2,
+        0.3
+      ],
+      "done": false,
+      "probability": 0.5,
+      "cost": 0.25
+    },
+    {
+      "state": [
+        -0.3,
+        0.8
+      ],
+      "action": [
+        1
+      ],
+      "reward": 2.5,
+      "next_state": [
+        0.05,
+        -0.6
+      ],
+      "done": false,
+      "probability": 0.5
+    }
+  ]
+}

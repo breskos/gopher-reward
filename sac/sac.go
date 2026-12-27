@@ -64,9 +64,18 @@ type Config struct {
 	// sampling of the replay buffer.
 	Seed uint64
 
-	// Critics is the number of critics. Zero takes 2, or 5 with Quantiles. Only
-	// 2 is allowed without Quantiles.
+	// Critics is the number of critics. Zero takes 2, 5 with Quantiles or 10
+	// with REDQ. Only 2 is allowed without Quantiles or REDQ.
 	Critics int
+	// REDQ turns on randomized ensembled double Q-learning (Chen et al. 2021):
+	// Critics scalar critics, each target the minimum over a random subset of
+	// Subset target critics, drawn anew for every sample, and a policy that
+	// follows the mean of all critics. It is meant for many updates per step
+	// (UpdatesPerStep, 20 in the paper). Not with Quantiles or CrossQ.
+	REDQ bool
+	// Subset is the number of target critics whose minimum forms the target with
+	// REDQ. Zero takes 2; it must be at most Critics.
+	Subset int
 	// Quantiles, when positive, turns the critics into truncated quantile critics
 	// (TQC): each outputs this many quantiles, and the target drops the largest
 	// Drop values of each critic. Zero keeps the scalar critics.
@@ -662,8 +671,26 @@ func inputActionGradients(c *nn.Network, xs [][]float64, dim int) ([][]float64, 
 
 // withEnsemble fills in the defaults of the critics and checks them.
 func (c Config) withEnsemble() (Config, error) {
-	if c.Quantiles < 0 || c.Critics < 0 || c.Drop < 0 {
-		return c, errors.New("sac: Quantiles, Critics and Drop must not be negative; 0 takes the default")
+	if c.Quantiles < 0 || c.Critics < 0 || c.Drop < 0 || c.Subset < 0 {
+		return c, errors.New("sac: Quantiles, Critics, Drop and Subset must not be negative; 0 takes the default")
+	}
+	if c.Subset != 0 && !c.REDQ {
+		return c, errors.New("sac: Subset needs REDQ; set REDQ or leave Subset at 0")
+	}
+	if c.REDQ {
+		if c.Quantiles > 0 || c.CrossQ {
+			return c, errors.New("sac: REDQ takes scalar critics with targets; it cannot be combined with Quantiles or CrossQ")
+		}
+		if c.Critics == 0 {
+			c.Critics = 10
+		}
+		if c.Subset == 0 {
+			c.Subset = 2
+		}
+		if c.Critics < 2 || c.Subset > c.Critics {
+			return c, fmt.Errorf("sac: REDQ needs at least 2 critics and a Subset of at most Critics, got %d critics and a subset of %d; the paper takes 10 and 2", c.Critics, c.Subset)
+		}
+		return c, nil
 	}
 	if c.Quantiles == 0 {
 		if c.Drop != 0 {
@@ -690,8 +717,9 @@ func (c Config) withEnsemble() (Config, error) {
 	return c, nil
 }
 
-// ensembleOn reports whether the run uses the ensemble variants (TQC or CrossQ).
-func (c Config) ensembleOn() bool { return c.Quantiles > 0 || c.CrossQ }
+// ensembleOn reports whether the run uses the ensemble variants (TQC, CrossQ or
+// REDQ).
+func (c Config) ensembleOn() bool { return c.Quantiles > 0 || c.CrossQ || c.REDQ }
 
 func (c Config) withDefaults(dim int) (Config, error) {
 	if c.CheckpointEvery < 0 {
@@ -701,8 +729,8 @@ func (c Config) withDefaults(dim int) (Config, error) {
 		return c, errors.New("sac: CheckpointEvery needs OnCheckpoint, which receives the checkpoints")
 	}
 	if c.Constraint != nil {
-		if c.Quantiles > 0 || c.CrossQ {
-			return c, errors.New("sac: a Constraint is not supported with quantile critics or CrossQ yet")
+		if c.ensembleOn() {
+			return c, errors.New("sac: a Constraint is not supported with quantile critics, CrossQ or REDQ yet")
 		}
 		cc, err := c.Constraint.withDefaults()
 		if err != nil {

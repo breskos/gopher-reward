@@ -19,7 +19,6 @@ Numbers are from one run on darwin/arm64, Go 1.24. Tests counts are the `Test`, 
 | `envs` | Example environments: cart-pole, pendulum, mountain car, grid goal, point goal, sparse grid, memory, bandit, chain, dials | 66 | 97.6 % | [environments](environments.md) |
 | `eval` | Evaluation of a policy over episodes | 14 | 98.0 % | [evaluation](evaluation.md) |
 | `export` | ONNX export and reading of dense, GRU and LSTM networks | 22 | 95.9 % | [tooling](tooling.md) |
-| `gail` | Generative adversarial imitation learning | 12 | 96.4 % | [gail](gail.md) |
 | `her` | Hindsight experience replay for TD3, SAC and DQN | 15 | 100.0 % | [her](her.md) |
 | `metrics` | Counters, gauges, histograms, function-backed instruments; registry; text exposition handler | 11 | 97.3 % | [metrics](metrics.md) |
 | `offline` | Behaviour cloning, MARWIL, CQL, IQL, BCQ, continuous IQL | 24 | 96.1 % | [offline](offline.md) |
@@ -76,7 +75,7 @@ A gate is a declared check with a threshold fixed before the run; the method and
 | v0.37 | gSDE on the pendulum | met; the default Gaussian is better, reported |
 | method 2 | PPO, A2C, TRPO (two tasks), observation offset, DQN, `KeepBest`, branching DQN, TD3, DDPG, SAC | met (DQN at the margin) |
 | method 2 | CrossQ faster than SAC | not met (0.74 [0.48, 0.95]) |
-| method 2 | HER, ARS, GAIL | HER (four gates) and ARS on the pendulum met; ARS on cart-pole and GAIL not met in version 2 (bugs, fixed), met in version 3 on the seeds 111 to 120 (GAIL at the margin) |
+| method 2 | HER, ARS | HER (four gates) and ARS on the pendulum met; ARS on cart-pole not met in version 2 (a bug, fixed), met in version 3 on the seeds 111 to 120 |
 
 ## Test kinds
 

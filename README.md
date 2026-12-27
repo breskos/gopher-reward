@@ -14,12 +14,12 @@
 
 | Area | Works | Not yet, or with a known limit | Guide |
 | --- | --- | --- | --- |
-| Main learners on ten seeds (method 2) | PPO, A2C, TRPO, DQN, SAC, TD3, DDPG, HER and ARS meet their gates on ten seeds used once; DQN at the margin (seven of ten), every seed with `KeepBest`; ARS on cart-pole and GAIL after bug fixes, in version 3 on fresh seeds (GAIL at the margin) | GAIL still ends far from the expert on three of ten seeds; "CrossQ is faster than SAC" is not met (an effect of about 10 %) | [gates](docs/gates.md) |
+| Main learners on ten seeds (method 2) | PPO, A2C, TRPO, DQN, SAC, TD3, DDPG, HER and ARS meet their gates on ten seeds used once; DQN at the margin (seven of ten), every seed with `KeepBest`; ARS on cart-pole after a bug fix, in version 3 on fresh seeds | "CrossQ is faster than SAC" is not met (an effect of about 10 %) | [gates](docs/gates.md) |
 | Agents in production: decisions per request, delayed rewards, drift, guarded policy swap, metrics | Yes (v0.1 to v0.19, metrics in v0.34) | Counts of `agent.Stats` start at zero after a load | [agents](docs/agents.md) |
 | Judging an algorithm on several seeds (v0.21) | Interquartile mean, stratified bootstrap intervals, performance profiles, probability of improvement | Plots are not included | [stats](docs/stats.md) |
 | Off-policy evaluation (v0.22) | Importance sampling, self-normalized, sequential doubly robust, fitted Q evaluation; the chain gate is met | Confidence intervals for the sequential estimators are bootstrap intervals over episodes | [ope](docs/ope.md) |
 | Observation normalization (v0.23) | Running statistics saved with the policy, frozen for serving | The scaling gate's first clause is not met (PPO also solves the scaled cart-pole without normalization); the shifted-input gate is met | [normalization](docs/normalization.md) |
-| Checkpoints and resume (v0.24) | PPO, A2C, TRPO, DQN (all variants, branching too), SAC and TD3 resume bit for bit on the same platform; the replay log, the networks, the optimizers and the random sources are saved | Without an environment snapshot a resume starts a new episode; recurrent PPO, GAIL, ARS and the offline learners have no checkpoints | [checkpoints](docs/checkpoints.md) |
+| Checkpoints and resume (v0.24) | PPO, A2C, TRPO, DQN (all variants, branching too), SAC and TD3 resume bit for bit on the same platform; the replay log, the networks, the optimizers and the random sources are saved | Without an environment snapshot a resume starts a new episode; recurrent PPO, ARS and the offline learners have no checkpoints | [checkpoints](docs/checkpoints.md) |
 | Constrained learning (v0.25) | PPO and SAC with a cost per step, a limit, and a PID-controlled Lagrange multiplier; costs of the action. Gates with binding limits met: PPO keeps 4.1 against a limit of 10 (43.5 without), SAC 39.2 against 40 (77.4 without), both without losing return | PPO during training, with its stochastic policy, loses return near the limit (gate v2, return clause not met); only PPO and SAC | [constraints](docs/constraints.md) |
 | Structured spaces (v0.26) | `MultiDiscrete`, `MultiBinary`, `Dict`, `Tuple` with one-hot encoding; branching DQN and PPO, A2C and TRPO on multi-discrete actions (gates met) | Action masks do not combine with multi-discrete actions | [spaces](docs/spaces.md), [branching](docs/branching.md) |
 | Rainbow preset (v0.27) | `dqn.Rainbow()`: double, dueling, n-step, noisy, prioritized, quantile networks | Gate met at the margin (IQM 457 against 400, 7 of 10 seeds); prioritized replay alone is as good on cart-pole | [dqn](docs/dqn.md) |
@@ -101,7 +101,6 @@ These are listed in [IDEAS.md](IDEAS.md) with the reason and what would have to 
 - **Exploration:** state-dependent noise (gSDE) for PPO and A2C, and a novelty bonus by random network distillation for any learner. [Guide](docs/exploration.md)
 - **Asynchronous actors** with a V-trace learner, which report their policy lag and throughput. [Guide](docs/async.md)
 - **Goals:** hindsight experience replay for TD3, SAC and DQN, online and offline. [Guide](docs/her.md)
-- **Imitation:** GAIL with TRPO or PPO. [Guide](docs/gail.md)
 
 ### Rewards and environments
 
@@ -202,7 +201,7 @@ if errors.Is(err, pg.ErrConfig) {
 s, err := eval.Run(ctx, e, res.Policy(), eval.Config{Episodes: 100, Seed: 1})
 ```
 
-The same holds for `dqn`, `sac`, `td3`, `ars`, `gail`, `async`, `offline` and
+The same holds for `dqn`, `sac`, `td3`, `ars`, `async`, `offline` and
 `recurrent`; a recurrent policy keeps its state across an episode and is run
 with `eval.RunStateful`. Streams are written and read with `Write` and `Read`,
 files with `Save` and `Load`.

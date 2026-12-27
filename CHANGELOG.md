@@ -1,6 +1,15 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [Unreleased] v0.39.0
+
+### Removed
+- **`gail`**, with `examples/gail` and its guide. Without a gradient penalty on
+  the discriminator, which needs second derivatives that gopher-learn will not
+  provide, the imitator stayed unstable across seeds: version 3 of its gate met
+  only at the margin, with three of ten seeds far from the expert. Its results
+  stay in [docs/gates.md](docs/gates.md) and the roadmap as the record.
+
 ## [Unreleased] v0.38.0, one shape for every learner; gate fixes
 
 **Breaking.** The proposals of the [API review](docs/api-review.md) are in,
@@ -234,7 +243,7 @@ No breaking API changes. New packages `async`, `rnd` and `tune`; new learners an
 ## [Unreleased] GAIL
 
 ### Added
-- **`gail` package:** generative adversarial imitation learning. `gail.Collect` records an expert's state-action pairs; `gail.Train` runs `pg.Train` on the environment with the discriminator's reward −log(1 − D(s, a)) and updates the discriminator after every rollout. Guide: [docs/gail.md](docs/gail.md).
+- **`gail` package:** generative adversarial imitation learning. `gail.Collect` records an expert's state-action pairs; `gail.Train` runs `pg.Train` on the environment with the discriminator's reward −log(1 − D(s, a)) and updates the discriminator after every rollout. (The guide was removed with the package in v0.39.)
 - Gate: on the pendulum, a TRPO imitator reaches the expert's return within 50 on seeds 1 to 3 (differences +7, −35 and −18).
 
 ### Known limits

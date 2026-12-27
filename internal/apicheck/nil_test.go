@@ -9,7 +9,6 @@ import (
 
 	"github.com/breskos/gopher-reward/ars"
 	"github.com/breskos/gopher-reward/dqn"
-	"github.com/breskos/gopher-reward/gail"
 	"github.com/breskos/gopher-reward/pg"
 	"github.com/breskos/gopher-reward/recurrent"
 	"github.com/breskos/gopher-reward/rnd"
@@ -57,7 +56,6 @@ func TestEntryPointsRejectANilEnvironment(t *testing.T) {
 	})
 	try(t, "recurrent.TrainDQN", func() error { _, err := recurrent.TrainDQN(ctx, nil, recurrent.DQNConfig{TotalSteps: 10}); return err })
 	try(t, "rnd.Wrap", func() error { b, _ := rnd.New(2, rnd.Config{}); _, err := rnd.Wrap(nil, b); return err })
-	try(t, "gail.Train", func() error { _, err := gail.Train(ctx, nil, gail.Demonstrations{}, gail.Config{}); return err })
 	try(t, "ars.Train", func() error { _, err := ars.Train(ctx, nil, ars.Config{}); return err })
 	try(t, "pg.Resume", func() error {
 		_, err := pg.Resume(ctx, nil, pg.Config{Method: pg.PPO, TotalSteps: 10}, &pg.Checkpoint{})

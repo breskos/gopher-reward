@@ -31,7 +31,7 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | v0.15.0 | Performance: benchmarks, allocation budget, profiles | done (allocations per step down 62–74 % for SAC, TD3, DQN; the comparison with other frameworks is kept outside the repository) |
 | v0.16.0 | Sample-efficient SAC variants: TQC and CrossQ | partly met: CrossQ with Adam β₁ 0.5 and 256 units is faster than SAC on the pendulum (fresh seeds, 4,733 against 5,600 steps); on the mountain car it is equal, not faster; TQC is not faster; the default CrossQ is slower |
 | v0.17.0 | Trust region and gradient-free: TRPO and ARS | ARS gates met (cart-pole version 3 after the zero start, every seed 500); TRPO gate met with the reward scaled by 0.1; without the scaling three of five fresh seeds miss −200 |
-| v0.18.0 | Imitation with demonstrations: GAIL | done: gate version 3 met at the margin after the optimizer fix (IQM −33 against −50, 70 % of seeds); some seeds still end far from the expert |
+| v0.18.0 | Imitation with demonstrations: GAIL | removed in v0.39: gate version 3 was met at the margin after the optimizer fix (IQM −33 against −50, 70 % of seeds), but some seeds ended far from the expert, and the remedy needs second derivatives that gopher-learn will not provide |
 | v0.19.0 | Goal-conditioned learning: HER | done: online hook for td3, sac and dqn (gates met on fresh seeds), offline for td3 |
 | v0.20.0 | Documentation and guides, before the release | release candidate: the breakdown below lists what is open; v1.0 waits for it |
 | v0.21.0 | Evaluation across seeds: IQM, bootstrap intervals, performance profiles | done |
@@ -52,7 +52,8 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | v0.36.0 | Random network distillation for exploration | done: `rnd` with `DecaySteps` and `envs.SparseGrid`; gate version 2 met at the margin (7 of 10 seeds reach the goal; the bonus finds it sooner, 0.80 [0.52, 1.00]) |
 | v0.37.0 | State-dependent exploration for Gaussian policies | done: `pg.Config.GSDE`; gradients checked, pendulum gate met (IQM −173); not better than the default (−159), reported |
 | v0.38.0 | One shape for every learner | done: `Train(ctx, env, Config)` with `Config.Progress`, `Result.Policy()`, `ErrConfig`, `Write`/`Read` and `Save`/`Load`; the proposals of the API review |
-| v1.0.0 | Stable API | planned after v0.37.0 and the API review; no version is 1.0 until the breakdown is done |
+| v0.39.0 | gopher-learn v1.0; CrossQ with batch normalization | in progress: GAIL removed; waits for gopher-learn v1.0 |
+| v1.0.0 | Stable API | planned after v0.39.0; no version is 1.0 until the breakdown is done |
 
 Performance and efficiency are gates of every version, not only of v0.15: each new algorithm comes with an allocation check per step and a benchmark in `bench_test.go` (see v0.15).
 
@@ -221,7 +222,9 @@ Goal: measured efficiency, not claims. The numbers go into the documentation and
 
 ## v0.18.0 — Imitation with demonstrations
 
-- **Done:** GAIL in `gail`: a discriminator trained on the expert's and the policy's state-action pairs, updated after every rollout of `pg.Train`; the policy is trained with TRPO or PPO on the reward −log(1 − D). Guide: [docs/gail.md](docs/gail.md).
+**Removed in v0.39.** The package `gail`, its example and its guide are gone: without a gradient penalty on the discriminator, which needs second derivatives that gopher-learn will not provide, the imitator stayed unstable across seeds: version 3 of its gate met only at the margin, with three of ten seeds far from the expert. The results below stay as the record.
+
+- **Done:** GAIL in `gail`: a discriminator trained on the expert's and the policy's state-action pairs, updated after every rollout of `pg.Train`; the policy is trained with TRPO or PPO on the reward −log(1 − D). (The guide was removed with the package in v0.39.)
 - **Gate met:** on the pendulum, a TRPO imitator reaches the expert's return within 50 on seeds 1 to 3 (differences +7, −35 and −18).
 - **Gate version 2 (method 2), not met:** on the seeds 101 to 110 the difference to the expert has an IQM of −66.4 against −50; seven seeds are within 50, three far off (−706, −497, −190).
 - **Open, not solved:** GAIL is unstable across seeds. On the tuning seeds 11 to 16, six discriminator settings were tried. Seed 15 fails under every one, 326 to 1177 below its expert (return −167); the others are mostly within 50 of the expert. Clipping the logit of the discriminator did not help. Normalized returns for the policy learner make seed 15 better but the others worse (mean absolute difference 81 to 193), and 300,000 policy steps bring seed 15 to −94 but drop seed 16 to −215. Remedies that are not built: a gradient penalty (needs second derivatives, which gopher-learn does not have), more demonstrations, and a check of their coverage.
@@ -426,6 +429,11 @@ Goal: exploration noise that depends on the state, not one fixed noise per dimen
 - **Done:** the proposals 2 to 9 of the [API review](docs/api-review.md): progress in the configuration of every learner, `Policy()` on every result, `eval.RunStateful` for recurrent policies, `ErrConfig` in every package with a configuration, `Write`/`Read` for streams and `Save`/`Load` for paths, `dqn.Config.Tau`, `TotalSteps` in `offline`, `ope.Probabilities` and `ope.FQE` with a context. No deprecated aliases, since nothing was released; the [change log](CHANGELOG.md) has the migration table.
 - **Done:** the gates that were not met were diagnosed. ARS and GAIL had bugs (a random start of the linear policy; a new Adam optimizer at every discriminator step), RND a design flaw (a constant positive bonus), the asynchronous gate tested a scenario the package is not for. Each is fixed and met in a new version on the seeds 111 to 120 ([gates](docs/gates.md)).
 - **Open:** CrossQ is not shown faster than SAC; the effect is about 10 % and needs batch norm in gopher-learn or more seeds.
+
+## v0.39.0 — gopher-learn v1.0
+
+- **Done:** GAIL removed (package, example, guide). Without a gradient penalty on the discriminator, which needs second derivatives that gopher-learn will not provide, it stayed unstable across seeds. Its results stay in [docs/gates.md](docs/gates.md) and in the v0.18 section above.
+- **Planned:** `go.mod` on gopher-learn v1.0; CrossQ with batch normalization as in the paper, and a version 3 of its gate, declared before it runs, on fresh seeds.
 
 ## v1.0.0 — Stable API
 

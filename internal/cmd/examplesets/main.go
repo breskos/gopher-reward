@@ -42,7 +42,6 @@ var examples = []example{
 	{"recurrent", "recurrent", nil},
 	{"ars", "ars", nil},
 	{"her", "her", nil},
-	{"gail", "gail", nil},
 	{"td3", "td3", nil},
 	{"offline", "offline", nil},
 	{"masks", "masks", nil},

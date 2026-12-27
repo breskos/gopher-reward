@@ -118,4 +118,4 @@ the 1.0 readers must load the files of the last 0.x version.
 
 - Resuming in the middle of a rollout, or in the middle of an episode without an environment snapshot (the episode starts again).
 - Saving the normalization statistics inside the checkpoint.
-- Checkpoints for the recurrent policies (`recurrent`), GAIL, ARS and the offline learners.
+- Checkpoints for the recurrent policies (`recurrent`), ARS and the offline learners.

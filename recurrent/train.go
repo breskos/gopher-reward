@@ -61,6 +61,12 @@ type Config struct {
 	// Progress, when not nil, is called after every update. It runs on the
 	// training goroutine; a slow callback slows the run.
 	Progress func(Iteration)
+	// CheckpointEvery, when positive, takes a checkpoint after every that many
+	// updates and passes it to OnCheckpoint. Resume continues the run from it.
+	CheckpointEvery int
+	// OnCheckpoint receives the checkpoints; an error it returns ends the run
+	// and is returned. It must be set when CheckpointEvery is positive.
+	OnCheckpoint func(*Checkpoint) error
 }
 
 // Result holds the trained policy.
@@ -112,6 +118,12 @@ func (c Config) withDefaults() (Config, error) {
 	deff(&c.MaxGradNorm, 0.5)
 	if c.EntropyCoef < 0 {
 		c.EntropyCoef = 0
+	}
+	if c.CheckpointEvery < 0 {
+		return c, errors.New("recurrent: CheckpointEvery must not be negative; zero takes no checkpoints")
+	}
+	if c.CheckpointEvery > 0 && c.OnCheckpoint == nil {
+		return c, errors.New("recurrent: CheckpointEvery needs OnCheckpoint, which receives the checkpoints")
 	}
 	if c.Hidden < 1 || c.EpisodesPerUpdate < 1 || c.Epochs < 1 || c.MiniBatch < 1 {
 		return c, errors.New("recurrent: Hidden, EpisodesPerUpdate, Epochs and MiniBatch must be positive; the hidden size, the episodes per update, the passes over them and the minibatch size")
@@ -176,6 +188,20 @@ func rollout(e env.Env, pol cell, rng *rand.Rand) ([]step, error) {
 // clipped policy-gradient and value steps over minibatches of whole episodes,
 // back-propagated through time.
 func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
+	return train(ctx, e, cfg, nil)
+}
+
+// Resume continues the run of the checkpoint with the same configuration and an
+// environment of the same kind, and gives the same result as a run that was
+// never interrupted.
+func Resume(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result, error) {
+	if from == nil {
+		return nil, errors.New("recurrent: Resume needs a checkpoint; use Train to start a run")
+	}
+	return train(ctx, e, cfg, from)
+}
+
+func train(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result, error) {
 	if e == nil {
 		return nil, errors.New("recurrent: Train needs an environment; pass the environment to learn in")
 	}
@@ -184,13 +210,14 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 		return nil, cfgerr.Wrap(ErrConfig, err)
 	}
 	if box, ok := e.ActionSpace().(space.Box); ok {
-		return trainBox(ctx, e, box, cfg)
+		return trainBox(ctx, e, box, cfg, from)
 	}
 	d, ok := e.ActionSpace().(space.Discrete)
 	if !ok {
 		return nil, errors.New("recurrent: the action space must be discrete or a Box; other spaces are not supported")
 	}
-	rng := rand.New(rand.NewPCG(cfg.Seed, 11))
+	src := rand.NewPCG(cfg.Seed, 11)
+	rng := rand.New(src)
 	obs0, err := e.Reset(rng)
 	if err != nil {
 		return nil, fmt.Errorf("recurrent: reset: %w", err)
@@ -207,6 +234,12 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 	valOpt := newAdam(val, cfg.LearningRate)
 
 	res := &Result{Net: pol.(Policy)}
+	r := run{cell: cfg.Cell, pol: pol, val: val, polOpt: polOpt, valOpt: valOpt, src: src, res: res}
+	if from != nil {
+		if err := r.restore(from, cfg); err != nil {
+			return nil, err
+		}
+	}
 	for res.Steps < cfg.TotalSteps {
 		if err := ctx.Err(); err != nil {
 			return res, err
@@ -230,7 +263,9 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 		if err := update(eps, n, pol, val, cfg, polOpt, valOpt, rng); err != nil {
 			return res, err
 		}
-		reportIteration(cfg.Progress, res, len(eps))
+		if err := r.after(cfg, len(eps)); err != nil {
+			return res, err
+		}
 	}
 	return res, nil
 }

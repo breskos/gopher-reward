@@ -24,10 +24,11 @@ type cstep struct {
 // as in the usual PPO implementations). The clipped surrogate and GAE are those of
 // the discrete case; the gradient with respect to the mean is the score
 // (a − μ)/σ², and with respect to the log deviation (z² − 1), where z = (a − μ)/σ.
-func trainBox(ctx context.Context, e env.Env, box space.Box, cfg Config) (*Result, error) {
+func trainBox(ctx context.Context, e env.Env, box space.Box, cfg Config, from *Checkpoint) (*Result, error) {
 	low, high := box.Low(), box.High()
 	dim := box.Dim()
-	rng := rand.New(rand.NewPCG(cfg.Seed, 11))
+	src := rand.NewPCG(cfg.Seed, 11)
+	rng := rand.New(src)
 	obs0, err := e.Reset(rng)
 	if err != nil {
 		return nil, fmt.Errorf("recurrent: reset: %w", err)
@@ -46,6 +47,12 @@ func trainBox(ctx context.Context, e env.Env, box space.Box, cfg Config) (*Resul
 	stdOpt := newVecAdam(dim, cfg.LearningRate)
 
 	res := &Result{Net: pol.(Policy), LogStd: logStd, Low: low, High: high}
+	r := run{cell: cfg.Cell, pol: pol, val: val, polOpt: polOpt, valOpt: valOpt, logStd: logStd, stdOpt: stdOpt, src: src, res: res}
+	if from != nil {
+		if err := r.restore(from, cfg); err != nil {
+			return nil, err
+		}
+	}
 	for res.Steps < cfg.TotalSteps {
 		if err := ctx.Err(); err != nil {
 			return res, err
@@ -69,7 +76,9 @@ func trainBox(ctx context.Context, e env.Env, box space.Box, cfg Config) (*Resul
 		if err := updateBox(eps, n, pol, val, logStd, cfg, polOpt, valOpt, stdOpt, rng); err != nil {
 			return res, err
 		}
-		reportIteration(cfg.Progress, res, len(eps))
+		if err := r.after(cfg, len(eps)); err != nil {
+			return res, err
+		}
 	}
 	return res, nil
 }

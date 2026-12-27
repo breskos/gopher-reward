@@ -535,7 +535,7 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 			}
 			if in != nil {
 				nextInt := 0.0
-				if !(in.cfg.Episodic && st.Terminated) {
+				if !in.cfg.Episodic || !st.Terminated {
 					if nextInt, err = in.value(pred, st.Observation); err != nil {
 						return res, err
 					}

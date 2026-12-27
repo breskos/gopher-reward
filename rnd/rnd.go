@@ -16,6 +16,9 @@
 // the error. The paper keeps the intrinsic return apart from the extrinsic one
 // with a second value head and treats it as non-episodic; here the bonus is
 // added to the reward, a simplification that keeps every learner unchanged.
+//
+// Experimental: the gate on the sparse grid is met only at the margin
+// (docs/gates.md).
 package rnd
 
 import (
@@ -283,13 +286,21 @@ func (w *Env) Reset(rng *rand.Rand) ([]float64, error) {
 // Step steps the inner environment and adds Coef times the bonus of the next
 // observation to the reward.
 func (w *Env) Step(action []float64) (env.Step, error) {
+	st, add, err := w.step(action)
+	st.Reward += add
+	return st, err
+}
+
+// step steps the inner environment, trains the predictor on the next
+// observation and returns the bonus times the current Coef.
+func (w *Env) step(action []float64) (env.Step, float64, error) {
 	st, err := w.Env.Step(action)
 	if err != nil {
-		return st, err
+		return st, 0, err
 	}
 	bonus, err := w.bonus.Observe(st.Observation)
 	if err != nil {
-		return st, err
+		return st, 0, err
 	}
 	w.Extrinsic += st.Reward
 	coef := w.bonus.cfg.Coef
@@ -298,6 +309,44 @@ func (w *Env) Step(action []float64) (env.Step, error) {
 	}
 	add := coef * bonus
 	w.Intrinsic += add
-	st.Reward += add
-	return st, nil
+	return st, add, nil
 }
+
+// WrapIntrinsic returns e with the bonus reported apart from the reward: the
+// reward stays the task's own, and LastIntrinsic gives the bonus of the last
+// step, times Coef (see env.IntrinsicReporter). A learner with a value head of
+// its own for the bonus uses it, as pg.Config.Intrinsic does; the paper keeps
+// the two returns apart in this way. The observation space must be a Box.
+func WrapIntrinsic(e env.Env, b *Bonus) (*IntrinsicEnv, error) {
+	w, err := Wrap(e, b)
+	if err != nil {
+		return nil, err
+	}
+	return &IntrinsicEnv{Env: w}, nil
+}
+
+// IntrinsicEnv is an environment that reports the exploration bonus apart from
+// its reward. Extrinsic and Intrinsic of the embedded Env hold the two returns
+// of the episode in progress.
+type IntrinsicEnv struct {
+	*Env
+	last float64
+}
+
+// Reset starts an episode of the inner environment.
+func (w *IntrinsicEnv) Reset(rng *rand.Rand) ([]float64, error) {
+	w.last = 0
+	return w.Env.Reset(rng)
+}
+
+// Step steps the inner environment; its reward is left as it is, and the bonus
+// of the next observation, times Coef, is kept for LastIntrinsic.
+func (w *IntrinsicEnv) Step(action []float64) (env.Step, error) {
+	st, add, err := w.step(action)
+	w.last = add
+	return st, err
+}
+
+// LastIntrinsic returns the bonus of the last step, times Coef; zero after a
+// reset.
+func (w *IntrinsicEnv) LastIntrinsic() float64 { return w.last }

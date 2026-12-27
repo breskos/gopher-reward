@@ -129,13 +129,18 @@ func (l *lagrange) combine(gamma, lambda float64, adv []float64) error {
 // fit trains the cost critic on the rollout's observations and cost returns for
 // epochs passes over minibatches in random order.
 func (l *lagrange) fit(epochs, miniBatch int, rng *rand.Rand) error {
-	steps := l.buf.Steps()
+	return fitValues(l.critic, l.step, l.buf.Steps(), l.targets, epochs, miniBatch, rng)
+}
+
+// fitValues trains critic on the observations of steps and the returns in
+// targets for epochs passes over minibatches in random order.
+func fitValues(critic *nn.Network, step nn.Step, steps []rollout.Step, targets []float64, epochs, miniBatch int, rng *rand.Rand) error {
 	n := len(steps)
 	xs := make([][]float64, n)
 	ys := make([][]float64, n)
 	for i, s := range steps {
 		xs[i] = s.Obs
-		ys[i] = []float64{l.targets[i]}
+		ys[i] = []float64{targets[i]}
 	}
 	for range epochs {
 		perm := rng.Perm(n)
@@ -147,7 +152,7 @@ func (l *lagrange) fit(epochs, miniBatch int, rng *rand.Rand) error {
 				mbX = append(mbX, xs[k])
 				mbY = append(mbY, ys[k])
 			}
-			if _, err := l.critic.TrainBatchWith(mbX, mbY, l.step); err != nil {
+			if _, err := critic.TrainBatchWith(mbX, mbY, step); err != nil {
 				return err
 			}
 		}

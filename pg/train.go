@@ -128,6 +128,11 @@ type Config struct {
 	// with a Lagrange multiplier. The environment must report a cost (see
 	// env.WithCost). Nil trains without a constraint.
 	Constraint *Constraint
+	// Intrinsic trains a value head of its own for an intrinsic reward that the
+	// environment reports apart from its reward, such as the bonus of
+	// rnd.WrapIntrinsic (see env.IntrinsicReporter). Nil trains on the reward
+	// alone. Not with checkpoints yet.
+	Intrinsic *Intrinsic
 
 	// GSDE turns on state-dependent exploration for a Box action space, with PPO
 	// or A2C: the actor gives only the mean, and the noise is a matrix applied to
@@ -135,6 +140,9 @@ type Config struct {
 	// then every SDEEvery steps (see sde.go). Within a draw the same state gives
 	// the same action, so the exploration is smooth in time. The log standard deviations are learned
 	// parameters of their own, in Result.SDELogStd.
+	//
+	// Experimental: its pendulum gate is met, but the default Gaussian is better
+	// there (docs/exploration.md).
 	GSDE bool
 	// SDEEvery is the number of steps between two draws of the noise with GSDE.
 	// Zero takes 8; −1 draws it once per rollout. On the pendulum (reward scaled
@@ -172,6 +180,9 @@ type Iteration struct {
 	// Lambda is the Lagrange multiplier after this update; zero without a
 	// Constraint.
 	Lambda float64
+	// Intrinsic is the mean intrinsic reward per step of this rollout; zero
+	// without Config.Intrinsic.
+	Intrinsic float64
 }
 
 // Result is the outcome of a run.
@@ -274,6 +285,17 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 		}
 		cost = r
 	}
+	var reporter env.IntrinsicReporter
+	if cfg.Intrinsic != nil {
+		r, ok := e.(env.IntrinsicReporter)
+		if !ok {
+			return nil, errors.New("pg: Intrinsic needs an environment that reports an intrinsic reward; wrap it with rnd.WrapIntrinsic")
+		}
+		if from != nil {
+			return nil, errors.New("pg: Intrinsic does not support a resume from a checkpoint yet")
+		}
+		reporter = r
+	}
 
 	envSrc := rand.NewPCG(cfg.Seed, 101)
 	netSrc := rand.NewPCG(cfg.Seed, 202)
@@ -291,8 +313,9 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 		actorStep     nn.Step
 		criticStep    nn.Step
 		episodeReturn float64
-		lg            *lagrange // nil without a Constraint
-		sde           *sdeState // nil without GSDE
+		lg            *lagrange  // nil without a Constraint
+		sde           *sdeState  // nil without GSDE
+		in            *intrinsic // nil without Intrinsic
 	)
 	if from == nil {
 		obs, err = e.Reset(envRng)
@@ -328,6 +351,14 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 				return nil, fmt.Errorf("pg: cost critic: %w", err)
 			}
 			lg = newLagrange(*cfg.Constraint, costCritic, nn.Step{Optimizer: nn.DefaultAdam(), LearningRate: cfg.LearningRate, ClipNorm: cfg.MaxGradNorm, Rand: netRng})
+		}
+		if cfg.Intrinsic != nil {
+			intCritic, err := newCritic(len(obs), cfg.Hidden, netRng)
+			if err != nil {
+				return nil, fmt.Errorf("pg: intrinsic critic: %w", err)
+			}
+			in = &intrinsic{cfg: *cfg.Intrinsic, rep: reporter, critic: intCritic,
+				step: nn.Step{Optimizer: nn.DefaultAdam(), LearningRate: cfg.LearningRate, ClipNorm: cfg.MaxGradNorm, Rand: netRng}}
 		}
 	} else {
 		obs, res, vn, update, episodeReturn, actorStep, criticStep, err = restoreRun(e, cfg, nActs, dim, sizes, from, envSrc, netSrc, batchSrc, netRng)
@@ -393,6 +424,13 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 			costValue := 0.0
 			if lg != nil {
 				costValue, err = lg.value(pred, obs)
+				if err != nil {
+					return res, err
+				}
+			}
+			intValue := 0.0
+			if in != nil {
+				intValue, err = in.value(pred, obs)
 				if err != nil {
 					return res, err
 				}
@@ -486,6 +524,17 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 					return res, err
 				}
 			}
+			if in != nil {
+				nextInt := 0.0
+				if !(in.cfg.Episodic && st.Terminated) {
+					if nextInt, err = in.value(pred, st.Observation); err != nil {
+						return res, err
+					}
+				}
+				if err := in.add(step, in.rep.LastIntrinsic(), intValue, nextInt, st.Done()); err != nil {
+					return res, err
+				}
+			}
 			if cfg.ActionMask != nil {
 				masks = append(masks, m)
 			}
@@ -508,6 +557,12 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 		}
 		if lg != nil {
 			if err := lg.combine(cfg.Gamma, cfg.Lambda, adv.Advantage); err != nil {
+				return res, err
+			}
+		}
+		var intMean float64
+		if in != nil {
+			if intMean, err = in.combine(cfg.Lambda, adv.Advantage); err != nil {
 				return res, err
 			}
 		}
@@ -537,6 +592,11 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 			costMean = lg.dual()
 			res.Lambda = lg.lambda
 		}
+		if in != nil {
+			if err := in.fit(cfg.Epochs, cfg.MiniBatch, batchRng); err != nil {
+				return res, err
+			}
+		}
 		if cfg.Progress != nil {
 			cfg.Progress(Iteration{
 				Index:      update,
@@ -548,6 +608,7 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 				Epochs:     epochs,
 				Cost:       costMean,
 				Lambda:     res.Lambda,
+				Intrinsic:  intMean,
 			})
 		}
 		if cfg.CheckpointEvery > 0 && update%cfg.CheckpointEvery == 0 {
@@ -619,6 +680,16 @@ func (c Config) withDefaults() (Config, error) {
 			return c, err
 		}
 		c.Constraint = &cc
+	}
+	if c.Intrinsic != nil {
+		ic, err := c.Intrinsic.withDefaults()
+		if err != nil {
+			return c, err
+		}
+		c.Intrinsic = &ic
+		if c.CheckpointEvery > 0 {
+			return c, errors.New("pg: Intrinsic does not support checkpoints yet; set CheckpointEvery to zero")
+		}
 	}
 	if c.CheckpointEvery < 0 {
 		return c, errors.New("pg: CheckpointEvery must not be negative; zero takes no checkpoints")

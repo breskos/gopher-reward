@@ -36,7 +36,7 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | v0.20.0 | Documentation and guides, before the release | release candidate: the breakdown below lists what is open; v1.0 waits for it |
 | v0.21.0 | Evaluation across seeds: IQM, bootstrap intervals, performance profiles | done |
 | v0.22.0 | Sequential off-policy evaluation: per-decision importance sampling, sequential doubly robust, fitted Q evaluation | done |
-| v0.23.0 | Observation normalization with saved statistics | done; the scaling gate's first clause is not met, a second gate with shifted inputs is met |
+| v0.23.0 | Observation normalization with saved statistics | done; the scaling gate's first clause was not met (its premise was wrong), its version 2 with unequal scales and the gate with shifted inputs are met |
 | v0.24.0 | Checkpoints and resume of training runs | done for `pg` (PPO, A2C, TRPO, also on multi-discrete actions), `dqn` (also branching), `sac` and `td3`; the gates are met; coverage of every package is at 95 % or more |
 | v0.25.0 | Constrained reinforcement learning | done: Lagrangian PPO and SAC with a PID multiplier and costs of the action; gates with binding limits met (PPO v3, SAC v2); see [gates](docs/gates.md) |
 | v0.26.0 | Structured spaces | done: the spaces, branching DQN (gate met, checkpoints) and PPO, A2C and TRPO on multi-discrete actions (gate met) |
@@ -439,7 +439,7 @@ Goal: exploration noise that depends on the state, not one fixed noise per dimen
 
 - No breaking changes without a major version, from v1.0.0 on.
 - Review of every exported name and of the `Config` fields before the freeze: done in v0.38 ([API review](docs/api-review.md)); gopher-learn v1.0 is still open.
-- Experimental parts, with the open gates above, marked as such in their doc comments.
+- Experimental parts, with the open gates above, marked as such in their doc comments: done (`sac.Config.CrossQ` and `Quantiles`, `pg.Config.GSDE`, package `rnd`).
 - The changelog lists every breaking change since v0.1.0 with migration notes.
 - The benchmark comparison of v0.15 is current. The comparison stays outside the repository.
 

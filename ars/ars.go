@@ -61,6 +61,12 @@ type Config struct {
 	Seed uint64
 	// Progress, when not nil, is called after every update.
 	Progress func(Iteration)
+	// CheckpointEvery, when positive, takes a checkpoint after every that many
+	// updates and passes it to OnCheckpoint. Resume continues the run from it.
+	CheckpointEvery int
+	// OnCheckpoint receives the checkpoints; an error it returns ends the run
+	// and is returned. It must be set when CheckpointEvery is positive.
+	OnCheckpoint func(*Checkpoint) error
 }
 
 // Iteration reports the progress after one update.
@@ -106,6 +112,21 @@ func (r *Result) Policy() eval.Policy {
 // environments must share their spaces. A discrete action space has one output
 // per action; a Box has one output per action dimension, clipped to the bounds.
 func Train(ctx context.Context, workers []env.Env, cfg Config) (*Result, error) {
+	return run(ctx, workers, cfg, nil)
+}
+
+// Resume continues the run of the checkpoint with the same configuration and
+// environments of the same kind, and gives the same result as a run that was
+// never interrupted: every episode starts from a reset drawn from the seed and
+// the iteration, so no state of the environments is needed.
+func Resume(ctx context.Context, workers []env.Env, cfg Config, from *Checkpoint) (*Result, error) {
+	if from == nil {
+		return nil, errors.New("ars: Resume needs a checkpoint; use Train to start a run")
+	}
+	return run(ctx, workers, cfg, from)
+}
+
+func run(ctx context.Context, workers []env.Env, cfg Config, from *Checkpoint) (*Result, error) {
 	if len(workers) == 0 {
 		return nil, errors.New("ars: at least one environment is needed; pass one environment per worker")
 	}
@@ -125,12 +146,12 @@ func Train(ctx context.Context, workers []env.Env, cfg Config) (*Result, error) 
 	}
 	obsDim := workers[0].ObservationSpace().Dim()
 
-	rng := rand.New(rand.NewPCG(cfg.Seed, 1))
+	src := rand.NewPCG(cfg.Seed, 1)
+	rng := rand.New(src)
 	net, err := newPolicy(obsDim, outDim, cfg.Hidden, rng)
 	if err != nil {
 		return nil, fmt.Errorf("ars: policy: %w", err)
 	}
-	res.Actor = net
 	theta := params(net)
 	if len(cfg.Hidden) == 0 {
 		// A linear policy starts at zero, as in the ARS paper. From random
@@ -141,6 +162,16 @@ func Train(ctx context.Context, workers []env.Env, cfg Config) (*Result, error) 
 		setParams(net, theta)
 	}
 	running := newStats(obsDim)
+	first := 1
+	if from != nil {
+		if net, running, err = from.restore(net, obsDim, outDim, cfg, src); err != nil {
+			return nil, err
+		}
+		theta = params(net)
+		res.Steps = from.Steps
+		first = from.Iterations + 1
+	}
+	res.Actor = net
 	candidates := make([]*nn.Network, len(workers))
 	for w := range candidates {
 		candidates[w] = net.Clone()
@@ -148,7 +179,7 @@ func Train(ctx context.Context, workers []env.Env, cfg Config) (*Result, error) 
 	res.Mean, res.Std = running.meanStd()
 
 	twoN := 2 * cfg.Directions
-	for iter := 1; iter <= cfg.Iterations; iter++ {
+	for iter := first; iter <= cfg.Iterations; iter++ {
 		if err := ctx.Err(); err != nil {
 			return res, err
 		}
@@ -208,6 +239,11 @@ func Train(ctx context.Context, workers []env.Env, cfg Config) (*Result, error) 
 
 		if cfg.Progress != nil {
 			cfg.Progress(Iteration{Index: iter, Steps: res.Steps, MeanReturn: sum / float64(twoN)})
+		}
+		if cfg.CheckpointEvery > 0 && iter%cfg.CheckpointEvery == 0 {
+			if err := cfg.OnCheckpoint(newCheckpoint(iter, res.Steps, net, running, src)); err != nil {
+				return res, err
+			}
 		}
 	}
 	return res, nil
@@ -375,6 +411,10 @@ func (c Config) withDefaults() (Config, error) {
 		return c, errors.New("ars: MinSpread must be finite and not negative; 0 keeps the plain spread")
 	case c.Rollouts < 1:
 		return c, errors.New("ars: Rollouts must be positive; 1 is the default, see docs/ars.md for when more helps")
+	case c.CheckpointEvery < 0:
+		return c, errors.New("ars: CheckpointEvery must not be negative; zero takes no checkpoints")
+	case c.CheckpointEvery > 0 && c.OnCheckpoint == nil:
+		return c, errors.New("ars: CheckpointEvery needs OnCheckpoint, which receives the checkpoints")
 	}
 	return c, nil
 }

@@ -112,5 +112,5 @@ disagreement.
   check with the estimator is the guard.
 - `offline` learns from transitions. Logs of whole episodes are split into transitions
   first; the recurrent variants are not offline yet.
-- Imitation learning from expert demonstrations without rewards (GAIL) is planned for
-  v0.18 and is not in this package yet.
+- Imitation learning from expert demonstrations without rewards is not in the
+  repository. GAIL was built in v0.18 and removed in v0.39: without a gradient penalty on the discriminator, which needs second derivatives that gopher-learn does not provide, the imitator stayed unstable across seeds (version 3 of its gate met only at the margin, three of ten seeds far from the expert).

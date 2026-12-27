@@ -15,7 +15,7 @@ Run them with:
 ```bash
 go test -run xxx -bench . -benchtime=1x ./dqn/ ./sac/ ./td3/ ./pg/ ./recurrent/
 go test -run TrainingAllocationBudget ./dqn/ ./sac/ ./td3/ ./pg/ ./recurrent/
-go test -run AllocationBudget ./pg/ ./ars/ ./gail/ ./her/
+go test -run AllocationBudget ./pg/ ./ars/ ./her/
 ```
 
 ## Allocations: what changed in v0.15
@@ -87,7 +87,6 @@ Where the time goes in the training loops, in order: the batch forward and backw
 | --- | --- | --- | --- |
 | TRPO, pendulum, rollouts of 512 | 15.3 | 23 | `TestTRPOAllocationBudget` |
 | ARS, pendulum, 4 directions | 4.3 | 7 | `TestARSAllocationBudget` |
-| GAIL (TRPO policy, discriminator 64, 64), pendulum, rollouts of 512 | 18.4 | 28 | `TestGAILAllocationBudget` |
 | HER hook, k = 4, on top of TD3 | +27.6 | 40 | `TestHookAllocationBudget` |
 | HER hook, k = 4, on top of DQN, 10 × 10 grid | +34.1 | 40 | `TestDQNHookAllocationBudget` |
 

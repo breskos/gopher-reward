@@ -79,7 +79,7 @@ Every result below is from the confirmation seeds 101 to 110 unless the row says
 | HER: DQN with the hook, grid goal | `her` `TestHERSolvesTheGridGoalWithDQNAndTheHook` | with HER IQM ≥ 0.5; without ≤ 0.295 | **met**: 0.652 [0.59, 0.695] with (90 %; 102 = 0.43), 0.053 without |
 | ARS on cart-pole, linear policy | `ars` `TestARSSolvesCartPole` | return IQM ≥ 475 | **not met** (version 2): IQM 418 [173, 500], 70 % (107, 108, 110 stay at 9 to 10); a bug, see version 3 below |
 | ARS on the pendulum | `ars` `TestARSSolvesPendulum` | return IQM ≥ −200 | **met**: IQM −153 [−153, −153], every seed |
-| GAIL on the pendulum | `gail` `TestGAILMatchesTheExpertOnPendulum` | return minus the expert's IQM ≥ −50 | **not met** (version 2): IQM −66.4 [−297, −27.5], 70 % (102 = −706, 106 = −190, 109 = −497); a bug, see version 3 below |
+| GAIL on the pendulum (removed in v0.39) | `gail` `TestGAILMatchesTheExpertOnPendulum` | return minus the expert's IQM ≥ −50 | **not met** (version 2): IQM −66.4 [−297, −27.5], 70 % (102 = −706, 106 = −190, 109 = −497); a bug, see version 3 below |
 
 ### Versions v0.28 to v0.37, method 2 (declared before their runs)
 
@@ -114,7 +114,7 @@ that computes something wrong:
 | Gate | Test | Version | Threshold | Result |
 | --- | --- | --- | --- | --- |
 | ARS on cart-pole, linear policy | `ars` `TestARSSolvesCartPole` | 3 | return IQM ≥ 475 (as version 2) | **met**: IQM 500, every seed 500 |
-| GAIL on the pendulum | `gail` `TestGAILMatchesTheExpertOnPendulum` | 3 | return minus the expert's IQM ≥ −50 (as version 2) | **met, at the margin**: IQM −33 [−103, −14.6], exactly 70 % (112 = −327, 116 = −58.9, 119 = −124 miss) |
+| GAIL on the pendulum (removed in v0.39) | `gail` `TestGAILMatchesTheExpertOnPendulum` | 3 | return minus the expert's IQM ≥ −50 (as version 2) | **met, at the margin**: IQM −33 [−103, −14.6], exactly 70 % (112 = −327, 116 = −58.9, 119 = −124 miss) |
 | RND on the 20 × 20 sparse grid | `rnd` `TestRNDGate` | 2 | goal reached IQM ≥ 0.5; the bonus finds the goal sooner, lower end > 0.5 | **met, at the margin**: 7 of 10 seeds reach the goal (without the bonus 5); probability of finding it sooner 0.80 [0.52, 1.00], with the bonus found on every seed, without on six |
 | Asynchronous learner | `async` `TestAsyncGate` | 2 | with 200 µs steps four actors ≥ 3 × the steps a second of one; greedy return IQM of four ≥ 0.9 × that of one | **met**: ratio IQM 4.05, every seed (16,250 against 4,015 steps a second); returns IQM 500 against 500, probability that four do better 0.55 [0.40, 0.70], reported |
 
@@ -147,7 +147,7 @@ A threshold on each of a few seeds. The learner gates among them were replaced b
 | Observation normalization, shifted inputs | `pg` `TestObservationOffsetGate` | 1–3 | met |
 | ARS on cart-pole and the pendulum | `ars` `TestARSSolvesCartPole`, `TestARSSolvesPendulum` | 1–3; 61–65 | met (the pendulum after four failed seed sets, recorded in [ARS](ars.md)) |
 | TRPO on cart-pole and the scaled pendulum | `pg` `TestTRPOSolvesCartPole`, `TestTRPOSolvesPendulum` | 1–3 | met; on the unscaled pendulum three of five fresh seeds miss −200 |
-| GAIL on the pendulum | `gail` `TestGAILMatchesTheExpertOnPendulum` | 1–3 | met; tuning seed 15 fails under every setting tried |
+| GAIL on the pendulum (removed in v0.39) | `gail` `TestGAILMatchesTheExpertOnPendulum` | 1–3 | met; tuning seed 15 fails under every setting tried |
 | CrossQ against SAC on the pendulum | `sac` `TestCrossQWithAdamBeta05IsFasterThanSACOnThePendulum` | 81–86 | met for β₁ 0.5 and 256 units; on the mountain car equal, not faster |
 | HER: TD3 online, SAC online, DQN on the grid, offline | `her` gate tests | 41–43; 51–53; 1–3 | met |
 
@@ -155,6 +155,6 @@ Older quality tests (`TestPPOSolvesCartPole`, `TestSACSwingsUpPendulum`, `TestTD
 
 ## Open
 
-- Not met under method 2: CrossQ faster than SAC (0.74 [0.48, 0.95]). The comparison is correct and the effect small (about 10 %); it is not rerun, since a rerun with more seeds would be a new gate chosen after seeing the result. ARS, GAIL, RND and the asynchronous learner were not met in their earlier versions and met in new versions on the seeds 111 to 120, after the fixes above; GAIL and RND at the margin. [open items](open-items.md#2-decisions-on-gates-that-are-not-met-or-met-only-at-the-margin)
+- Not met under method 2: CrossQ faster than SAC (0.74 [0.48, 0.95]). The comparison is correct and the effect small (about 10 %); it is not rerun, since a rerun with more seeds would be a new gate chosen after seeing the result. ARS, GAIL, RND and the asynchronous learner were not met in their earlier versions and met in new versions on the seeds 111 to 120, after the fixes above; GAIL and RND at the margin. GAIL was removed in v0.39 (without a gradient penalty on the discriminator, which needs second derivatives that gopher-learn will not provide, the imitator stayed unstable across seeds: version 3 of its gate met only at the margin, with three of ten seeds far from the expert); its rows stay here as the record. [open items](open-items.md#2-decisions-on-gates-that-are-not-met-or-met-only-at-the-margin)
 - Still under method 1: the sequential estimators of `ope` (50 logs) and the scaling clause of the normalization gate (its premise was wrong).
 - The gates ran on one machine (darwin/arm64). The workflow `Gates` runs one by hand on GitHub; there is no schedule, and the gates have not been run on linux/amd64.

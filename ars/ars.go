@@ -37,8 +37,9 @@ type Config struct {
 	// Noise is the size of the perturbations. Default 0.03.
 	Noise float64
 	// Hidden holds the neurons of the hidden layers of the policy. Nil makes a
-	// linear policy, which is enough for the classic control tasks with a
-	// discrete action space; the pendulum needs hidden layers.
+	// linear policy, which starts at zero as in the ARS paper and is enough for
+	// the classic control tasks with a discrete action space; the pendulum
+	// needs hidden layers, which start from random weights.
 	Hidden []int
 	// Iterations is the number of updates. Default 100.
 	Iterations int
@@ -127,6 +128,14 @@ func Train(ctx context.Context, workers []env.Env, cfg Config, progress func(Ite
 	}
 	res.Actor = net
 	theta := params(net)
+	if len(cfg.Hidden) == 0 {
+		// A linear policy starts at zero, as in the ARS paper. From random
+		// weights one action can be preferred by far more than the
+		// perturbations change, so that every candidate plays the same and the
+		// update is zero for good.
+		clear(theta)
+		setParams(net, theta)
+	}
 	running := newStats(obsDim)
 	candidates := make([]*nn.Network, len(workers))
 	for w := range candidates {

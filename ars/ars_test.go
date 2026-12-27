@@ -10,6 +10,7 @@ import (
 	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/env"
 	"github.com/breskos/gopher-reward/envs"
+	"github.com/breskos/gopher-reward/eval"
 	"github.com/breskos/gopher-reward/space"
 )
 
@@ -316,5 +317,32 @@ func TestActionOfClipsTheBox(t *testing.T) {
 	}
 	if got := actionOf([]float64{0.1, 0.9, 0.4}, true, nil, nil); len(got) != 1 || got[0] != 1 {
 		t.Errorf("discrete action %v, want the largest output", got)
+	}
+}
+
+// A linear policy starts at zero. From random weights, seed 23 started with
+// one action preferred by far more than the perturbations change: every
+// candidate played the same, the update was zero, and the policy stayed at a
+// return of 10 for 300 iterations. From zero it solves cart-pole.
+func TestLinearPolicyStartsAtZero(t *testing.T) {
+	mk := func() (env.Env, error) { return envs.NewCartPole(nil) }
+	ws, err := pool(4, mk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := Train(context.Background(), ws, Config{Iterations: 300, Seed: 23}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev, err := mk()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum, err := eval.Run(context.Background(), ev, res.Policy(), eval.Config{Episodes: 20, Seed: 1001})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.MeanReturn < 475 {
+		t.Fatalf("seed 23 returns %.1f after 300 iterations, want at least 475", sum.MeanReturn)
 	}
 }

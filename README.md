@@ -8,7 +8,7 @@
 
 **Reinforcement learning for decisions inside Go services.** Pure Go, no cgo, no GPU, no Python process. The policies are small networks you can embed, save, check and export.
 
-> **Status:** early, not released. Versions v0.1.0 to v0.37.0 are in; the stable API (v1.0.0) waits for the decisions of the [API review](docs/api-review.md) and a tagged gopher-learn release. Every learning claim is backed by a gate whose result, met or not, is listed in [docs/gates.md](docs/gates.md); [docs/open-items.md](docs/open-items.md) lists what is open before a release. The table below says what works today and what does not. The [roadmap](ROADMAP.md) describes each version, [CHANGELOG.md](CHANGELOG.md) what has changed, and [docs/inventory.md](docs/inventory.md) lists every package with its tests and coverage.
+> **Status:** early, not released. Versions v0.1.0 to v0.38.0 are in, none of them tagged yet; v0.38 builds the proposals of the [API review](docs/api-review.md). The stable API (v1.0.0) waits for gopher-learn v1.0, since its network type is part of this API. Every learning claim is backed by a gate whose result, met or not, is listed in [docs/gates.md](docs/gates.md); [docs/open-items.md](docs/open-items.md) lists what is open before a release. The table below says what works today and what does not. The [roadmap](ROADMAP.md) describes each version, [CHANGELOG.md](CHANGELOG.md) what has changed, and [docs/inventory.md](docs/inventory.md) lists every package with its tests and coverage.
 
 ### What works today, and what does not yet
 

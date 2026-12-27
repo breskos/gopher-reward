@@ -4,13 +4,12 @@ What is open, in one place. Each item says who can close it and links the page w
 
 Status of 2026-12-27.
 
-## 1. Only the maintainer can do these
+## 1. Before a release
 
 | Item | Why it blocks | Where |
 | --- | --- | --- |
-| GitHub Actions do not start | Every run since 2026-12-25 fails before its first step: the account's payments failed or its spending limit is reached ("Billing & plans" in the GitHub settings). No pull request has a CI result until this is fixed. | GitHub settings |
-| The repository is private | The Go module proxy and pkg.go.dev cannot read a private repository; a release needs it public. | [RELEASING.md](../RELEASING.md#5-go-module-proxy-and-pkggodev) |
-| Decisions on the API review | Nine proposals for the last 0.x version, some of them breaking (with aliases for one version); they wait for a decision before they are built. | [api-review](api-review.md) |
+| First tag | Nothing is tagged yet. The repository is public and the CI runs again (since 2026-12-27), so a 0.x release can be made now; v1.0.0 needs the items below. | [RELEASING.md](../RELEASING.md) |
+| gopher-learn v0.16 and v1.0 | Batch normalization (for CrossQ as in the paper) is being built in gopher-learn; v1.0 of gopher-reward waits for gopher-learn v1.0, since `nn.Network` is part of this API. | [api-review](api-review.md#1-types-of-gopher-learn-in-the-public-api-decide-before-10) |
 
 ## 2. Decisions on gates that are not met, or met only at the margin
 
@@ -56,7 +55,7 @@ Every version of the roadmap up to v0.37 is built. Gaps in what is built:
 
 ## 5. For v1.0.0
 
-- **API review:** done, with nine proposals ([api-review](api-review.md)); building them in the last 0.x version waits for a decision.
+- **API review:** done; proposals 2 to 9 are built in v0.38 ([api-review](api-review.md)), proposal 1 is gopher-learn v1.0.
 - **Persistence:** every saved format has a read test against a stored file ([checkpoints](checkpoints.md#stored-formats)); the last 0.x version must store its files once more if a format changes.
 - **External, in gopher-learn:** batch normalization (for CrossQ as in the paper) and fewer goroutine hand-offs in the batch arithmetic of `nn` ([performance](performance.md)).
 

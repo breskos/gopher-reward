@@ -26,6 +26,7 @@ import (
 
 	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/env"
+	"github.com/breskos/gopher-reward/internal/cfgerr"
 	"github.com/breskos/gopher-reward/internal/must"
 	"github.com/breskos/gopher-reward/space"
 )
@@ -121,7 +122,7 @@ type Bonus struct {
 func New(dim int, cfg Config) (*Bonus, error) {
 	cfg, err := cfg.withDefaults()
 	if err != nil {
-		return nil, err
+		return nil, cfgerr.Wrap(ErrConfig, err)
 	}
 	if dim < 1 {
 		return nil, fmt.Errorf("rnd: observation size %d; it must be at least 1", dim)
@@ -249,6 +250,9 @@ func (b *Bonus) Loss() float64 { return b.lastLoss }
 // to the reward. The observation space must be a Box. The wrapper keeps the
 // extrinsic return of the episode in progress in Extrinsic.
 func Wrap(e env.Env, b *Bonus) (*Env, error) {
+	if e == nil || b == nil {
+		return nil, errors.New("rnd: Wrap needs an environment and a bonus from New")
+	}
 	box, ok := e.ObservationSpace().(space.Box)
 	if !ok {
 		return nil, fmt.Errorf("rnd: the observation space must be a Box, got %T; encode it first", e.ObservationSpace())

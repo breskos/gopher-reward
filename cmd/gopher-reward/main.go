@@ -19,7 +19,7 @@ const usage = `usage:
   gopher-reward serve -state FILE [-actions N] [-dim N] [-addr ADDR] [-epsilon E] [-floor M] [-seed N]
   gopher-reward train -env cartpole|pendulum -algo dqn|sac -out FILE [-steps N] [-seed N] [-episodes N] [-onnx FILE]
 
-eval reads a saved bandit policy (bandit.Save) and a CSV log with columns
+eval reads a saved bandit policy (bandit.Write) and a CSV log with columns
 x1..xd, action, reward and propensity, and prints off-policy estimates of the
 policy's value. serve runs an agent over HTTP; its state is loaded from FILE
 when it exists and saved there on shutdown. train learns DQN on cart-pole or SAC

@@ -26,7 +26,7 @@ func pendulumGateScores(cfg Config) ([]float64, error) {
 		}
 		c := cfg
 		c.Seed = seed
-		res, err := Train(context.Background(), e, c, nil)
+		res, err := Train(context.Background(), e, c)
 		if err != nil {
 			return 0, err
 		}

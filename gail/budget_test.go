@@ -36,7 +36,7 @@ func TestGAILAllocationBudget(t *testing.T) {
 		if _, err := Train(ctx, e, demos, Config{
 			Policy: pg.Config{Method: pg.TRPO, TotalSteps: steps, Rollout: 512, Seed: 1},
 			Seed:   1,
-		}, nil); err != nil {
+		}); err != nil {
 			t.Fatal(err)
 		}
 	})

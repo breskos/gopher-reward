@@ -30,9 +30,25 @@ import (
 	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/env"
 	"github.com/breskos/gopher-reward/eval"
+	"github.com/breskos/gopher-reward/internal/cfgerr"
 	"github.com/breskos/gopher-reward/internal/must"
 	"github.com/breskos/gopher-reward/space"
 )
+
+// Iteration reports the progress after one update of the learner.
+type Iteration struct {
+	// Index counts the updates from 1.
+	Index int
+	// Steps is the number of environment steps the learner has received.
+	Steps int
+	// Episodes is the number of episodes that finished in the update's
+	// fragments.
+	Episodes int
+	// MeanReturn is the mean return of those episodes, NaN when none did.
+	MeanReturn float64
+	// MaxLag is the largest policy lag among the update's fragments.
+	MaxLag int
+}
 
 // Config configures a run. TotalSteps and a NewEnv function are required.
 type Config struct {
@@ -62,6 +78,9 @@ type Config struct {
 	QueueSize int
 	// Seed drives the initialization and the actors' randomness.
 	Seed uint64
+	// Progress, when not nil, is called after every update, on the learner's
+	// goroutine; a slow callback slows the learner and lets the lag grow.
+	Progress func(Iteration)
 }
 
 func (c Config) withDefaults() (Config, error) {
@@ -169,7 +188,7 @@ type fragment struct {
 func Train(ctx context.Context, newEnv func() (env.Env, error), cfg Config) (*Result, error) {
 	cfg, err := cfg.withDefaults()
 	if err != nil {
-		return nil, err
+		return nil, cfgerr.Wrap(ErrConfig, err)
 	}
 	if newEnv == nil {
 		return nil, errors.New("async: nil environment constructor")
@@ -242,16 +261,30 @@ func Train(ctx context.Context, newEnv func() (env.Env, error), cfg Config) (*Re
 		if len(batch) == 0 {
 			return nil
 		}
+		it := Iteration{MeanReturn: math.NaN()}
+		sum := 0.0
 		for _, f := range batch {
 			lag := res.Updates - f.version
 			lagSum += lag
 			fragments++
 			res.MaxLag = max(res.MaxLag, lag)
+			it.MaxLag = max(it.MaxLag, lag)
+			it.Episodes += len(f.returns)
+			for _, r := range f.returns {
+				sum += r
+			}
 		}
 		if err := update(batch, actor, critic, actorStep, criticStep, cfg); err != nil {
 			return err
 		}
 		res.Updates++
+		if cfg.Progress != nil {
+			it.Index, it.Steps = res.Updates, res.Steps
+			if it.Episodes > 0 {
+				it.MeanReturn = sum / float64(it.Episodes)
+			}
+			cfg.Progress(it)
+		}
 		mu.Lock()
 		snap = snapshot{net: actor.Clone(), version: res.Updates}
 		mu.Unlock()

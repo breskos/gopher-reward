@@ -23,7 +23,7 @@ func TestTrainingAllocationBudget(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := pg.Train(context.Background(), e, pg.Config{Method: pg.PPO, TotalSteps: steps, Seed: 1}, nil); err != nil {
+		if _, err := pg.Train(context.Background(), e, pg.Config{Method: pg.PPO, TotalSteps: steps, Seed: 1}); err != nil {
 			t.Fatal(err)
 		}
 	})

@@ -21,6 +21,7 @@ import (
 	"github.com/breskos/gopher-learn/drift"
 	reward "github.com/breskos/gopher-reward"
 	"github.com/breskos/gopher-reward/bandit"
+	"github.com/breskos/gopher-reward/internal/cfgerr"
 	"github.com/breskos/gopher-reward/ope"
 	"github.com/breskos/gopher-reward/transition"
 )
@@ -168,7 +169,7 @@ func (a *Agent) Stats() Stats {
 func New(cfg Config) (*Agent, error) {
 	cfg, err := cfg.withDefaults()
 	if err != nil {
-		return nil, err
+		return nil, cfgerr.Wrap(ErrConfig, err)
 	}
 	live, err := cfg.New(bandit.Config{Actions: cfg.Actions, Dim: cfg.Dim, Seed: cfg.Seed})
 	if err != nil {

@@ -67,7 +67,7 @@ func TestGAILMatchesTheExpertOnPendulum(t *testing.T) {
 		if err != nil {
 			return 0, err
 		}
-		expert, err := pg.Train(ctx, scaled, policy(seed), nil)
+		expert, err := pg.Train(ctx, scaled, policy(seed))
 		if err != nil {
 			return 0, err
 		}
@@ -87,7 +87,7 @@ func TestGAILMatchesTheExpertOnPendulum(t *testing.T) {
 		if err != nil {
 			return 0, err
 		}
-		res, err := Train(ctx, gEnv, demos, Config{Policy: policy(seed), Seed: seed}, nil)
+		res, err := Train(ctx, gEnv, demos, Config{Policy: policy(seed), Seed: seed})
 		if err != nil {
 			return 0, err
 		}

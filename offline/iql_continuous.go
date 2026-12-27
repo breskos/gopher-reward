@@ -9,6 +9,7 @@ import (
 
 	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/eval"
+	"github.com/breskos/gopher-reward/internal/cfgerr"
 	"github.com/breskos/gopher-reward/internal/must"
 	"github.com/breskos/gopher-reward/space"
 	"github.com/breskos/gopher-reward/transition"
@@ -34,6 +35,9 @@ type ContinuousConfig struct {
 	Temperature float64
 	// Seed drives the initialization and the sampling.
 	Seed uint64
+	// Progress, when not nil, is called every ReportEvery gradient steps and
+	// after the last.
+	Progress func(Iteration)
 }
 
 // ContinuousResult holds the policy learned from a log of continuous actions. The
@@ -69,7 +73,7 @@ func (r *ContinuousResult) Act(obs []float64) []float64 {
 func TrainContinuousIQL(ctx context.Context, data []transition.Transition, box space.Box, cfg ContinuousConfig) (*ContinuousResult, error) {
 	cfg, err := cfg.withDefaults()
 	if err != nil {
-		return nil, err
+		return nil, cfgerr.Wrap(ErrConfig, err)
 	}
 	if len(data) == 0 {
 		return nil, errors.New("offline: the log is empty; pass at least one logged transition")
@@ -106,7 +110,7 @@ func TrainContinuousIQL(ctx context.Context, data []transition.Transition, box s
 	stepQ := [2]nn.Step{stepOfCont(cfg, rng), stepOfCont(cfg, rng)}
 	stepV, stepPi := stepOfCont(cfg, rng), stepOfCont(cfg, rng)
 
-	for range cfg.TotalSteps {
+	for range steps(cfg.TotalSteps, cfg.Progress) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}

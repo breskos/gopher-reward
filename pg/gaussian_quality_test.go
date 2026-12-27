@@ -26,7 +26,7 @@ func TestPPOGaussianSolvesThePendulum(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := Train(context.Background(), e, Config{Method: PPO, TotalSteps: 1_000_000, Seed: 1, Rollout: 2048}, nil)
+	res, err := Train(context.Background(), e, Config{Method: PPO, TotalSteps: 1_000_000, Seed: 1, Rollout: 2048})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestGaussianPolicyStaysInsideTheBounds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := Train(context.Background(), e, Config{Method: PPO, TotalSteps: 4096, Seed: 3, Rollout: 512}, nil)
+	res, err := Train(context.Background(), e, Config{Method: PPO, TotalSteps: 4096, Seed: 3, Rollout: 512})
 	if err != nil {
 		t.Fatal(err)
 	}

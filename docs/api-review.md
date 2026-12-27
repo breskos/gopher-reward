@@ -2,7 +2,7 @@
 
 A review of every exported name of the public packages (22 packages, about 3,600 lines of `go doc -all`), done on 2026-12-27 against `main` at v0.37-dev. It looks for what a user of a 1.0 API notices: names that mean different things in different packages, the same thing done in different ways, and parts of the API that tie the module to something it does not control. Each finding has a proposal and says whether the change breaks callers.
 
-Nothing in this list is changed yet. The changes are proposals for the last 0.x version; breaking ones get a deprecated alias for one version where that is possible, so that callers can move before 1.0 removes the old name.
+**Status (v0.38).** Proposals 2 to 9 are done, without deprecated aliases, since there has been no tagged release; the [change log](../CHANGELOG.md) has the migration table. `recurrent.Evaluate` became `eval.RunStateful` with `Result.Policy()`; the receiver names of `bandit` were already one per type and stay. Proposal 1 (gopher-learn v1.0) is outside this repository and open. The text below is the review as it was written.
 
 ## What is already consistent
 

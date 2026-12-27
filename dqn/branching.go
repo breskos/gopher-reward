@@ -9,6 +9,7 @@ import (
 
 	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/env"
+	"github.com/breskos/gopher-reward/internal/cfgerr"
 	"github.com/breskos/gopher-reward/internal/infer"
 	"github.com/breskos/gopher-reward/internal/must"
 	"github.com/breskos/gopher-reward/space"
@@ -43,6 +44,9 @@ type BranchResult struct {
 // fields of Config have the same meaning as in Train. Checkpoints go to
 // OnBranchCheckpoint; ResumeBranching continues a run from one.
 func TrainBranching(ctx context.Context, e env.Env, cfg Config) (*BranchResult, error) {
+	if e == nil {
+		return nil, errors.New("dqn: TrainBranching needs an environment; pass the environment to learn in")
+	}
 	return runBranching(ctx, e, cfg, nil)
 }
 
@@ -64,7 +68,7 @@ func runBranching(ctx context.Context, e env.Env, cfg Config, from *BranchCheckp
 	}
 	cfg, err := cfg.withDefaults()
 	if err != nil {
-		return nil, err
+		return nil, cfgerr.Wrap(ErrConfig, err)
 	}
 	if err := cfg.branchingCheck(); err != nil {
 		return nil, err
@@ -165,6 +169,9 @@ func runBranching(ctx context.Context, e env.Env, cfg Config, from *BranchCheckp
 		}
 		if st.Done() {
 			res.Returns = append(res.Returns, s.episode)
+			if cfg.Progress != nil {
+				cfg.Progress(Episode{Index: len(res.Returns), Steps: res.Steps, Return: s.episode})
+			}
 			s.episode = 0
 			s.obs, err = e.Reset(envRng)
 			if err != nil {

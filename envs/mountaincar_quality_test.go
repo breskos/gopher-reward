@@ -27,7 +27,7 @@ func TestPPOGaussianReachesTheMountainCarFlag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := pg.Train(context.Background(), e, pg.Config{Method: pg.PPO, TotalSteps: 300_000, Seed: 2, Rollout: 2048}, nil)
+	res, err := pg.Train(context.Background(), e, pg.Config{Method: pg.PPO, TotalSteps: 300_000, Seed: 2, Rollout: 2048})
 	if err != nil {
 		t.Fatal(err)
 	}

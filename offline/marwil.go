@@ -8,6 +8,7 @@ import (
 	"math/rand/v2"
 	"slices"
 
+	"github.com/breskos/gopher-reward/internal/cfgerr"
 	"github.com/breskos/gopher-reward/space"
 	"github.com/breskos/gopher-reward/transition"
 )
@@ -38,6 +39,9 @@ type MARWILConfig struct {
 	MaxWeight float64
 	// Seed drives the initialization and the sampling.
 	Seed uint64
+	// Progress, when not nil, is called every ReportEvery gradient steps and
+	// after the last.
+	Progress func(Iteration)
 }
 
 func (c MARWILConfig) withDefaults() (MARWILConfig, error) {
@@ -83,7 +87,7 @@ func (c MARWILConfig) withDefaults() (MARWILConfig, error) {
 func MARWIL(ctx context.Context, data []transition.Transition, as space.Space, cfg MARWILConfig) (*Cloned, error) {
 	cfg, err := cfg.withDefaults()
 	if err != nil {
-		return nil, err
+		return nil, cfgerr.Wrap(ErrConfig, err)
 	}
 	var outputs int
 	var discrete bool
@@ -117,7 +121,7 @@ func MARWIL(ctx context.Context, data []transition.Transition, as space.Space, c
 	polStep, valStep := newStep(bc, rng), newStep(bc, rng)
 	sqAdv := math.NaN() // the moving average of A²; set by the first batch
 	weights := make([]float64, cfg.BatchSize)
-	for range cfg.TotalSteps {
+	for range steps(cfg.TotalSteps, cfg.Progress) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}

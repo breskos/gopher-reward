@@ -22,6 +22,7 @@ import (
 	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/env"
 	"github.com/breskos/gopher-reward/eval"
+	"github.com/breskos/gopher-reward/internal/cfgerr"
 	"github.com/breskos/gopher-reward/space"
 )
 
@@ -58,6 +59,8 @@ type Config struct {
 	MinSpread float64
 	// Seed drives the initial policy, the directions and the episode resets.
 	Seed uint64
+	// Progress, when not nil, is called after every update.
+	Progress func(Iteration)
 }
 
 // Iteration reports the progress after one update.
@@ -102,13 +105,13 @@ func (r *Result) Policy() eval.Policy {
 // Train runs augmented random search on the environments, one per worker. All
 // environments must share their spaces. A discrete action space has one output
 // per action; a Box has one output per action dimension, clipped to the bounds.
-func Train(ctx context.Context, workers []env.Env, cfg Config, progress func(Iteration)) (*Result, error) {
+func Train(ctx context.Context, workers []env.Env, cfg Config) (*Result, error) {
 	if len(workers) == 0 {
 		return nil, errors.New("ars: at least one environment is needed; pass one environment per worker")
 	}
 	cfg, err := cfg.withDefaults()
 	if err != nil {
-		return nil, err
+		return nil, cfgerr.Wrap(ErrConfig, err)
 	}
 	res := &Result{}
 	var outDim int
@@ -203,8 +206,8 @@ func Train(ctx context.Context, workers []env.Env, cfg Config, progress func(Ite
 		}
 		res.Mean, res.Std = running.meanStd()
 
-		if progress != nil {
-			progress(Iteration{Index: iter, Steps: res.Steps, MeanReturn: sum / float64(twoN)})
+		if cfg.Progress != nil {
+			cfg.Progress(Iteration{Index: iter, Steps: res.Steps, MeanReturn: sum / float64(twoN)})
 		}
 	}
 	return res, nil

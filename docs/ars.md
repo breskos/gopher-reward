@@ -6,7 +6,7 @@ Package `ars` implements augmented random search (Mania, Guy and Recht, 2018). I
 res, err := ars.Train(ctx, pool, ars.Config{
 	Iterations: 4000, Hidden: []int{8}, StepSize: 0.05, Noise: 0.2,
 	Rollouts: 8, MinSpread: 30, Seed: 1,
-}, nil)
+})
 if err != nil {
     return err
 }

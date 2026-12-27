@@ -17,7 +17,7 @@ func TestARSAllocationBudget(t *testing.T) {
 	// Measured 4.3 per step on one processor, with 4 directions and 50-step episodes.
 	const perStepBudget = 7
 	allocs := budget.Mallocs(func() {
-		res, err := Train(context.Background(), pendulums(t, 1), Config{Iterations: 5, Directions: 4, Hidden: []int{8}, MaxEpisodeSteps: 50, Seed: 1}, nil)
+		res, err := Train(context.Background(), pendulums(t, 1), Config{Iterations: 5, Directions: 4, Hidden: []int{8}, MaxEpisodeSteps: 50, Seed: 1})
 		if err != nil {
 			t.Fatal(err)
 		}

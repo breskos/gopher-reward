@@ -8,6 +8,7 @@ import (
 	"math/rand/v2"
 
 	"github.com/breskos/gopher-reward/env"
+	"github.com/breskos/gopher-reward/internal/cfgerr"
 	"github.com/breskos/gopher-reward/space"
 )
 
@@ -16,6 +17,16 @@ import (
 type Policy interface {
 	NewState() State
 	Step(s State, x []float64) ([]float64, State, error)
+}
+
+// Iteration reports the progress after one update of Train.
+type Iteration struct {
+	// Index counts the updates from 1.
+	Index int
+	// Steps is the number of environment steps so far.
+	Steps int
+	// MeanReturn is the mean return of the episodes of the update.
+	MeanReturn float64
 }
 
 // Config configures the recurrent PPO. The zero value is not usable: TotalSteps
@@ -47,6 +58,9 @@ type Config struct {
 	MaxGradNorm float64
 	// Seed drives the sampling, the initialization and the environment resets.
 	Seed uint64
+	// Progress, when not nil, is called after every update. It runs on the
+	// training goroutine; a slow callback slows the run.
+	Progress func(Iteration)
 }
 
 // Result holds the trained policy.
@@ -63,6 +77,7 @@ type Result struct {
 	// of a Gaussian policy, and Policy clips the means to it.
 	LogStd    []float64
 	Low, High []float64
+	updates   int // the number of updates, for Progress
 }
 
 func (c Config) withDefaults() (Config, error) {
@@ -161,9 +176,12 @@ func rollout(e env.Env, pol cell, rng *rand.Rand) ([]step, error) {
 // clipped policy-gradient and value steps over minibatches of whole episodes,
 // back-propagated through time.
 func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
+	if e == nil {
+		return nil, errors.New("recurrent: Train needs an environment; pass the environment to learn in")
+	}
 	cfg, err := cfg.withDefaults()
 	if err != nil {
-		return nil, err
+		return nil, cfgerr.Wrap(ErrConfig, err)
 	}
 	if box, ok := e.ActionSpace().(space.Box); ok {
 		return trainBox(ctx, e, box, cfg)
@@ -212,6 +230,7 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 		if err := update(eps, n, pol, val, cfg, polOpt, valOpt, rng); err != nil {
 			return res, err
 		}
+		reportIteration(cfg.Progress, res, len(eps))
 	}
 	return res, nil
 }
@@ -482,4 +501,18 @@ func (a *adam) step(grads cell, maxNorm float64) {
 			(*p)[i] -= a.lr * mh / (math.Sqrt(vh) + adamEps)
 		}
 	}
+}
+
+// reportIteration counts the update and calls progress, when it is not nil,
+// with the mean return of the last episodes of res.Returns.
+func reportIteration(progress func(Iteration), res *Result, episodes int) {
+	res.updates++
+	if progress == nil {
+		return
+	}
+	sum := 0.0
+	for _, r := range res.Returns[len(res.Returns)-episodes:] {
+		sum += r
+	}
+	progress(Iteration{Index: res.updates, Steps: res.Steps, MeanReturn: sum / float64(episodes)})
 }

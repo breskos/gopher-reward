@@ -69,6 +69,7 @@ func trainBox(ctx context.Context, e env.Env, box space.Box, cfg Config) (*Resul
 		if err := updateBox(eps, n, pol, val, logStd, cfg, polOpt, valOpt, stdOpt, rng); err != nil {
 			return res, err
 		}
+		reportIteration(cfg.Progress, res, len(eps))
 	}
 	return res, nil
 }

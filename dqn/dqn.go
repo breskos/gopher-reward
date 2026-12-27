@@ -27,10 +27,21 @@ import (
 	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/env"
 	"github.com/breskos/gopher-reward/eval"
+	"github.com/breskos/gopher-reward/internal/cfgerr"
 	"github.com/breskos/gopher-reward/internal/mask"
 	"github.com/breskos/gopher-reward/space"
 	"github.com/breskos/gopher-reward/transition"
 )
+
+// Episode reports the progress after one finished training episode.
+type Episode struct {
+	// Index counts the finished episodes from 1.
+	Index int
+	// Steps is the number of environment steps so far.
+	Steps int
+	// Return is the undiscounted return of the episode.
+	Return float64
+}
 
 // Config configures a run. TotalSteps is required; every other zero field takes
 // the default given below.
@@ -148,6 +159,10 @@ type Config struct {
 	// error stops the run. TrainBranching needs it when CheckpointEvery is
 	// positive.
 	OnBranchCheckpoint func(*BranchCheckpoint) error
+	// Progress, when not nil, is called after every finished training
+	// episode. It runs on the training goroutine; a slow callback slows the
+	// run.
+	Progress func(Episode)
 }
 
 // Result is the outcome of a run.
@@ -180,6 +195,9 @@ type pending struct {
 // Train learns Q on e and returns the network. The environment must have a
 // discrete action space. ctx is checked before every step.
 func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
+	if e == nil {
+		return nil, errors.New("dqn: Train needs an environment; pass the environment to learn in")
+	}
 	return run(ctx, e, cfg, nil)
 }
 
@@ -203,7 +221,7 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 	}
 	cfg, err := cfg.withDefaults()
 	if err != nil {
-		return nil, err
+		return nil, cfgerr.Wrap(ErrConfig, err)
 	}
 	if cfg.CheckpointEvery > 0 && cfg.OnCheckpoint == nil {
 		return nil, errors.New("dqn: Train needs OnCheckpoint when CheckpointEvery is positive; OnBranchCheckpoint is for TrainBranching")
@@ -348,6 +366,9 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 
 		if st.Done() {
 			res.Returns = append(res.Returns, episodeReturn)
+			if cfg.Progress != nil {
+				cfg.Progress(Episode{Index: len(res.Returns), Steps: res.Steps, Return: episodeReturn})
+			}
 			episodeReturn = 0
 			if cfg.Relabel != nil {
 				if err := storeRelabelled(buffer, cfg, episodeLog); err != nil {

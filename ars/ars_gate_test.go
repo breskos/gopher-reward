@@ -46,7 +46,7 @@ func arsGateScores(seeds []uint64, mk func() (env.Env, error), workers int, cfg 
 		}
 		run := cfg
 		run.Seed = seed
-		res, err := Train(context.Background(), workerEnvs, run, nil)
+		res, err := Train(context.Background(), workerEnvs, run)
 		if err != nil {
 			return 0, err
 		}

@@ -21,7 +21,7 @@ own with Adam, start at `SDELogStd` (default −2) and are returned in
 `Result.SDELogStd`; checkpoints store them in the field `sde`.
 
 ```go
-res, err := pg.Train(ctx, scaled, pg.Config{Method: pg.PPO, TotalSteps: 1_000_000, Rollout: 2048, GSDE: true}, nil)
+res, err := pg.Train(ctx, scaled, pg.Config{Method: pg.PPO, TotalSteps: 1_000_000, Rollout: 2048, GSDE: true})
 ```
 
 The gradients of the log-probability and of the entropy with respect to the
@@ -61,7 +61,7 @@ sparse grid.
 ```go
 b, _ := rnd.New(2, rnd.Config{DecaySteps: 100_000, Seed: 1})
 w, _ := rnd.Wrap(grid, b)                      // train any learner on w
-res, _ := pg.Train(ctx, w, pg.Config{Method: pg.PPO, TotalSteps: 200_000, Seed: 1}, nil)
+res, _ := pg.Train(ctx, w, pg.Config{Method: pg.PPO, TotalSteps: 200_000, Seed: 1})
 // evaluate res on grid, the environment without the bonus
 ```
 

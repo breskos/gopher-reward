@@ -55,7 +55,7 @@ func TestResultPolicyMatchesTheSpace(t *testing.T) {
 			if c.cfg != nil {
 				cfg = c.cfg(cfg)
 			}
-			res, err := Train(context.Background(), e, cfg, nil)
+			res, err := Train(context.Background(), e, cfg)
 			if err != nil {
 				t.Fatal(err)
 			}

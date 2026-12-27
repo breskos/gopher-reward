@@ -93,4 +93,4 @@ The output parses with the parser in the tests, every family has its help and ty
 ## Not included
 
 - Labels, summaries and the protobuf exposition.
-- The training loops (`dqn`, `sac`, `pg` and the others) do not register metrics; their progress callbacks and results carry the numbers, and a service can feed them to a gauge or a counter.
+- The training loops (`dqn`, `sac`, `pg` and the others) do not register metrics; the `Progress` field of their configurations and their results carry the numbers, and a service can feed them to a gauge or a counter.

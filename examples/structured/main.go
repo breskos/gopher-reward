@@ -46,7 +46,7 @@ func main() {
 	p, err := pg.Train(ctx, dials(), pg.Config{
 		Method: pg.PPO, TotalSteps: 8_000, Rollout: 200, Hidden: []int{32},
 		Epochs: 4, MiniBatch: 50, LearningRate: 3e-3, Seed: *seed,
-	}, nil)
+	})
 	if err != nil {
 		log.Fatal(err)
 	}

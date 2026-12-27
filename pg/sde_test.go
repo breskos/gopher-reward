@@ -140,7 +140,7 @@ func TestGSDEConfigChecks(t *testing.T) {
 		}
 	}
 	cart, _ := envs.NewCartPole(nil)
-	if _, err := Train(context.Background(), cart, Config{Method: PPO, TotalSteps: 10, GSDE: true}, nil); err == nil || !strings.Contains(err.Error(), "Box") {
+	if _, err := Train(context.Background(), cart, Config{Method: PPO, TotalSteps: 10, GSDE: true}); err == nil || !strings.Contains(err.Error(), "Box") {
 		t.Errorf("GSDE on discrete actions: %v", err)
 	}
 }
@@ -156,7 +156,7 @@ func TestGSDEOncePerRollout(t *testing.T) {
 	cfg := gsdeConfig(8)
 	cfg.SDEEvery = -1
 	p, _ := envs.NewPendulum(nil)
-	res, err := Train(context.Background(), p, cfg, nil)
+	res, err := Train(context.Background(), p, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,13 +187,13 @@ func TestGSDETrainsAndResumes(t *testing.T) {
 		t.Fatalf("actor has %d outputs, want the mean only", want.Actor.OutputSize())
 	}
 	p2, _ := envs.NewPendulum(nil)
-	again, err := Train(context.Background(), p2, cfg, nil)
+	again, err := Train(context.Background(), p2, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	requireSameRun(t, want, again, [][]float64{{1, 0, 0}, {0.3, -0.9, 2}})
 	p3, _ := envs.NewPendulum(nil)
-	got, err := Resume(context.Background(), p3, cfg, roundTrip(t, cps[0]), nil)
+	got, err := Resume(context.Background(), p3, cfg, roundTrip(t, cps[0]))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,11 +208,11 @@ func TestGSDETrainsAndResumes(t *testing.T) {
 	plain := cfg
 	plain.GSDE, plain.SDEEvery = false, 0
 	p4, _ := envs.NewPendulum(nil)
-	if _, err := Resume(context.Background(), p4, plain, roundTrip(t, cps[0]), nil); err == nil {
+	if _, err := Resume(context.Background(), p4, plain, roundTrip(t, cps[0])); err == nil {
 		t.Error("a GSDE checkpoint resumed without GSDE")
 	}
 	_, plainCps := trainWithCheckpoints(t, p4, plain, 4)
-	if _, err := Resume(context.Background(), p4, cfg, roundTrip(t, plainCps[0]), nil); err == nil {
+	if _, err := Resume(context.Background(), p4, cfg, roundTrip(t, plainCps[0])); err == nil {
 		t.Error("a checkpoint without GSDE resumed with it")
 	}
 }

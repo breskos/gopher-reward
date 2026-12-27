@@ -8,10 +8,10 @@ demos, err := gail.Collect(ctx, env, expertPolicy, 10, seed) // expert pairs
 res, err := gail.Train(ctx, env, demos, gail.Config{
     Policy: pg.Config{Method: pg.TRPO, TotalSteps: 200000, Rollout: 2048, Seed: seed, Hidden: []int{64, 64}},
     Seed:   seed,
-}, nil)
+})
 ```
 
-The discriminator is updated after every rollout, in the progress callback of `pg.Train`: it is trained on the rollout's pairs against the same number of expert pairs, sampled from the demonstrations. The discriminator keeps one Adam optimizer for the whole run. Its defaults are 16 hidden neurons, learning rate 1e-3 and 10 steps per rollout, the setting of the gate; the configuration above is the one the gate uses.
+The discriminator is updated after every rollout, from `pg.Train`'s progress report (a `Policy.Progress` of your own is called after it): it is trained on the rollout's pairs against the same number of expert pairs, sampled from the demonstrations. The discriminator keeps one Adam optimizer for the whole run. Its defaults are 16 hidden neurons, learning rate 1e-3 and 10 steps per rollout, the setting of the gate; the configuration above is the one the gate uses.
 
 ## Results
 

@@ -13,7 +13,7 @@ Both learn a value network (the critic) that estimates the return of a state. It
 
 ```go
 e, _ := envs.NewCartPole(nil)
-res, err := pg.Train(ctx, e, pg.Config{Method: pg.PPO, TotalSteps: 100_000, Seed: 1}, nil)
+res, err := pg.Train(ctx, e, pg.Config{Method: pg.PPO, TotalSteps: 100_000, Seed: 1})
 if err != nil {
 	log.Fatal(err)
 }
@@ -51,7 +51,7 @@ With a `space.Box` action space, `pg.Train` learns a Gaussian policy: the networ
 ```go
 e, _ := envs.NewPendulum(nil)
 scaled, _ := env.ScaleReward(e, 0.1) // see below
-res, err := pg.Train(ctx, scaled, pg.Config{Method: pg.PPO, TotalSteps: 1_000_000, Seed: 1, Rollout: 2048}, nil)
+res, err := pg.Train(ctx, scaled, pg.Config{Method: pg.PPO, TotalSteps: 1_000_000, Seed: 1, Rollout: 2048})
 if err != nil {
 	log.Fatal(err)
 }
@@ -89,8 +89,8 @@ e, _ := envs.NewDials() // two dials with three settings
 res, err := pg.Train(ctx, e, pg.Config{
 	Method: pg.PPO, TotalSteps: 8_000, Rollout: 200, Hidden: []int{32},
 	Epochs: 4, MiniBatch: 50, LearningRate: 3e-3, Seed: 1,
-}, nil)
-policy := pg.MultiGreedy(res.Actor, []int{3, 3}) // the most probable choice in every dimension
+})
+policy := res.Policy() // the most probable choice in every dimension
 ```
 
 Checkpoints store the sizes and resume bit for bit (`TestMultiDiscreteResumeMatchesUninterruptedRun`). `ActionMask` is refused for multi-discrete spaces; it masks the actions of one discrete space. The gradient of every method is checked against finite differences (`TestMultiGradientMatchesFiniteDifferences`), and so is the gradient of the KL divergence.

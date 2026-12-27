@@ -67,7 +67,7 @@ func trainCartPole(t *testing.T, e env.Env, seed uint64) *Result {
 	t.Helper()
 	res, err := Train(context.Background(), e, Config{
 		Method: PPO, TotalSteps: 100000, Seed: seed,
-	}, nil)
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

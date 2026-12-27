@@ -53,7 +53,7 @@ func cartPoleGateScores(cfg Config) ([]float64, error) {
 		}
 		run := cfg
 		run.Seed = seed
-		res, err := Train(context.Background(), e, run, nil)
+		res, err := Train(context.Background(), e, run)
 		if err != nil {
 			return 0, err
 		}
@@ -116,7 +116,7 @@ func TestTRPOPendulumGate(t *testing.T) {
 		if err != nil {
 			return 0, err
 		}
-		res, err := Train(context.Background(), scaled, Config{Method: TRPO, TotalSteps: 200_000, Rollout: 2048, Seed: seed, Hidden: []int{64, 64}}, nil)
+		res, err := Train(context.Background(), scaled, Config{Method: TRPO, TotalSteps: 200_000, Rollout: 2048, Seed: seed, Hidden: []int{64, 64}})
 		if err != nil {
 			return 0, err
 		}

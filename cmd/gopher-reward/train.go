@@ -81,7 +81,7 @@ func trainCommand(args []string, stdout, stderr io.Writer) error {
 		if *algo == "a2c" {
 			method = pg.A2C
 		}
-		res, err := pg.Train(ctx, e, pg.Config{Method: method, TotalSteps: n, Seed: *seed}, nil)
+		res, err := pg.Train(ctx, e, pg.Config{Method: method, TotalSteps: n, Seed: *seed})
 		if err != nil {
 			return fmt.Errorf("%s: %w", *algo, err)
 		}

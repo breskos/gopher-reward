@@ -46,7 +46,7 @@ func main() {
 		if err != nil {
 			log.Fatal(err)
 		}
-		res, err := pg.Train(ctx, b, pg.Config{Method: pg.PPO, TotalSteps: *steps, Seed: *seed, ActionMask: mask}, nil)
+		res, err := pg.Train(ctx, b, pg.Config{Method: pg.PPO, TotalSteps: *steps, Seed: *seed, ActionMask: mask})
 		if err != nil {
 			log.Fatal(err)
 		}

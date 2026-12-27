@@ -8,6 +8,7 @@ import (
 	"math/rand/v2"
 
 	"github.com/breskos/gopher-learn/nn"
+	"github.com/breskos/gopher-reward/internal/cfgerr"
 	"github.com/breskos/gopher-reward/transition"
 )
 
@@ -274,7 +275,7 @@ type FQEConfig struct {
 func FQE(ctx context.Context, data []transition.Transition, target Probabilities, cfg FQEConfig) (QFunc, error) {
 	cfg, err := cfg.withDefaults()
 	if err != nil {
-		return nil, err
+		return nil, cfgerr.Wrap(ErrConfig, err)
 	}
 	if target == nil {
 		return nil, errors.New("ope: FQE needs a target policy; pass the policy to evaluate")

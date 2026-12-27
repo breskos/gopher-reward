@@ -15,7 +15,7 @@ gopher-reward serve -state agent.json -actions 2 -dim 3 -addr :8080
 
 ### `eval`
 
-The policy is a bandit learner saved with `bandit.Save`. The log is a CSV with the columns `x1..xd` (the context), `action` (0-based), `reward` and `propensity` (the probability with which the logging policy chose the action). The command prints the value of the policy by IPS, SNIPS and DR, with 95 % bootstrap intervals and the effective sample size. `-maxweight` clips the importance weights; `-lambda` is the ridge penalty of the reward model used by DR.
+The policy is a bandit learner written with `bandit.Write`. The log is a CSV with the columns `x1..xd` (the context), `action` (0-based), `reward` and `propensity` (the probability with which the logging policy chose the action). The command prints the value of the policy by IPS, SNIPS and DR, with 95 % bootstrap intervals and the effective sample size. `-maxweight` clips the importance weights; `-lambda` is the ridge penalty of the reward model used by DR.
 
 Errors name the line and column: a missing column, an action outside `[0, actions)`, a propensity outside `(0, 1]`, or a value that is not a number.
 
@@ -29,7 +29,7 @@ Errors name the line and column: a missing column, an action outside `[0, action
 
 Bodies are limited to 1 MiB, and unknown fields are rejected. The reward of a decision can arrive later; the ID is what links them. The agent's `Outcome`, reward expiry and exploration floor are set by the flags of the command or, for `Outcome`, need a Go program.
 
-The command does not train a bandit or an agent: `serve` runs an agent that learns online from the rewards it gets. To train offline, use the algorithms in Go and save the result with `bandit.Save` (for `eval`) or `agent.Save` (for `serve`).
+The command does not train a bandit or an agent: `serve` runs an agent that learns online from the rewards it gets. To train offline, use the algorithms in Go and write the result with `bandit.Write` (for `eval`) or `Agent.Write` (for `serve`).
 
 ### `train`
 

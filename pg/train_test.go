@@ -92,14 +92,14 @@ func TestMethodString(t *testing.T) {
 }
 
 func TestTrainRefusesContinuousActions(t *testing.T) {
-	_, err := Train(context.Background(), boxAction{cartPole(t)}, Config{Method: PPO, TotalSteps: 10}, nil)
+	_, err := Train(context.Background(), boxAction{cartPole(t)}, Config{Method: PPO, TotalSteps: 10})
 	if err == nil {
 		t.Fatal("continuous action space accepted")
 	}
 }
 
 func TestTrainReportsNonFiniteRewards(t *testing.T) {
-	_, err := Train(context.Background(), nanReward{}, Config{Method: A2C, TotalSteps: 10, Rollout: 4}, nil)
+	_, err := Train(context.Background(), nanReward{}, Config{Method: A2C, TotalSteps: 10, Rollout: 4})
 	if err == nil {
 		t.Fatal("a NaN reward was accepted")
 	}
@@ -108,7 +108,7 @@ func TestTrainReportsNonFiniteRewards(t *testing.T) {
 func TestTrainStopsOnCancelledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err := Train(ctx, cartPole(t), Config{Method: PPO, TotalSteps: 10000}, nil)
+	_, err := Train(ctx, cartPole(t), Config{Method: PPO, TotalSteps: 10000})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled", err)
 	}
@@ -117,11 +117,11 @@ func TestTrainStopsOnCancelledContext(t *testing.T) {
 // The same seed gives the same episodes and the same networks.
 func TestTrainIsReproducible(t *testing.T) {
 	cfg := Config{Method: PPO, TotalSteps: 3000, Rollout: 256, Seed: 7}
-	a, err := Train(context.Background(), cartPole(t), cfg, nil)
+	a, err := Train(context.Background(), cartPole(t), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := Train(context.Background(), cartPole(t), cfg, nil)
+	b, err := Train(context.Background(), cartPole(t), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,8 +145,10 @@ func TestTrainIsReproducible(t *testing.T) {
 
 func TestTrainProgressCountsUpdates(t *testing.T) {
 	var got []Iteration
-	res, err := Train(context.Background(), cartPole(t), Config{Method: A2C, TotalSteps: 1000, Rollout: 100, Seed: 2},
-		func(it Iteration) { got = append(got, it) })
+	res, err := Train(context.Background(), cartPole(t), Config{
+		Method: A2C, TotalSteps: 1000, Rollout: 100, Seed: 2,
+		Progress: func(it Iteration) { got = append(got, it) },
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +178,8 @@ func TestPPOStopsEpochsAtTargetKL(t *testing.T) {
 	_, err := Train(context.Background(), cartPole(t), Config{
 		Method: PPO, TotalSteps: 4096, Rollout: 512, Epochs: 50, MiniBatch: 32,
 		LearningRate: 0.003, TargetKL: 0.0005, Seed: 3,
-	}, func(i Iteration) { it = i })
+		Progress: func(i Iteration) { it = i },
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +194,7 @@ func TestPPOStopsEpochsAtTargetKL(t *testing.T) {
 // Between one and many rollouts an episode may continue; the environment is
 // reset exactly once per finished episode.
 func TestEpisodesSpanRollouts(t *testing.T) {
-	res, err := Train(context.Background(), cartPole(t), Config{Method: A2C, TotalSteps: 2000, Rollout: 37, Seed: 4}, nil)
+	res, err := Train(context.Background(), cartPole(t), Config{Method: A2C, TotalSteps: 2000, Rollout: 37, Seed: 4})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +213,7 @@ func TestPPOLearnsBetterArm(t *testing.T) {
 	}
 	res, err := Train(context.Background(), b, Config{
 		Method: PPO, TotalSteps: 6000, Rollout: 256, Hidden: []int{16}, Seed: 5,
-	}, nil)
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

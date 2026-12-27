@@ -32,7 +32,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	expert, err := pg.Train(ctx, scaled, pg.Config{Method: pg.TRPO, TotalSteps: steps, Rollout: 2048, Seed: *seed, Hidden: []int{64, 64}}, nil)
+	expert, err := pg.Train(ctx, scaled, pg.Config{Method: pg.TRPO, TotalSteps: steps, Rollout: 2048, Seed: *seed, Hidden: []int{64, 64}})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func main() {
 		DiscriminatorRate:  1e-3,
 		DiscriminatorSteps: 10,
 		Seed:               *seed,
-	}, nil)
+	})
 	if err != nil {
 		log.Fatal(err)
 	}

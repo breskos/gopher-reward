@@ -17,7 +17,7 @@ learning, err := env.NormalizeObs(e, stats, 0) // 0: clip at 10
 if err != nil {
 	return err
 }
-res, err := pg.Train(ctx, learning, pg.Config{Method: pg.PPO, TotalSteps: 100000, Seed: 1}, nil)
+res, err := pg.Train(ctx, learning, pg.Config{Method: pg.PPO, TotalSteps: 100000, Seed: 1})
 if err != nil {
 	return err
 }
@@ -46,7 +46,7 @@ serving, err := env.NormalizeObs(e, stats, 0)
 - `ObsStats` keeps the running mean and variance with Welford's update. It is exact for any number of observations and avoids the loss of precision a plain sum of squares has over long runs.
 - The standard deviation is 1 while it is undefined: with fewer than two observations, or for an element that never changes. Such an element is centred and not scaled.
 - `Merge` combines statistics of several environments exactly. Each goroutine keeps its own `ObsStats`, and the statistics are merged where the goroutines wait for each other. An `ObsStats` is not safe for concurrent use.
-- `Save` writes versioned JSON; `LoadObsStats` checks the version, the sizes and that every value is finite. A frozen state is not saved; the loader decides whether to freeze.
+- `Write` writes versioned JSON; `ReadObsStats` checks the version, the sizes and that every value is finite. A frozen state is not saved; the loader decides whether to freeze.
 
 ## Two things to know
 

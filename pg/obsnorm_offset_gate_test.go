@@ -84,7 +84,7 @@ func TestObservationOffsetGate(t *testing.T) {
 	type offsetRun struct{ raw, ratio float64 }
 	runs, err := gate.Run(gate.ConfirmSeeds, func(seed uint64) (offsetRun, error) {
 		train := func(e env.Env) (*Result, error) {
-			return Train(context.Background(), e, Config{Method: PPO, TotalSteps: 100000, Seed: seed}, nil)
+			return Train(context.Background(), e, Config{Method: PPO, TotalSteps: 100000, Seed: seed})
 		}
 		plain, err := envs.NewCartPole(nil)
 		if err != nil {

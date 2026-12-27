@@ -160,27 +160,27 @@ func TestCollectReportsItsFailures(t *testing.T) {
 func TestTrainRejectsBadInput(t *testing.T) {
 	ctx := context.Background()
 	good := demonstrations(4)
-	if _, err := Train(ctx, nil, good, Config{Policy: shortPolicy()}, nil); err == nil {
+	if _, err := Train(ctx, nil, good, Config{Policy: shortPolicy()}); err == nil {
 		t.Error("no environment: accepted")
 	}
-	if _, err := Train(ctx, pendulum(t), Demonstrations{}, Config{Policy: shortPolicy()}, nil); err == nil {
+	if _, err := Train(ctx, pendulum(t), Demonstrations{}, Config{Policy: shortPolicy()}); err == nil {
 		t.Error("no demonstrations: accepted")
 	}
 	mismatched := Demonstrations{Observations: good.Observations, Actions: good.Actions[:2]}
-	if _, err := Train(ctx, pendulum(t), mismatched, Config{Policy: shortPolicy()}, nil); err == nil {
+	if _, err := Train(ctx, pendulum(t), mismatched, Config{Policy: shortPolicy()}); err == nil {
 		t.Error("unequal counts: accepted")
 	}
 	wrong := Demonstrations{Observations: [][]float64{{1, 0}}, Actions: [][]float64{{0.5}}}
-	if _, err := Train(ctx, pendulum(t), wrong, Config{Policy: shortPolicy()}, nil); err == nil {
+	if _, err := Train(ctx, pendulum(t), wrong, Config{Policy: shortPolicy()}); err == nil {
 		t.Error("a demonstration of the wrong size: accepted")
 	}
-	if _, err := Train(ctx, pendulum(t), good, Config{Policy: shortPolicy(), DiscriminatorRate: -1}, nil); err == nil {
+	if _, err := Train(ctx, pendulum(t), good, Config{Policy: shortPolicy(), DiscriminatorRate: -1}); err == nil {
 		t.Error("bad discriminator rate: accepted")
 	}
-	if _, err := Train(ctx, pendulum(t), good, Config{Policy: shortPolicy(), Hidden: []int{0}}, nil); err == nil {
+	if _, err := Train(ctx, pendulum(t), good, Config{Policy: shortPolicy(), Hidden: []int{0}}); err == nil {
 		t.Error("an empty hidden layer of the discriminator: accepted")
 	}
-	if _, err := Train(ctx, pendulum(t), good, Config{}, nil); err == nil {
+	if _, err := Train(ctx, pendulum(t), good, Config{}); err == nil {
 		t.Error("a policy without a method: accepted")
 	}
 }
@@ -188,24 +188,26 @@ func TestTrainRejectsBadInput(t *testing.T) {
 func TestTrainReportsItsFailures(t *testing.T) {
 	ctx := context.Background()
 	demos := demonstrations(4)
-	if _, err := Train(ctx, &faultEnv{Env: pendulum(t), resetFails: true}, demos, Config{Policy: shortPolicy()}, nil); !errors.Is(err, errReset) {
+	if _, err := Train(ctx, &faultEnv{Env: pendulum(t), resetFails: true}, demos, Config{Policy: shortPolicy()}); !errors.Is(err, errReset) {
 		t.Errorf("reset: error %v", err)
 	}
-	if _, err := Train(ctx, &faultEnv{Env: pendulum(t), failAt: 10}, demos, Config{Policy: shortPolicy()}, nil); !errors.Is(err, errStep) {
+	if _, err := Train(ctx, &faultEnv{Env: pendulum(t), failAt: 10}, demos, Config{Policy: shortPolicy()}); !errors.Is(err, errStep) {
 		t.Errorf("step: error %v", err)
 	}
 	// A discriminator with an enormous learning rate diverges on its first update.
 	diverge := Config{Policy: shortPolicy(), DiscriminatorRate: 1e300}
-	if _, err := Train(ctx, pendulum(t), demos, diverge, nil); !errors.Is(err, nn.ErrNonFinite) {
+	if _, err := Train(ctx, pendulum(t), demos, diverge); !errors.Is(err, nn.ErrNonFinite) {
 		t.Errorf("a diverging discriminator: error %v, want a non-finite error", err)
 	}
 }
 
 func TestTrainRunsAndReportsEachRollout(t *testing.T) {
 	var got []pg.Iteration
+	policy := shortPolicy()
+	policy.Progress = func(it pg.Iteration) { got = append(got, it) }
 	res, err := Train(context.Background(), pendulum(t), demonstrations(4), Config{
-		Policy: shortPolicy(), Hidden: []int{4}, Seed: 2,
-	}, func(it pg.Iteration) { got = append(got, it) })
+		Policy: policy, Hidden: []int{4}, Seed: 2,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

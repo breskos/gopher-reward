@@ -31,7 +31,7 @@ func trainWithCheckpoints(t *testing.T, e env.Env, cfg Config, every int) (*Resu
 		cps = append(cps, c)
 		return nil
 	}
-	res, err := Train(context.Background(), e, cfg, nil)
+	res, err := Train(context.Background(), e, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func TestResumeMatchesUninterruptedRun(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				got, err := Resume(context.Background(), e2, cfg, roundTrip(t, cp), nil)
+				got, err := Resume(context.Background(), e2, cfg, roundTrip(t, cp))
 				if err != nil {
 					t.Fatalf("resume from update %d: %v", cp.Updates(), err)
 				}
@@ -143,9 +143,8 @@ func TestResumeCountsUpdatesAcrossTheResume(t *testing.T) {
 	}
 	e2, _ := envs.NewCartPole(nil)
 	var indexes []int
-	_, err := Resume(context.Background(), e2, cfg, cp, func(it Iteration) {
-		indexes = append(indexes, it.Index)
-	})
+	cfg.Progress = func(it Iteration) { indexes = append(indexes, it.Index) }
+	_, err := Resume(context.Background(), e2, cfg, cp)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +168,7 @@ func TestResumeWithoutEnvironmentSnapshot(t *testing.T) {
 		t.Fatal("a scaled environment has no snapshot, the checkpoint must not hold its state")
 	}
 	fresh, _ := env.ScaleObservation(mustCartPole(t))
-	res, err := Resume(context.Background(), fresh, cfg, roundTrip(t, cp), nil)
+	res, err := Resume(context.Background(), fresh, cfg, roundTrip(t, cp))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +187,7 @@ func TestResumeContinuousActions(t *testing.T) {
 	}
 	_, cps := trainWithCheckpoints(t, p, cfg, 8)
 	p2, _ := envs.NewPendulum(nil)
-	res, err := Resume(context.Background(), p2, cfg, roundTrip(t, cps[0]), nil)
+	res, err := Resume(context.Background(), p2, cfg, roundTrip(t, cps[0]))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +204,7 @@ func TestResumeAtTheEndReturnsTheNetworks(t *testing.T) {
 	full, cps := trainWithCheckpoints(t, e1, cfg, 16)
 	last := cps[len(cps)-1]
 	e2, _ := envs.NewCartPole(nil)
-	got, err := Resume(context.Background(), e2, cfg, last, nil)
+	got, err := Resume(context.Background(), e2, cfg, last)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,12 +216,12 @@ func TestTrainCheckpointOptionsAreChecked(t *testing.T) {
 	cfg := smallConfig(PPO, 1)
 
 	cfg.CheckpointEvery = -1
-	if _, err := Train(context.Background(), e, cfg, nil); err == nil {
+	if _, err := Train(context.Background(), e, cfg); err == nil {
 		t.Error("a negative CheckpointEvery gave no error")
 	}
 	cfg.CheckpointEvery = 2
 	cfg.OnCheckpoint = nil
-	if _, err := Train(context.Background(), e, cfg, nil); err == nil || !strings.Contains(err.Error(), "OnCheckpoint") {
+	if _, err := Train(context.Background(), e, cfg); err == nil || !strings.Contains(err.Error(), "OnCheckpoint") {
 		t.Errorf("CheckpointEvery without OnCheckpoint: got %v", err)
 	}
 }
@@ -234,7 +233,7 @@ func TestCheckpointErrorStopsTheRun(t *testing.T) {
 	stop := errors.New("disk full")
 	cfg.CheckpointEvery = 2
 	cfg.OnCheckpoint = func(*Checkpoint) error { return stop }
-	res, err := Train(context.Background(), e, cfg, nil)
+	res, err := Train(context.Background(), e, cfg)
 	if !errors.Is(err, stop) {
 		t.Fatalf("got %v, want the error of OnCheckpoint", err)
 	}
@@ -250,23 +249,23 @@ func TestResumeRejectsMismatches(t *testing.T) {
 	cp := cps[0]
 	ctx := context.Background()
 
-	if _, err := Resume(ctx, mustCartPole(t), cfg, nil, nil); err == nil {
+	if _, err := Resume(ctx, mustCartPole(t), cfg, nil); err == nil {
 		t.Error("a nil checkpoint gave no error")
 	}
 	wrongMethod := cfg
 	wrongMethod.Method = A2C
-	if _, err := Resume(ctx, mustCartPole(t), wrongMethod, cp, nil); err == nil || !strings.Contains(err.Error(), "taken with") {
+	if _, err := Resume(ctx, mustCartPole(t), wrongMethod, cp); err == nil || !strings.Contains(err.Error(), "taken with") {
 		t.Errorf("a different method: got %v", err)
 	}
 	pend, _ := envs.NewPendulum(nil)
-	if _, err := Resume(ctx, pend, cfg, cp, nil); err == nil {
+	if _, err := Resume(ctx, pend, cfg, cp); err == nil {
 		t.Error("a discrete checkpoint resumed in a Box action space")
 	}
 	mc, _ := envs.NewMountainCar(nil)
-	if _, err := Resume(ctx, mc, cfg, cp, nil); err == nil {
+	if _, err := Resume(ctx, mc, cfg, cp); err == nil {
 		t.Error("a checkpoint with two actions resumed in an environment with three")
 	}
-	if _, err := Resume(ctx, mustCartPole(t), Config{Method: PPO}, cp, nil); err == nil {
+	if _, err := Resume(ctx, mustCartPole(t), Config{Method: PPO}, cp); err == nil {
 		t.Error("a config without a total number of steps gave no error")
 	}
 }
@@ -295,7 +294,7 @@ func TestResumeRejectsCorruptState(t *testing.T) {
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {
 			cp := decodeFile(t, base, mutate)
-			if _, err := Resume(context.Background(), mustCartPole(t), cfg, cp, nil); err == nil {
+			if _, err := Resume(context.Background(), mustCartPole(t), cfg, cp); err == nil {
 				t.Fatalf("a corrupt %s resumed without error", name)
 			}
 		})
@@ -309,7 +308,7 @@ func TestResumeWithEnvironmentStateButNoSnapshot(t *testing.T) {
 	e1, _ := envs.NewCartPole(nil)
 	_, cps := trainWithCheckpoints(t, e1, cfg, 8)
 	scaled, _ := env.ScaleObservation(mustCartPole(t))
-	_, err := Resume(context.Background(), scaled, cfg, cps[0], nil)
+	_, err := Resume(context.Background(), scaled, cfg, cps[0])
 	if !errors.Is(err, errors.ErrUnsupported) {
 		t.Fatalf("got %v, want an error wrapping ErrUnsupported", err)
 	}

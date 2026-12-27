@@ -54,7 +54,7 @@ func sparseGridRuns(seeds []uint64, cfg *Config) ([]gridRun, error) {
 				return gridRun{}, err
 			}
 		}
-		res, err := pg.Train(context.Background(), e, pg.Config{Method: pg.PPO, TotalSteps: budget, Seed: seed}, nil)
+		res, err := pg.Train(context.Background(), e, pg.Config{Method: pg.PPO, TotalSteps: budget, Seed: seed})
 		if err != nil {
 			return gridRun{}, err
 		}

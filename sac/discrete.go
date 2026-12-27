@@ -11,6 +11,7 @@ import (
 	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/env"
 	"github.com/breskos/gopher-reward/eval"
+	"github.com/breskos/gopher-reward/internal/cfgerr"
 	"github.com/breskos/gopher-reward/internal/infer"
 	"github.com/breskos/gopher-reward/internal/mask"
 	"github.com/breskos/gopher-reward/space"
@@ -55,6 +56,10 @@ type DiscreteConfig struct {
 	// Seed drives the environment, the exploration, the initialization and the
 	// sampling of the replay buffer.
 	Seed uint64
+	// Progress, when not nil, is called after every finished training
+	// episode. It runs on the training goroutine; a slow callback slows the
+	// run.
+	Progress func(Episode)
 }
 
 // DiscreteResult is the outcome of TrainDiscrete.
@@ -86,6 +91,9 @@ func (r *DiscreteResult) Policy() eval.Policy {
 // action, a replay buffer, target critics and a learned entropy temperature. The
 // action mask, if any, restricts every distribution the update uses.
 func TrainDiscrete(ctx context.Context, e env.Env, cfg DiscreteConfig) (*DiscreteResult, error) {
+	if e == nil {
+		return nil, errors.New("sac: TrainDiscrete needs an environment; pass the environment to learn in")
+	}
 	d, ok := e.ActionSpace().(space.Discrete)
 	if !ok {
 		return nil, fmt.Errorf("sac: TrainDiscrete needs a discrete action space, got %T; use Train for a Box", e.ActionSpace())
@@ -93,7 +101,7 @@ func TrainDiscrete(ctx context.Context, e env.Env, cfg DiscreteConfig) (*Discret
 	n := d.N()
 	cfg, err := cfg.withDefaultsDiscrete(n)
 	if err != nil {
-		return nil, err
+		return nil, cfgerr.Wrap(ErrConfig, err)
 	}
 	envRng := rand.New(rand.NewPCG(cfg.Seed, 11))
 	exploreRng := rand.New(rand.NewPCG(cfg.Seed, 33))
@@ -148,6 +156,9 @@ func TrainDiscrete(ctx context.Context, e env.Env, cfg DiscreteConfig) (*Discret
 		}
 		if st.Done() {
 			res.Returns = append(res.Returns, episode)
+			if cfg.Progress != nil {
+				cfg.Progress(Episode{Index: len(res.Returns), Steps: res.Steps, Return: episode})
+			}
 			episode = 0
 			obs, err = e.Reset(envRng)
 			if err != nil {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/eval"
+	"github.com/breskos/gopher-reward/internal/cfgerr"
 	"github.com/breskos/gopher-reward/internal/must"
 	"github.com/breskos/gopher-reward/space"
 	"github.com/breskos/gopher-reward/transition"
@@ -51,6 +52,9 @@ type DiscreteConfig struct {
 	BCQThreshold float64
 	// Seed drives the initialization and the sampling.
 	Seed uint64
+	// Progress, when not nil, is called every ReportEvery gradient steps and
+	// after the last.
+	Progress func(Iteration)
 }
 
 // DiscreteResult holds a learned discrete policy.
@@ -72,7 +76,7 @@ func (r *DiscreteResult) Policy() eval.Policy { return r.act }
 func TrainDiscrete(ctx context.Context, data []transition.Transition, n int, cfg DiscreteConfig) (*DiscreteResult, error) {
 	cfg, err := cfg.withDefaults()
 	if err != nil {
-		return nil, err
+		return nil, cfgerr.Wrap(ErrConfig, err)
 	}
 	d, err := checkDiscrete(data, n)
 	if err != nil {
@@ -116,7 +120,7 @@ func trainCQL(ctx context.Context, data []transition.Transition, d, n int, cfg D
 	target := q.Clone()
 	step := stepOf(cfg, rng)
 	alpha := cfg.CQLAlpha
-	for s := range cfg.TotalSteps {
+	for s := range steps(cfg.TotalSteps, cfg.Progress) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -163,7 +167,7 @@ func trainIQL(ctx context.Context, data []transition.Transition, d, n int, cfg D
 	must.OK(err)
 	stepQ, stepV, stepPi := stepOf(cfg, rng), stepOf(cfg, rng), stepOf(cfg, rng)
 	tau := cfg.Expectile
-	for s := range cfg.TotalSteps {
+	for s := range steps(cfg.TotalSteps, cfg.Progress) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -249,7 +253,7 @@ func trainBCQ(ctx context.Context, data []transition.Transition, n int, cfg Disc
 	must.OK(err)
 	target := q.Clone()
 	step := stepOf(cfg, rng)
-	for s := range cfg.TotalSteps {
+	for s := range steps(cfg.TotalSteps, cfg.Progress) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}

@@ -43,7 +43,7 @@ Each of these is recorded as it ran; no gate was changed to make it pass. Where 
 
 Every version of the roadmap up to v0.37 is built. Gaps in what is built:
 
-- Metrics: no labels; the training loops do not export their progress; the counts of `agent.Stats` start at zero after a load. [metrics](metrics.md)
+- Metrics: no labels; the training loops report progress through `Config.Progress`, not as registered metrics; the counts of `agent.Stats` start at zero after a load. [metrics](metrics.md)
 - Constraints: only PPO and SAC; one cost per environment. [constraints](constraints.md)
 - Multi-discrete actions: no action masks together with them in `pg`. [policy gradients](policy-gradients.md#multi-discrete-actions)
 - Checkpoints: recurrent PPO and DQN, GAIL, ARS, the offline learners, `async` and the feature and interval bandits have none; normalization statistics are saved separately (`ObsStats.Write`); a resume happens at update boundaries. [checkpoints](checkpoints.md)
@@ -67,5 +67,6 @@ For orientation, what was open before and is closed now:
 - The versions v0.28 to v0.33 and v0.35 to v0.37: MARWIL, REDQ, asynchronous actors with V-trace, hyperparameter search, bandits with action features and over intervals, recurrent DQN, RND with a sparse grid, gSDE.
 - The gates of the main learners under method 2, and the method-2 gates recorded before run once more.
 - Read tests of every stored format, against files in `testdata/formats`.
-- The API review.
+- The API review, and its proposals 2 to 9 (v0.38).
+- The diagnosis of the gates that were not met; ARS, GAIL, RND and the asynchronous learner met in new versions on fresh seeds.
 - The remote branches: the three that were not merged were already in `main` (two with no difference, one with the same patch merged under another commit); every branch except `main` is deleted.

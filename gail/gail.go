@@ -20,6 +20,7 @@ import (
 
 	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/env"
+	"github.com/breskos/gopher-reward/internal/cfgerr"
 	"github.com/breskos/gopher-reward/pg"
 )
 
@@ -36,7 +37,8 @@ func (d Demonstrations) Len() int { return len(d.Observations) }
 // discriminator fields takes the defaults given below.
 type Config struct {
 	// Policy configures the policy learner, pg.Train, with its Method and
-	// TotalSteps required as in package pg.
+	// TotalSteps required as in package pg. Its Progress, when not nil, is
+	// called after every update, once the discriminator has been updated.
 	Policy pg.Config
 	// Hidden holds the neurons of each hidden layer of the discriminator.
 	// Default {16}: a small discriminator, which the policy can still fool
@@ -95,7 +97,7 @@ func Collect(ctx context.Context, e env.Env, policy func(obs []float64) []float6
 // and the discriminator updated after every rollout. The demonstrations must
 // match the environment's observation and action dimensions. The returned
 // result holds the policy, as pg.Train returns it.
-func Train(ctx context.Context, e env.Env, demos Demonstrations, cfg Config, progress func(pg.Iteration)) (*pg.Result, error) {
+func Train(ctx context.Context, e env.Env, demos Demonstrations, cfg Config) (*pg.Result, error) {
 	if e == nil {
 		return nil, errors.New("gail: Train needs an environment")
 	}
@@ -111,7 +113,7 @@ func Train(ctx context.Context, e env.Env, demos Demonstrations, cfg Config, pro
 	}
 	cfg, err := cfg.withDefaults()
 	if err != nil {
-		return nil, err
+		return nil, cfgerr.Wrap(ErrConfig, err)
 	}
 	rng := rand.New(rand.NewPCG(cfg.Seed, 2))
 	disc, err := newDiscriminator(obsDim+actDim, cfg.Hidden, rng)
@@ -119,12 +121,15 @@ func Train(ctx context.Context, e env.Env, demos Demonstrations, cfg Config, pro
 		return nil, fmt.Errorf("gail: discriminator: %w", err)
 	}
 	wrapped := newImitation(e, disc, demos, cfg, rng)
-	res, err := pg.Train(ctx, wrapped, cfg.Policy, func(it pg.Iteration) {
+	policy := cfg.Policy
+	progress := policy.Progress
+	policy.Progress = func(it pg.Iteration) {
 		wrapped.update()
 		if progress != nil {
 			progress(it)
 		}
-	})
+	}
+	res, err := pg.Train(ctx, wrapped, policy)
 	if err != nil {
 		return res, err
 	}

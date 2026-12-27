@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
+
+	"github.com/breskos/gopher-reward/internal/cfgerr"
 )
 
 // IntervalConfig configures a bandit over an interval of actions.
@@ -107,7 +109,7 @@ type IntervalChoice struct {
 func NewInterval(cfg IntervalConfig) (*Interval, error) {
 	cfg, err := cfg.withDefaults()
 	if err != nil {
-		return nil, err
+		return nil, cfgerr.Wrap(ErrConfig, err)
 	}
 	b := &Interval{cfg: cfg, rng: rand.New(rand.NewPCG(cfg.Seed, 0x1e4f))}
 	w := (cfg.High - cfg.Low) / float64(cfg.Leaves)

@@ -23,7 +23,7 @@ func TestTRPOAllocationBudget(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := Train(context.Background(), e, Config{Method: TRPO, TotalSteps: steps, Rollout: 512, Seed: 1}, nil); err != nil {
+		if _, err := Train(context.Background(), e, Config{Method: TRPO, TotalSteps: steps, Rollout: 512, Seed: 1}); err != nil {
 			t.Fatal(err)
 		}
 	})

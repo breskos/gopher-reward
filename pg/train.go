@@ -19,6 +19,7 @@ import (
 
 	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/env"
+	"github.com/breskos/gopher-reward/internal/cfgerr"
 	"github.com/breskos/gopher-reward/internal/infer"
 	"github.com/breskos/gopher-reward/internal/mask"
 	"github.com/breskos/gopher-reward/rollout"
@@ -113,6 +114,10 @@ type Config struct {
 	// Seed drives the environment resets, the action sampling, the weight
 	// initialization and the minibatch order.
 	Seed uint64
+	// Progress, when not nil, is called after every update with the progress
+	// of the run. It runs on the training goroutine; a slow callback slows the
+	// run.
+	Progress func(Iteration)
 	// CheckpointEvery, when positive, takes a checkpoint after every that many
 	// updates and passes it to OnCheckpoint. Zero takes none.
 	CheckpointEvery int
@@ -195,13 +200,13 @@ type Result struct {
 }
 
 // Train runs the configured algorithm on e and returns the trained networks.
-// progress, when not nil, is called after every update. The action space is
+// cfg.Progress, when not nil, is called after every update. The action space is
 // either discrete, with a softmax policy over the actions, or a Box, with a
 // Gaussian policy whose mean and log standard deviation are learned; the
 // sampled actions are clipped to the bounds of the Box before they are given to
 // the environment. ctx is checked before every rollout.
-func Train(ctx context.Context, e env.Env, cfg Config, progress func(Iteration)) (*Result, error) {
-	return run(ctx, e, cfg, nil, progress)
+func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
+	return run(ctx, e, cfg, nil)
 }
 
 // Resume continues a run from a checkpoint taken by an earlier run with the same
@@ -217,16 +222,19 @@ func Train(ctx context.Context, e env.Env, cfg Config, progress func(Iteration))
 // new one starts, so the returns after the resume differ from an uninterrupted
 // run. The normalization statistics of [env.NormalizeObs] are not in the
 // checkpoint; restore them separately.
-func Resume(ctx context.Context, e env.Env, cfg Config, from *Checkpoint, progress func(Iteration)) (*Result, error) {
+func Resume(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result, error) {
 	if from == nil {
 		return nil, errors.New("pg: Resume needs a checkpoint; use Train to start a run without one")
 	}
-	return run(ctx, e, cfg, from, progress)
+	return run(ctx, e, cfg, from)
 }
 
 // run is the body of Train and Resume. With from nil it starts a run; otherwise
 // it restores the state of from.
-func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint, progress func(Iteration)) (*Result, error) {
+func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result, error) {
+	if e == nil {
+		return nil, errors.New("pg: Train needs an environment; pass the environment to learn in")
+	}
 	var (
 		nActs int   // number of discrete actions; 0 for a Box or a multi-discrete space
 		dim   int   // dimension of a Box action; 0 for a discrete one
@@ -247,7 +255,7 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint, progress 
 	}
 	cfg, err := cfg.withDefaults()
 	if err != nil {
-		return nil, err
+		return nil, cfgerr.Wrap(ErrConfig, err)
 	}
 	if cfg.GSDE && dim == 0 {
 		return nil, errors.New("pg: GSDE needs a Box action space; it is the noise of a Gaussian policy")
@@ -529,8 +537,8 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint, progress 
 			costMean = lg.dual()
 			res.Lambda = lg.lambda
 		}
-		if progress != nil {
-			progress(Iteration{
+		if cfg.Progress != nil {
+			cfg.Progress(Iteration{
 				Index:      update,
 				Steps:      res.Steps,
 				Episodes:   len(finished),

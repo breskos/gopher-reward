@@ -26,6 +26,7 @@ import (
 
 	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/env"
+	"github.com/breskos/gopher-reward/internal/must"
 	"github.com/breskos/gopher-reward/space"
 )
 
@@ -128,13 +129,9 @@ func New(dim int, cfg Config) (*Bonus, error) {
 		return nil, fmt.Errorf("rnd: target: %w", err)
 	}
 	predictor, err := mk()
-	if err != nil {
-		return nil, fmt.Errorf("rnd: predictor: %w", err)
-	}
+	must.OK(err) // the target with the same configuration was made
 	stats, err := env.NewObsStats(dim)
-	if err != nil {
-		return nil, fmt.Errorf("rnd: %w", err)
-	}
+	must.OK(err) // dim is at least 1
 	return &Bonus{
 		cfg: cfg, target: target, predictor: predictor, obs: stats, rng: rng,
 		step:       nn.Step{Optimizer: nn.DefaultAdam(), LearningRate: cfg.LearningRate, ClipNorm: 10, Rand: rng},
@@ -156,22 +153,19 @@ func (b *Bonus) normalize(obs []float64) []float64 {
 	return out
 }
 
-// error returns the squared prediction error on a normalized observation.
-func (b *Bonus) error(x []float64) (float64, error) {
+// error returns the squared prediction error on a normalized observation,
+// which has the size of the networks' input: the statistics checked it.
+func (b *Bonus) error(x []float64) float64 {
 	t, err := b.target.Predict(x)
-	if err != nil {
-		return 0, err
-	}
+	must.OK(err)
 	p, err := b.predictor.Predict(x)
-	if err != nil {
-		return 0, err
-	}
+	must.OK(err)
 	e := 0.0
 	for i := range t {
 		d := p[i] - t[i]
 		e += d * d
 	}
-	return e / float64(len(t)), nil
+	return e / float64(len(t))
 }
 
 // Observe adds obs to the statistics, returns its normalized bonus and keeps it
@@ -181,10 +175,7 @@ func (b *Bonus) Observe(obs []float64) (float64, error) {
 		return 0, fmt.Errorf("rnd: %w", err)
 	}
 	x := b.normalize(obs)
-	raw, err := b.error(x)
-	if err != nil {
-		return 0, fmt.Errorf("rnd: %w", err)
-	}
+	raw := b.error(x)
 	b.count++
 	d := raw - b.mean
 	b.mean += d / b.count
@@ -210,9 +201,7 @@ func (b *Bonus) update() error {
 	targets := make([][]float64, len(b.pending))
 	for i, x := range b.pending {
 		t, err := b.target.Predict(x)
-		if err != nil {
-			return fmt.Errorf("rnd: %w", err)
-		}
+		must.OK(err)
 		targets[i] = t
 	}
 	order := make([]int, len(b.pending))

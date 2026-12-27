@@ -277,7 +277,7 @@ func dqnUpdate(buffer []storedEpisode, online, target cell, opt *adam, cfg DQNCo
 			k := t - w.from
 			r := w.ep.rewards[t]
 			y := r
-			if !(w.ep.terminal && t == len(w.ep.actions)-1) {
+			if !w.ep.terminal || t != len(w.ep.actions)-1 {
 				next := tt.Output[k+1][argmax(ot.Output[k+1])]
 				if !cfg.NoRescale {
 					next = unrescale(next)

@@ -123,3 +123,62 @@ func TestWrapAddsTheBonus(t *testing.T) {
 	}
 	var _ env.Env = w
 }
+
+// A constant observation has no spread, and equal bonuses have none either;
+// both fall back to a scale of 1.
+func TestConstantObservations(t *testing.T) {
+	b, err := New(2, Config{UpdateEvery: 1000, Seed: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var first, second float64
+	for i := range 3 {
+		v, err := b.Observe([]float64{1, 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 1 {
+			first = v
+		}
+		if i == 2 {
+			second = v
+		}
+	}
+	if math.IsNaN(first) || first != second {
+		t.Fatalf("bonuses %v and %v of a constant observation", first, second)
+	}
+}
+
+// A predictor that diverges stops the bonus with an error, and the wrapper
+// returns it from Step.
+func TestDivergingPredictor(t *testing.T) {
+	b, err := New(2, Config{LearningRate: 1e300, UpdateEvery: 1, Seed: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rng := rand.New(rand.NewPCG(1, 1))
+	var last error
+	for range 50 {
+		if _, last = b.Observe([]float64{rng.NormFloat64(), rng.NormFloat64()}); last != nil {
+			break
+		}
+	}
+	if last == nil {
+		t.Fatal("a learning rate of 1e300 did not fail")
+	}
+	g, _ := envs.NewSparseGrid(5, 50)
+	b, _ = New(2, Config{LearningRate: 1e300, UpdateEvery: 1, Seed: 4})
+	w, _ := Wrap(g, b)
+	if _, err := w.Reset(rng); err != nil {
+		t.Fatal(err)
+	}
+	var stepErr error
+	for range 49 {
+		if _, stepErr = w.Step([]float64{float64(rng.IntN(4))}); stepErr != nil {
+			break
+		}
+	}
+	if stepErr == nil {
+		t.Fatal("the wrapper did not return the predictor's error")
+	}
+}

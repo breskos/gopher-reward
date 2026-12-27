@@ -54,7 +54,9 @@ func TestSparseGrid(t *testing.T) {
 		t.Errorf("step after the end: %v", err)
 	}
 	// Without reaching the goal the episode is truncated.
-	g.Reset(rng)
+	if _, err := g.Reset(rng); err != nil {
+		t.Fatal(err)
+	}
 	for i := range 10 {
 		st, _ = g.Step([]float64{1})
 		if st.Done() != (i == 9) {
@@ -74,7 +76,9 @@ func TestSparseGridIsHardForARandomWalk(t *testing.T) {
 	found := 0
 	const episodes = 2000
 	for range episodes {
-		g.Reset(rng)
+		if _, err := g.Reset(rng); err != nil {
+			t.Fatal(err)
+		}
 		for {
 			st, _ := g.Step([]float64{float64(rng.IntN(4))})
 			if st.Done() {

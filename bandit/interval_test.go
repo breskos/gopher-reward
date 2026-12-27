@@ -144,8 +144,8 @@ func TestIntervalSplitsAgainWhenAHalfIsFull(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b.Update(0.01, 1)
-	b.Update(0.02, 1)
+	mustUpdate(t, b.Update(0.01, 1))
+	mustUpdate(t, b.Update(0.02, 1))
 	if len(b.Leaves()) < 3 {
 		t.Fatalf("leaves %v, want the full half split again", b.Leaves())
 	}

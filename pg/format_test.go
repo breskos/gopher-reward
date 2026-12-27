@@ -95,3 +95,10 @@ func TestStoredCheckpointFormatV1MultiDiscrete(t *testing.T) {
 	mk := func() (env.Env, error) { return envs.NewDials() }
 	checkStoredPG(t, "checkpoint-v1-multi-discrete", mk, 6, false, smallConfig(TRPO, 5))
 }
+
+// A checkpoint with the state-dependent noise of GSDE (v0.37) stores the log
+// deviations and their Adam moments in the field "sde".
+func TestStoredCheckpointFormatV1GSDE(t *testing.T) {
+	mk := func() (env.Env, error) { return envs.NewPendulum(nil) }
+	checkStoredPG(t, "checkpoint-v1-gsde", mk, 3, true, gsdeConfig(6))
+}

@@ -51,8 +51,8 @@ func TestSharedLinUCBTransfers(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 50 {
-		s.Update([]float64{1, 1}, 1)
-		s.Update([]float64{1, 2}, 2)
+		mustUpdate(t, s.Update([]float64{1, 1}, 1))
+		mustUpdate(t, s.Update([]float64{1, 2}, 2))
 	}
 	fs := [][]float64{{1, 1}, {1, 3}, {1, 2}}
 	c, err := s.Act(fs)
@@ -168,7 +168,7 @@ func TestFeatureLearnersWithTheEstimators(t *testing.T) {
 		sg := task.segment()
 		fs := task.features(sg)
 		a := task.rng.IntN(len(fs))
-		s.Update(fs[a], task.revenue(pricingPrices[a], sg)+0.5*task.rng.NormFloat64())
+		mustUpdate(t, s.Update(fs[a], task.revenue(pricingPrices[a], sg)+0.5*task.rng.NormFloat64()))
 	}
 	var data []transition.Transition
 	truth := 0.0
@@ -203,5 +203,12 @@ func TestFeatureLearnersWithTheEstimators(t *testing.T) {
 	}
 	if !math.IsNaN(SharedRewardModel(s, 2)([]float64{1, 2}, 0)) {
 		t.Error("a vector the learner rejects gave a reward")
+	}
+}
+
+func mustUpdate(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
 	}
 }

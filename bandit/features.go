@@ -207,18 +207,17 @@ func (c NeuralConfig) withDefaults() (NeuralConfig, error) {
 // layer only, the neural-linear form. It explores less well where the last
 // layer cannot separate what the data has not yet shown.
 type NeuralLinear struct {
-	cfg      NeuralConfig
-	net      *nn.Network
-	body     *nn.Network // net without its output layer
-	head     *linalg.Ridge
-	step     nn.Step
-	rng      *rand.Rand
-	xs       [][]float64
-	ys       []float64
-	since    int
-	trained  int
-	scale    float64 // the largest absolute reward, for the network's targets
-	features []float64
+	cfg     NeuralConfig
+	net     *nn.Network
+	body    *nn.Network // net without its output layer
+	head    *linalg.Ridge
+	step    nn.Step
+	rng     *rand.Rand
+	xs      [][]float64
+	ys      []float64
+	since   int
+	trained int
+	scale   float64 // the largest absolute reward, for the network's targets
 }
 
 // NewNeuralLinear returns a neural-linear model over feature vectors.

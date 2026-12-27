@@ -51,6 +51,13 @@ type Config struct {
 	BatchSize int
 	// Clip bounds the normalized observations to [−Clip, Clip]. Default 5.
 	Clip float64
+	// DecaySteps lets Coef fall linearly to zero over that many observations,
+	// so that the learner ends on the task's own reward. Zero keeps Coef. Set
+	// it, to about half of the training steps, when reaching the goal ends the
+	// episode: the bonus is positive at every step, so with a constant Coef an
+	// episode that ends early loses the bonuses it would still have collected,
+	// and the learner can prefer wandering to the goal.
+	DecaySteps int
 	// Seed drives the initialization of both networks and the minibatches.
 	Seed uint64
 }
@@ -86,6 +93,8 @@ func (c Config) withDefaults() (Config, error) {
 		return c, fmt.Errorf("rnd: Coef %v must be positive and finite; 1 is the default", c.Coef)
 	case !(c.Clip > 0):
 		return c, fmt.Errorf("rnd: Clip %v must be positive; 5 is the default", c.Clip)
+	case c.DecaySteps < 0:
+		return c, errors.New("rnd: DecaySteps must not be negative; 0 keeps Coef constant")
 	}
 	return c, nil
 }
@@ -279,7 +288,11 @@ func (w *Env) Step(action []float64) (env.Step, error) {
 		return st, err
 	}
 	w.Extrinsic += st.Reward
-	add := w.bonus.cfg.Coef * bonus
+	coef := w.bonus.cfg.Coef
+	if n := w.bonus.cfg.DecaySteps; n > 0 {
+		coef *= math.Max(0, 1-w.bonus.count/float64(n))
+	}
+	add := coef * bonus
 	w.Intrinsic += add
 	st.Reward += add
 	return st, nil

@@ -189,6 +189,9 @@ type Result struct {
 	// noise with Config.GSDE: one row per feature of the actor's last hidden
 	// layer, one column per action dimension. Nil without GSDE.
 	SDELogStd [][]float64
+
+	space space.Space                // the action space, for Policy
+	mask  func(obs []float64) []bool // Config.ActionMask, for Policy
 }
 
 // Train runs the configured algorithm on e and returns the trained networks.
@@ -345,6 +348,8 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint, progress 
 			}
 		}
 	}
+
+	res.space, res.mask = e.ActionSpace(), cfg.ActionMask
 
 	var buf rollout.Buffer
 	var masks [][]bool       // the mask of each step of the rollout; nil without ActionMask

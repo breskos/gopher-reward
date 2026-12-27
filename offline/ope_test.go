@@ -73,7 +73,7 @@ func TestOffPolicyEstimateAgreesWithTheTruth(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	policy := func(x []float64) int { return int(res.Policy(x)[0]) }
+	policy := func(x []float64) int { return int(res.Policy()(x)[0]) }
 
 	held := banditLog(t, e, policy, 0.2, 4000, 2)
 

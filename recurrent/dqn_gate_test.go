@@ -38,7 +38,7 @@ func TestRecurrentDQNGate(t *testing.T) {
 		if err != nil {
 			return 0, err
 		}
-		return Evaluate(test, res.Policy, 500, 1001)
+		return evaluate(test, res.Net, 500, 1001)
 	})
 	if err != nil {
 		t.Fatal(err)

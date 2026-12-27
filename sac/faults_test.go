@@ -99,13 +99,13 @@ type boxEnv struct {
 
 func (b *boxEnv) ActionSpace() space.Space { return b.action }
 
-func TestDeterministicFallsBackOnWrongObservation(t *testing.T) {
+func TestPolicyFallsBackOnWrongObservation(t *testing.T) {
 	e := pendulumWith(t, faultyEnv{})
 	res, err := Train(context.Background(), e, smallConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
-	act := Deterministic(res)([]float64{1, 2, 3, 4, 5})
+	act := res.Policy()([]float64{1, 2, 3, 4, 5})
 	if len(act) != len(res.Scale) {
 		t.Fatalf("fallback action has %d values, want %d", len(act), len(res.Scale))
 	}

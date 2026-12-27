@@ -36,7 +36,7 @@ func TestRecurrentPPORemembersTheCue(t *testing.T) {
 				t.Fatal(err)
 			}
 			test, _ := envs.NewDelayedCue(c.delay, nil)
-			acc, err := Evaluate(test, res.Policy, 500, 77)
+			acc, err := evaluate(test, res.Net, 500, 77)
 			if err != nil {
 				t.Fatal(err)
 			}

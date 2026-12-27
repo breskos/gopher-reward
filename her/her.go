@@ -152,7 +152,7 @@ func appendRelabelled(out []transition.Transition, ep Episode, e envs.GoalEnv, k
 // of the last step is 0.
 func Success(ctx context.Context, e envs.GoalEnv, policy func(obs []float64) []float64, episodes int, seed uint64) (float64, error) {
 	if e == nil || policy == nil {
-		return 0, errors.New("her: Success needs an environment and a policy; pass a goal-conditioned environment and, for example, td3.Deterministic(res)")
+		return 0, errors.New("her: Success needs an environment and a policy; pass a goal-conditioned environment and, for example, res.Policy()")
 	}
 	if episodes < 1 {
 		return 0, errors.New("her: Success needs at least one episode")

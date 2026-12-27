@@ -45,7 +45,7 @@ func trainBox(ctx context.Context, e env.Env, box space.Box, cfg Config) (*Resul
 	logStd := make([]float64, dim)
 	stdOpt := newVecAdam(dim, cfg.LearningRate)
 
-	res := &Result{Policy: pol.(Policy), net: pol, LogStd: logStd, Low: low, High: high}
+	res := &Result{Net: pol.(Policy), LogStd: logStd, Low: low, High: high}
 	for res.Steps < cfg.TotalSteps {
 		if err := ctx.Err(); err != nil {
 			return res, err

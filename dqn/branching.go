@@ -19,7 +19,7 @@ import (
 type BranchResult struct {
 	// Q is the network. Its outputs are the Q-values of each branch, one block per
 	// dimension of the action: block k holds Sizes[k] values, one per choice of
-	// dimension k. Evaluate it with BranchGreedy.
+	// dimension k. Policy, or BranchGreedy, acts with it.
 	Q *nn.Network
 	// Sizes is the number of choices of each dimension.
 	Sizes []int

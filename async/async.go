@@ -29,6 +29,7 @@ import (
 
 	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/env"
+	"github.com/breskos/gopher-reward/eval"
 	"github.com/breskos/gopher-reward/internal/must"
 	"github.com/breskos/gopher-reward/space"
 )
@@ -125,8 +126,11 @@ type Result struct {
 	StepsPerSecond float64
 }
 
-// Greedy returns the policy that plays the most probable action of actor.
-func Greedy(actor *nn.Network) func(obs []float64) []float64 {
+// Policy returns the policy to deploy, in the form eval.Run takes: the most
+// probable action of the actor. An observation the actor cannot take gives a
+// nil action, which eval.Run reports as an error of the environment.
+func (r *Result) Policy() eval.Policy {
+	actor := r.Actor
 	return func(obs []float64) []float64 {
 		p, err := actor.Predict(obs)
 		if err != nil {

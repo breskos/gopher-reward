@@ -156,7 +156,7 @@ func TestOfflineLearnersBeatBehaviourCloningOnRandomPlay(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got := score(res.Policy)
+		got := score(res.Policy())
 		t.Logf("%s: %.1f", alg, got)
 		if got < 150 {
 			t.Fatalf("%s reaches %.1f from random play, want at least 150", alg, got)

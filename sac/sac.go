@@ -15,6 +15,7 @@ import (
 
 	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/env"
+	"github.com/breskos/gopher-reward/eval"
 	"github.com/breskos/gopher-reward/internal/infer"
 	"github.com/breskos/gopher-reward/internal/lagrange"
 	"github.com/breskos/gopher-reward/internal/must"
@@ -111,7 +112,7 @@ type Config struct {
 // Result is the outcome of a run.
 type Result struct {
 	// Actor is the policy network. Its output is the means and the raw log
-	// standard deviations; use Deterministic to act with it.
+	// standard deviations; Policy acts with it.
 	Actor *nn.Network
 	// Center and Scale map the squashed action to the action box.
 	Center, Scale []float64
@@ -431,9 +432,10 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 	return res, nil
 }
 
-// Deterministic returns the policy that acts with the mean of the squashed
+// Policy returns the policy to deploy, in the form eval.Run takes: it acts
+// with the mean of the squashed
 // Gaussian, the usual choice for evaluation.
-func Deterministic(r *Result) func(obs []float64) []float64 {
+func (r *Result) Policy() eval.Policy {
 	return func(obs []float64) []float64 {
 		y, err := r.Actor.Predict(obs)
 		if err != nil {

@@ -10,7 +10,7 @@ res, err := sac.Train(ctx, e, sac.Config{TotalSteps: 15_000, Seed: 1})
 if err != nil {
 	log.Fatal(err)
 }
-sum, _ := eval.Run(ctx, e, sac.Deterministic(res), eval.Config{Episodes: 20, Seed: 1001})
+sum, _ := eval.Run(ctx, e, res.Policy(), eval.Config{Episodes: 20, Seed: 1001})
 fmt.Println(sum.MeanReturn) // about -177 with seed 1
 ```
 

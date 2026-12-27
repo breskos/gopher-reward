@@ -90,6 +90,6 @@ func main() {
 		if err != nil {
 			log.Fatal(err)
 		}
-		fmt.Printf("%s after %d gradient steps, 50 episodes: mean return %.1f\n", alg, res.Steps, score(res.Policy))
+		fmt.Printf("%s after %d gradient steps, 50 episodes: mean return %.1f\n", alg, res.Steps, score(res.Policy()))
 	}
 }

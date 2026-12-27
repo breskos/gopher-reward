@@ -51,11 +51,32 @@ type Summary struct {
 // when the environment reports Terminated or Truncated, or after MaxSteps steps.
 // Run checks ctx before every episode and returns ctx.Err() when it is done.
 func Run(ctx context.Context, e env.Env, p Policy, cfg Config) (Summary, error) {
+	if p == nil {
+		return Summary{}, errors.New("eval: Run needs a policy; pass a function from observation to action, for example the Policy of a training result")
+	}
+	return run(ctx, e, p, nil, cfg)
+}
+
+// Stateful is a policy with memory across the steps of an episode, such as a
+// recurrent network: Reset clears the memory, Act chooses the action of an
+// observation and remembers it.
+type Stateful interface {
+	Reset()
+	Act(obs []float64) []float64
+}
+
+// RunStateful is Run for a policy with memory: it calls Reset before every
+// episode. The recurrent learners return such a policy from their results.
+func RunStateful(ctx context.Context, e env.Env, p Stateful, cfg Config) (Summary, error) {
+	if p == nil {
+		return Summary{}, errors.New("eval: RunStateful needs a policy; pass the Policy of a recurrent training result")
+	}
+	return run(ctx, e, p.Act, p.Reset, cfg)
+}
+
+func run(ctx context.Context, e env.Env, p Policy, reset func(), cfg Config) (Summary, error) {
 	if e == nil {
 		return Summary{}, errors.New("eval: Run needs an environment; pass the environment the policy acts in")
-	}
-	if p == nil {
-		return Summary{}, errors.New("eval: Run needs a policy; pass a function from observation to action, for example pg.Greedy(actor)")
 	}
 	if cfg.Episodes < 1 {
 		return Summary{}, fmt.Errorf("eval: Run needs at least one episode, got %d; set Episodes to 10 or more for a stable mean", cfg.Episodes)
@@ -78,6 +99,9 @@ func Run(ctx context.Context, e env.Env, p Policy, cfg Config) (Summary, error) 
 	for range cfg.Episodes {
 		if err := ctx.Err(); err != nil {
 			return Summary{}, err
+		}
+		if reset != nil {
+			reset()
 		}
 		ret, length, err := episode(e, p, rng, maxSteps, cfg.Log)
 		if err != nil {

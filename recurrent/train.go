@@ -51,19 +51,18 @@ type Config struct {
 
 // Result holds the trained policy.
 type Result struct {
-	// Policy is the trained policy; it can be saved with Save.
-	Policy Policy
+	// Net is the trained network, a *GRU or a *LSTM; export.SaveGRU and
+	// export.SaveLSTM write it. Policy acts with it.
+	Net Policy
 	// Steps is the number of environment steps taken.
 	Steps int
 	// Returns holds the return of every episode, in order.
 	Returns []float64
 	// LogStd holds the log standard deviations of a Gaussian policy, one per action
 	// dimension; it is nil for discrete actions. Low and High are the action box
-	// of a Gaussian policy, and the means of Policy are clipped to it.
+	// of a Gaussian policy, and Policy clips the means to it.
 	LogStd    []float64
 	Low, High []float64
-	// net is the policy's cell.
-	net cell
 }
 
 func (c Config) withDefaults() (Config, error) {
@@ -189,7 +188,7 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 	polOpt := newAdam(pol, cfg.LearningRate)
 	valOpt := newAdam(val, cfg.LearningRate)
 
-	res := &Result{Policy: pol.(Policy), net: pol}
+	res := &Result{Net: pol.(Policy)}
 	for res.Steps < cfg.TotalSteps {
 		if err := ctx.Err(); err != nil {
 			return res, err
@@ -350,9 +349,11 @@ func ppoGrad(p []float64, a int, adv, r, eps, beta float64) []float64 {
 	return dz
 }
 
-// Evaluate plays episodes with the greedy policy (the most probable action, or the
-// mean action clipped to the box) and returns the mean return.
-func Evaluate(e env.Env, pol Policy, episodes int, seed uint64) (float64, error) {
+// evaluate plays episodes with the greedy policy (the most probable action, or
+// the mean action clipped to the box) and returns the mean return. The tests and
+// gates of the package use it, so that their recorded results stay the same;
+// users run eval.RunStateful with the Policy of a result.
+func evaluate(e env.Env, pol Policy, episodes int, seed uint64) (float64, error) {
 	rng := rand.New(rand.NewPCG(seed, 13))
 	if box, ok := e.ActionSpace().(space.Box); ok {
 		return evaluateBox(e, pol, box, episodes, rng)

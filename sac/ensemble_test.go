@@ -147,7 +147,7 @@ func TestTrainWithTQCAndCrossQLearns(t *testing.T) {
 				t.Fatalf("%s: return %g", name, r)
 			}
 		}
-		act := Deterministic(res)(make([]float64, 3))
+		act := res.Policy()(make([]float64, 3))
 		if len(act) != 1 || math.IsNaN(act[0]) {
 			t.Fatalf("%s: action %v", name, act)
 		}

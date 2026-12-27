@@ -71,7 +71,7 @@ func TestOfflineLearnersSwingUpPendulumFromALog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data := pendulumLog(t, e, Deterministic(online), 0.3, 40, 7)
+	data := pendulumLog(t, e, online.Policy(), 0.3, 40, 7)
 	t.Logf("log: %d transitions", len(data))
 	box, _ := space.NewBox([]float64{-2}, []float64{2})
 	cases := map[string]Config{
@@ -83,7 +83,7 @@ func TestOfflineLearnersSwingUpPendulumFromALog(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		sum, err := eval.Run(context.Background(), e, Deterministic(res), eval.Config{Episodes: 20, Seed: 1001})
+		sum, err := eval.Run(context.Background(), e, res.Policy(), eval.Config{Episodes: 20, Seed: 1001})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -74,7 +74,7 @@ func trainCommand(args []string, stdout, stderr io.Writer) error {
 		if err != nil {
 			return fmt.Errorf("sac: %w", err)
 		}
-		net, policy = res.Actor, sac.Deterministic(res)
+		net, policy = res.Actor, res.Policy()
 	case "ppo", "a2c":
 		n := orDefault(*steps, 300_000)
 		method := pg.PPO

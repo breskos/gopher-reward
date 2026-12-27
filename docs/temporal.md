@@ -41,7 +41,7 @@ is epsilon-greedy, falling linearly over `EpsilonSteps`.
 
 ```go
 res, err := recurrent.TrainDQN(ctx, e, recurrent.DQNConfig{TotalSteps: 100_000, Seed: 1})
-acc, err := recurrent.Evaluate(test, res.Policy, 500, 1001)
+sum, err := eval.RunStateful(ctx, test, res.Policy(), eval.Config{Episodes: 500, Seed: 1001}) // sum.MeanReturn is the accuracy
 ```
 
 Two differences from the published method: the windows start with a zero
@@ -75,7 +75,7 @@ Recurrent PPO without stacking, 500 greedy episodes, seed 1: GRU delay 5 1.000, 
 
 ```go
 res, err := recurrent.Train(ctx, e, recurrent.Config{TotalSteps: 400000, Cell: "lstm", Seed: 1})
-acc, err := recurrent.Evaluate(test, res.Policy, 500, 77)
+sum, err := eval.RunStateful(ctx, test, res.Policy(), eval.Config{Episodes: 500, Seed: 77}) // sum.MeanReturn is the accuracy
 ```
 
 Tests: `envs/memory_quality_test.go` (stacked DQN) and `recurrent/delayed_cue_test.go` (recurrent PPO, GRU and LSTM). Both are skipped with `-short`.

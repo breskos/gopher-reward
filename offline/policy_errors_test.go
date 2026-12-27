@@ -22,7 +22,7 @@ func TestPoliciesDefendAgainstWrongObservationSizes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := res.Policy(wrong); len(got) != 1 || got[0] != 0 {
+		if got := res.Policy()(wrong); len(got) != 1 || got[0] != 0 {
 			t.Errorf("%s policy on a wrong-size observation: %v, want the default [0]", alg, got)
 		}
 	}
@@ -32,7 +32,7 @@ func TestPoliciesDefendAgainstWrongObservationSizes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := cont.Policy(wrong); len(got) != 1 || got[0] != 0 {
+	if got := cont.Act(wrong); len(got) != 1 || got[0] != 0 {
 		t.Errorf("continuous IQL policy on a wrong-size observation: %v, want the default [0]", got)
 	}
 

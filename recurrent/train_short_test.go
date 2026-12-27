@@ -42,7 +42,7 @@ func TestDiscreteTrainingRunsAndIsDeterministic(t *testing.T) {
 				}
 			}
 			e, _ := envs.NewDelayedCue(2, nil)
-			acc, err := Evaluate(e, a.Policy, 20, 9)
+			acc, err := evaluate(e, a.Net, 20, 9)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -10,6 +10,7 @@ import (
 
 	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/env"
+	"github.com/breskos/gopher-reward/eval"
 	"github.com/breskos/gopher-reward/internal/infer"
 	"github.com/breskos/gopher-reward/internal/mask"
 	"github.com/breskos/gopher-reward/space"
@@ -59,7 +60,7 @@ type DiscreteConfig struct {
 // DiscreteResult is the outcome of TrainDiscrete.
 type DiscreteResult struct {
 	// Actor maps an observation to the probability of every action (a softmax).
-	// Use GreedyDiscrete to act with it.
+	// Policy, or GreedyDiscrete, acts with it.
 	Actor *nn.Network
 	// Returns holds the return of every finished episode, in order.
 	Returns []float64
@@ -69,6 +70,15 @@ type DiscreteResult struct {
 	Updates int
 	// Alpha is the final entropy temperature.
 	Alpha float64
+
+	mask func(obs []float64) []bool // DiscreteConfig.ActionMask, for Policy
+}
+
+// Policy returns the policy to deploy, in the form eval.Run takes: the most
+// probable action of the actor, only among the allowed actions when the run
+// had an ActionMask. It is GreedyDiscrete of the actor.
+func (r *DiscreteResult) Policy() eval.Policy {
+	return GreedyDiscrete(r.Actor, r.mask)
 }
 
 // TrainDiscrete learns a policy for a discrete action space with soft actor-critic
@@ -103,7 +113,7 @@ func TrainDiscrete(ctx context.Context, e env.Env, cfg DiscreteConfig) (*Discret
 		return nil, err
 	}
 
-	res := &DiscreteResult{}
+	res := &DiscreteResult{mask: cfg.ActionMask}
 	episode := 0.0
 	for res.Steps < cfg.TotalSteps {
 		if err := ctx.Err(); err != nil {

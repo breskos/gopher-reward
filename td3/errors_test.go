@@ -48,14 +48,14 @@ func TestTD3EntryPointsRefuseBadInput(t *testing.T) {
 	}
 }
 
-// Deterministic returns the zero action when the actor cannot take the observation.
+// Policy returns the zero action when the actor cannot take the observation.
 func TestDeterministicDefendsAgainstWrongObservationSize(t *testing.T) {
 	e, _ := envs.NewPendulum(nil)
 	res, err := Train(context.Background(), e, Config{TotalSteps: 5, Warmup: 1, Hidden: []int{4}, Seed: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := Deterministic(res)([]float64{0, 0, 0, 0, 0})
+	got := res.Policy()([]float64{0, 0, 0, 0, 0})
 	if len(got) != 1 || got[0] != 0 {
 		t.Fatalf("wrong-size observation gave %v, want the zero action", got)
 	}

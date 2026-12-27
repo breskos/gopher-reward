@@ -13,6 +13,7 @@ import (
 	"log"
 
 	"github.com/breskos/gopher-reward/envs"
+	"github.com/breskos/gopher-reward/eval"
 	"github.com/breskos/gopher-reward/recurrent"
 )
 
@@ -39,10 +40,10 @@ func main() {
 		if err != nil {
 			log.Fatal(err)
 		}
-		acc, err := recurrent.Evaluate(test, res.Policy, *episodes, 77)
+		sum, err := eval.RunStateful(context.Background(), test, res.Policy(), eval.Config{Episodes: *episodes, Seed: 77})
 		if err != nil {
 			log.Fatal(err)
 		}
-		fmt.Printf("%-4s after %d steps: greedy accuracy %.3f over %d episodes\n", cell, res.Steps, acc, *episodes)
+		fmt.Printf("%-4s after %d steps: greedy accuracy %.3f over %d episodes\n", cell, res.Steps, sum.MeanReturn, *episodes)
 	}
 }

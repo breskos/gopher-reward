@@ -97,7 +97,7 @@ func TestTrainOfflineConservativeRuns(t *testing.T) {
 	if res.Updates != 30 || res.Steps != 0 {
 		t.Fatalf("updates %d, steps %d; want 30 updates and no environment steps", res.Updates, res.Steps)
 	}
-	a := Deterministic(res)([]float64{0.1, 0.2, 0.3})
+	a := res.Policy()([]float64{0.1, 0.2, 0.3})
 	if len(a) != 1 || a[0] < -2 || a[0] > 2 {
 		t.Fatalf("action %v outside the box", a)
 	}

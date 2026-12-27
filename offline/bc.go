@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 
 	"github.com/breskos/gopher-learn/nn"
+	"github.com/breskos/gopher-reward/eval"
 	"github.com/breskos/gopher-reward/space"
 	"github.com/breskos/gopher-reward/transition"
 )
@@ -154,6 +155,19 @@ func (c *Cloned) Act(obs []float64) ([]float64, error) {
 		out[j] = min(max(out[j], c.low[j]), c.high[j])
 	}
 	return out, nil
+}
+
+// Policy returns the policy to deploy, in the form eval.Run takes: Act, with a
+// nil action for an observation the network cannot take, which eval.Run
+// reports as an error.
+func (c *Cloned) Policy() eval.Policy {
+	return func(obs []float64) []float64 {
+		a, err := c.Act(obs)
+		if err != nil {
+			return nil
+		}
+		return a
+	}
 }
 
 func checkBox(data []transition.Transition, dim int) error {

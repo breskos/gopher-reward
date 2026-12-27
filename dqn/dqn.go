@@ -154,7 +154,7 @@ type Config struct {
 type Result struct {
 	// Q maps an observation to the Q-value of every action. Every variant is
 	// folded into this one network, so Greedy works on it for every
-	// configuration.
+	// configuration; Policy returns the policy to deploy.
 	Q *nn.Network
 	// Returns holds the return of every finished episode, in order.
 	Returns []float64
@@ -166,6 +166,8 @@ type Result struct {
 	// KeepBest is set; both are zero otherwise.
 	BestScore float64
 	BestStep  int
+
+	mask func(obs []float64) []bool // Config.ActionMask, for Policy
 }
 
 // pending is one step of an n-step window that has not been stored yet.
@@ -283,7 +285,7 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 		if exportErr != nil {
 			return res, errors.Join(err, exportErr)
 		}
-		res.Q = net
+		res.Q, res.mask = net, cfg.ActionMask
 		return res, err
 	}
 

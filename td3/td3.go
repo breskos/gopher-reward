@@ -20,6 +20,7 @@ import (
 
 	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/env"
+	"github.com/breskos/gopher-reward/eval"
 	"github.com/breskos/gopher-reward/internal/infer"
 	"github.com/breskos/gopher-reward/space"
 	"github.com/breskos/gopher-reward/transition"
@@ -109,8 +110,9 @@ type Result struct {
 	Updates int
 }
 
-// Deterministic returns the policy that acts with the trained actor, without noise.
-func Deterministic(r *Result) func(obs []float64) []float64 {
+// Policy returns the policy to deploy, in the form eval.Run takes: the
+// trained actor, without noise.
+func (r *Result) Policy() eval.Policy {
 	return func(obs []float64) []float64 {
 		y, err := r.Actor.Predict(obs)
 		if err != nil {
@@ -287,7 +289,7 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 // cfg.TotalSteps gradient steps. With BehaviourWeight it is TD3+BC; with
 // ConservativeWeight it adds the conservative penalty of CQL to the critics. The
 // log's actions must lie in the box. The policy is returned as Result.Actor, with
-// Deterministic for acting.
+// Policy for acting.
 func TrainOffline(ctx context.Context, data []transition.Transition, box space.Box, cfg Config) (*Result, error) {
 	cfg, err := cfg.withDefaults()
 	if err != nil {

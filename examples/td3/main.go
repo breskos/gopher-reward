@@ -32,7 +32,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	sum, err := eval.Run(ctx, ev, td3.Deterministic(res), eval.Config{Episodes: 20, Seed: *seed + 1000})
+	sum, err := eval.Run(ctx, ev, res.Policy(), eval.Config{Episodes: 20, Seed: *seed + 1000})
 	if err != nil {
 		log.Fatal(err)
 	}

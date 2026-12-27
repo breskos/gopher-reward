@@ -92,10 +92,10 @@ func TestTrainRunsAndMeasures(t *testing.T) {
 	if res.MeanLag < 0 || res.MaxLag < int(res.MeanLag) || !(res.StepsPerSecond > 0) {
 		t.Fatalf("lag %v max %d, %v steps/s", res.MeanLag, res.MaxLag, res.StepsPerSecond)
 	}
-	if a := Greedy(res.Actor)([]float64{0, 0, 0, 0}); len(a) != 1 {
+	if a := res.Policy()([]float64{0, 0, 0, 0}); len(a) != 1 {
 		t.Fatalf("greedy action %v", a)
 	}
-	if a := Greedy(res.Actor)([]float64{0}); a != nil {
+	if a := res.Policy()([]float64{0}); a != nil {
 		t.Fatalf("an observation of the wrong size gave %v", a)
 	}
 	// A budget that is not a multiple of the fragment length leaves a last,

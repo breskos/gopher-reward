@@ -21,6 +21,7 @@ import (
 
 	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/env"
+	"github.com/breskos/gopher-reward/eval"
 	"github.com/breskos/gopher-reward/space"
 )
 
@@ -88,7 +89,7 @@ type Result struct {
 // Policy returns the deterministic policy of the result in the form eval.Run
 // takes. The observation is normalized and passed through the network; the
 // action is the best discrete action, or the output clipped to the box.
-func (r *Result) Policy() func(obs []float64) []float64 {
+func (r *Result) Policy() eval.Policy {
 	return func(obs []float64) []float64 {
 		y, err := r.Actor.Predict(normalize(obs, r.Mean, r.Std))
 		if err != nil {

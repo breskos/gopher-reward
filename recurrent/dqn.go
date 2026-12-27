@@ -106,9 +106,9 @@ func (c DQNConfig) withDefaults() (DQNConfig, error) {
 
 // DQNResult holds the trained Q-network.
 type DQNResult struct {
-	// Policy is the Q-network: its outputs are the (rescaled) action values,
-	// and Evaluate plays the action with the highest.
-	Policy Policy
+	// Net is the Q-network: its outputs are the (rescaled) action values.
+	// Policy plays the action with the highest.
+	Net Policy
 	// Steps is the number of environment steps taken; Updates the number of
 	// updates.
 	Steps, Updates int
@@ -167,7 +167,7 @@ func TrainDQN(ctx context.Context, e env.Env, cfg DQNConfig) (*DQNResult, error)
 	target := online.newGrads()
 	copyParams(target, online)
 	opt := newAdam(online, cfg.LearningRate)
-	res := &DQNResult{Policy: online.(Policy)}
+	res := &DQNResult{Net: online.(Policy)}
 	var buffer []storedEpisode
 	for res.Steps < cfg.TotalSteps {
 		if err := ctx.Err(); err != nil {

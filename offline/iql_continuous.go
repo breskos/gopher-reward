@@ -8,6 +8,7 @@ import (
 	"math/rand/v2"
 
 	"github.com/breskos/gopher-learn/nn"
+	"github.com/breskos/gopher-reward/eval"
 	"github.com/breskos/gopher-reward/internal/must"
 	"github.com/breskos/gopher-reward/space"
 	"github.com/breskos/gopher-reward/transition"
@@ -43,8 +44,11 @@ type ContinuousResult struct {
 	Steps         int
 }
 
-// Policy returns the action of the actor in obs, inside the box.
-func (r *ContinuousResult) Policy(obs []float64) []float64 {
+// Policy returns the policy to deploy, in the form eval.Run takes; it is Act.
+func (r *ContinuousResult) Policy() eval.Policy { return r.Act }
+
+// Act returns the action of the actor in obs, inside the box.
+func (r *ContinuousResult) Act(obs []float64) []float64 {
 	y, err := r.Actor.Predict(obs)
 	if err != nil {
 		return make([]float64, len(r.Scale))

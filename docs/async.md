@@ -13,7 +13,7 @@ entropy bonus) and on the value network, and publishes a new snapshot.
 res, err := async.Train(ctx, func() (env.Env, error) { return envs.NewCartPole(nil) },
     async.Config{TotalSteps: 450_000, Actors: 4, Seed: 1})
 fmt.Println(res.MeanLag, res.MaxLag, res.StepsPerSecond)
-policy := async.Greedy(res.Actor)
+policy := res.Policy()
 ```
 
 The policy lag of a fragment is the number of learner updates between its

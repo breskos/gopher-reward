@@ -35,7 +35,7 @@ func TestAsyncGate(t *testing.T) {
 			if err != nil {
 				return out{}, err
 			}
-			sum, err := eval.Run(context.Background(), test, Greedy(res.Actor), eval.Config{Episodes: 100, Seed: 1001})
+			sum, err := eval.Run(context.Background(), test, res.Policy(), eval.Config{Episodes: 100, Seed: 1001})
 			return out{sum.MeanReturn, res.StepsPerSecond, res.MeanLag, float64(res.MaxLag)}, err
 		})
 	}

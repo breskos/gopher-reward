@@ -22,7 +22,7 @@ func main() {
 	}
 	fmt.Printf("updates %d, learned temperature %.3f\n", res.Updates, res.Alpha)
 
-	sum, err := eval.Run(context.Background(), e, sac.Deterministic(res), eval.Config{Episodes: 20, Seed: 1001})
+	sum, err := eval.Run(context.Background(), e, res.Policy(), eval.Config{Episodes: 20, Seed: 1001})
 	if err != nil {
 		log.Fatal(err)
 	}

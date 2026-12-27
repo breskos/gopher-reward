@@ -55,7 +55,7 @@ func TestTrainDQNRemembersAShortCue(t *testing.T) {
 			t.Fatal(err)
 		}
 		test, _ := envs.NewDelayedCue(3, nil)
-		acc, err := Evaluate(test, res.Policy, 200, 5)
+		acc, err := evaluate(test, res.Net, 200, 5)
 		if err != nil {
 			t.Fatal(err)
 		}

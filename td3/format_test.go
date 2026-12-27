@@ -48,7 +48,7 @@ func TestStoredCheckpointFormatV1(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	formattest.Values(t, name+".actions.json", formattest.Outputs(3, Deterministic(res)), 1e-9)
+	formattest.Values(t, name+".actions.json", formattest.Outputs(3, res.Policy()), 1e-9)
 	end, err := Resume(ctx, tdPendulum(t), cfg, read())
 	if err != nil {
 		t.Fatalf("the stored checkpoint does not resume: %v", err)

@@ -57,13 +57,13 @@ func TestContinuousIQLSwingsUpPendulumFromALog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data := noisyPendulumLog(t, td3.Deterministic(online), 0.3, 40, 7)
+	data := noisyPendulumLog(t, online.Policy(), 0.3, 40, 7)
 	box, _ := space.NewBox([]float64{-2}, []float64{2})
 	res, err := TrainContinuousIQL(ctx, data, box, ContinuousConfig{TotalSteps: 30000, Seed: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
-	sum, err := eval.Run(ctx, e, func(o []float64) []float64 { return res.Policy(o) }, eval.Config{Episodes: 20, Seed: 1001})
+	sum, err := eval.Run(ctx, e, func(o []float64) []float64 { return res.Act(o) }, eval.Config{Episodes: 20, Seed: 1001})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -22,7 +22,7 @@ func TestBCQBeatsBehaviourCloningOnRandomPlay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := evalPolicy(t, res.Policy, 50, 1001)
+	got := evalPolicy(t, res.Policy(), 50, 1001)
 	t.Logf("bcq: %.1f", got)
 	if got < 100 {
 		t.Fatalf("bcq reaches %.1f from random play, want at least 100", got)

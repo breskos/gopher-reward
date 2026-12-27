@@ -27,6 +27,30 @@ res, err := dqn.Train(ctx, stacked, dqn.Config{TotalSteps: 80_000, Double: true,
 
 The `recurrent` package has a GRU and an LSTM with backpropagation through time over whole episodes, and PPO with clipping and GAE for them (`recurrent.Train`, `Config.Cell`). Both are checked against numerical gradients. See the memory test below for what they solve.
 
+## Recurrent DQN
+
+`recurrent.TrainDQN` (v0.35) learns a recurrent Q-network for a discrete action
+space with sequence replay. Whole episodes are stored (at most
+`BufferEpisodes`), and each update replays `BatchSize` windows of `SeqLen`
+steps (default 40). The recurrent state of a window starts at zero `BurnIn`
+steps earlier (default 20, or at the episode's start) and is warmed up over
+them without a loss. The targets are double-Q targets from a target network
+copied every `TargetEvery` updates, with the value rescaling
+`h(x) = sign(x)(√(|x|+1) − 1) + 0.001x` unless `NoRescale` is set. Exploration
+is epsilon-greedy, falling linearly over `EpsilonSteps`.
+
+```go
+res, err := recurrent.TrainDQN(ctx, e, recurrent.DQNConfig{TotalSteps: 100_000, Seed: 1})
+acc, err := recurrent.Evaluate(test, res.Policy, 500, 1001)
+```
+
+Two differences from the published method: the windows start with a zero
+state rather than a stored one, and the gradient also flows back through the
+burn-in steps. On `envs.DelayedCue` with delay 30, recurrent DQN answered every
+cue after 100,000 steps on nine of ten confirmation seeds (seed 103 stayed at
+chance); feed-forward DQN without stacked observations stayed at chance on all
+ten (IQM 0.48). See [gates](gates.md).
+
 ## Not yet
 
 - **ONNX export of recurrent layers** (v0.14): `export.SaveGRU` and `export.SaveLSTM` write the GRU and LSTM with their states as inputs and outputs; see [tooling](tooling.md#recurrent-layers). The recurrent PPO in the `recurrent` package works on discrete and on continuous actions.

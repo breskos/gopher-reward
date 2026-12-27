@@ -89,6 +89,31 @@ Each of them also has a table test that changes one field of a valid checkpoint 
 
 The same property holds for the constrained runs of `pg` and `sac` with the PID controller (`TestPIDConstrainedRunResumesExactly`, `TestPIDCheckpointResumesExactly`; a mutation that restores the controller from the multiplier alone makes them fail), for multi-discrete PPO, A2C and TRPO (`TestMultiDiscreteResumeMatchesUninterruptedRun`) and for branching DQN (`TestBranchingResumeMatchesUninterruptedRun`, with checkpoints inside episodes; mutations of the episode return, the exploration source and the observation make it fail).
 
+## Stored formats
+
+Every saved format has a read test against a file stored in the repository
+(`*/testdata/formats/`), written once by the version that introduced the
+format: the checkpoints of `pg` (plain, constrained, multi-discrete, gSDE),
+`dqn` (plain, every option, branching), `sac` (plain, quantile ensemble, REDQ, constraint) and
+`td3`; saved bandit learners and agents; observation statistics; transition
+logs; and networks in the JSON and ONNX forms of `export`. The test reads the
+stored file with the current reader, checks the fields, resumes or rebuilds
+from it, and compares the outputs on fixed probe inputs with the outputs
+stored next to the file. Outputs are compared with a relative tolerance, so
+that fused multiply-add on another architecture does not fail the test; the
+files are the same bytes everywhere.
+
+A change that breaks a reader therefore fails a test. A new format version
+keeps the old files and adds new ones:
+
+```
+go test ./dqn -run Stored -count=1 -args -update-formats   # writes testdata/formats
+```
+
+`-update-formats` must come after `-args`; it writes the files of the tests
+that run and then checks them. Never rewrite the files of a released version:
+the 1.0 readers must load the files of the last 0.x version.
+
 ## Not included
 
 - Resuming in the middle of a rollout, or in the middle of an episode without an environment snapshot (the episode starts again).

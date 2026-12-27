@@ -38,6 +38,82 @@ Add a constant feature to the context to learn an intercept. `Config.Lambda` is 
 
 Learners are not safe for concurrent use; the production agent of v0.5 will take care of that.
 
+## Actions described by features
+
+When the candidates of a decision are described by features (a price with
+the features of the customer, an offer with its category), one model of the
+reward of a feature vector serves all of them, and what is learned about one
+price carries over to its neighbours. `features[a]` is the vector of candidate
+`a`; the number of candidates may change from one decision to the next.
+
+| Learner | Model | Choice |
+| --- | --- | --- |
+| `NewSharedLinUCB(SharedConfig{Dim, Lambda, Alpha})` | one ridge model θ over the features | highest `θᵀf + α·√(fᵀA⁻¹f)` |
+| `NewNeuralLinear(NeuralConfig{Dim, Hidden, Alpha, ...})` | a network for the reward, and a ridge model on its last hidden layer | highest bound of the ridge head |
+
+```go
+l, _ := bandit.NewSharedLinUCB(bandit.SharedConfig{Dim: 4, Alpha: 2})
+c, _ := l.Act(features)            // features[a] is the vector of candidate a
+_ = l.Update(features[c.Action], reward)
+```
+
+`NeuralLinear` trains its network every `TrainEvery` rewards on all rewards
+kept (at most `MaxData`) and then refits the head. It is the neural-linear form
+of a neural bandit: the confidence bound is taken on the last layer only.
+NeuralUCB proper puts it on the gradient of the network with respect to all
+its weights; the networks of gopher-learn give no per-sample weight gradients,
+so that form is not available.
+
+**Logging and off-policy evaluation.** A decision with a fixed number of
+candidates is flattened into one context with `bandit.Flatten`; the
+transition log stores it as `State`. `bandit.FeaturePolicy(l, dim)` and
+`bandit.SharedRewardModel(l, dim)` adapt a feature learner to the target
+policy and the reward model of [`ope.IPS`, `ope.SNIPS` and `ope.DR`](ope.md).
+Both learners are deterministic, so a log made with them has no overlap; log
+with a randomized policy when the log will be evaluated.
+
+**Measured (v0.32, [gates](gates.md)).** On a pricing task with 20 prices, a
+customer segment and a revenue linear in `(1, p, p², s·p²)`, the shared model
+needed a median of about a quarter of the rounds that separate per-price models
+need to reach 99 % of the optimal revenue (IQM of the ratio 0.28, nine of ten
+seeds below 1); 95 % is met by both within the first 200 rounds, so 99 % is the
+level that tells them apart. With `Alpha` 1 the separate models never try the
+higher prices. On a non-linear reward (a bump in three features, ten
+candidates) the neural-linear model reached 0.998 of the oracle's reward over
+the last 500 of 3,000 rounds, the shared linear model on the raw features 0.62.
+
+## Actions in an interval
+
+`bandit.NewInterval(IntervalConfig{Low, High, ...})` (v0.33) chooses a number
+in an interval, a price or a dose, with an adaptive partition: each round plays
+a point drawn uniformly from the leaf with the highest upper confidence bound
+(mean reward plus `Alpha·√(2 ln t / n)`), and a leaf is cut into halves once it
+has `SplitAfter` rewards (default 32, at most `MaxDepth` halvings). Regions
+with high rewards are cut finer than the others. `Leaves`, `Best` and the
+choice's bounds show the partition.
+
+```go
+b, _ := bandit.NewInterval(bandit.IntervalConfig{Low: 0, High: 10, Alpha: 4, Seed: 1})
+c := b.Act()                       // c.Action in [0, 10]
+_ = b.Update(c.Action, revenue)
+```
+
+`Alpha` should be about the range of the rewards: with rewards between 0 and
+10, `Alpha` 1 explores too little and can settle on a poor region.
+
+**Probabilities for off-policy evaluation.** `IntervalChoice.Probability` is
+the probability of the chosen leaf, `(1 − Epsilon)` for the leaf with the
+highest bound plus `Epsilon` times the leaf's share of the interval;
+`IntervalChoice.Density` is that probability divided by the leaf's width, the
+density of the action, since the point is uniform within its leaf. With
+`Epsilon` 0 the leaf is chosen deterministically and the other leaves have
+density 0, so set `Epsilon` above 0 when the log will be evaluated.
+
+**Measured (v0.33).** On a pricing task over [0, 10] with a known optimal
+price, the regret of the adaptive partition over 5,000 rounds was 0.07 of a
+fixed grid's with as many intervals as the partition ended with (IQM of the
+ratio, all ten seeds below 0.15).
+
 ## Quality
 
 The tests play every learner against a contextual bandit with a linear reward (four actions, three features, noise 0.1) for 4000 rounds. Over the last 1000 rounds, LinUCB and Thompson sampling have a mean regret below 0.02, epsilon-greedy with ε = 0.1 stays near its exploration floor of 0.1 times the regret of a random policy, and the regret falls as the models learn. Linear algebra is checked against a direct matrix inversion after 500 updates.

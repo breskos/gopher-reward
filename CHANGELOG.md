@@ -1,6 +1,28 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [Unreleased] v0.28.0 to v0.37.0, gates of the main learners under method 2, read tests
+
+No breaking API changes. New packages `async`, `rnd` and `tune`; new learners and options in `offline`, `sac`, `bandit`, `recurrent`, `pg` and `envs`.
+
+### Added
+- **v0.28 `offline.MARWIL`:** behaviour cloning weighted by the exponential of the normalized advantage, for discrete and continuous actions. Gate met: 6.8 times the greedy return of behaviour cloning on random cart-pole logs. [docs/offline.md](docs/offline.md#advantage-weighted-cloning-marwil)
+- **v0.29 REDQ in `sac`:** `Config.REDQ` with `Critics` (default 10) and `Subset` (default 2): the target is the minimum over a random subset of the critics, drawn per sample; the actor follows the mean of all. Gate met: with five updates per step REDQ reaches −200 on the pendulum after a median of 3,100 steps against 5,200 for SAC, faster on every confirmation seed. [docs/sac.md](docs/sac.md#redq)
+- **v0.30 package `async`:** actor goroutines with versioned policy snapshots and a learner with V-trace; the policy lag and the throughput are reported. Gate not met with four actors (IQM 467 against 475; one actor reaches 500 on every seed). [docs/async.md](docs/async.md)
+- **v0.31 package `tune`:** random search and a tree-structured Parzen estimator over uniform, log-uniform, integer and choice parameters; median pruning; reproducible trials in parallel; JSON results and Go code. Toy gate met (99.5 % of the optimum in 100 trials). A SAC configuration tuned on the pendulum beats the default after 4,000 steps on every confirmation seed (median −156.7 against −263.4). [docs/tune.md](docs/tune.md)
+- **v0.32 bandits with action features:** `bandit.SharedLinUCB` and `bandit.NeuralLinear` (neural-linear form; NeuralUCB proper needs per-sample weight gradients that gopher-learn does not give), `bandit.Flatten`, `FeaturePolicy` and `SharedRewardModel` for logs and the estimators of `ope`. Both gates met. [docs/bandits.md](docs/bandits.md#actions-described-by-features)
+- **v0.33 `bandit.Interval`:** a bandit over an interval with an adaptive partition, with the probability and the density of every choice. Gate met: regret 0.07 of a fixed grid's. [docs/bandits.md](docs/bandits.md#actions-in-an-interval)
+- **v0.35 `recurrent.TrainDQN`:** recurrent DQN with sequence replay, burn-in, double-Q targets and value rescaling. Gate met: nine of ten seeds answer every cue at delay 30; feed-forward DQN stays at chance. [docs/temporal.md](docs/temporal.md#recurrent-dqn)
+- **v0.36 package `rnd` and `envs.SparseGrid`:** random network distillation as an environment wrapper for any learner. Gate partly met: with the bonus eight of ten seeds find the goal of the 20 × 20 sparse grid, without it four; the clause that the bonus is shown to help is not met (lower end 0.50). [docs/exploration.md](docs/exploration.md#random-network-distillation-rnd)
+- **v0.37 `pg.Config.GSDE`:** state-dependent exploration for PPO and A2C with learned log deviations, `Result.SDELogStd` and checkpoint support. Gate met: gradients agree with finite differences; IQM −173 on the scaled pendulum; the default Gaussian is better (−159), reported. [docs/exploration.md](docs/exploration.md#state-dependent-exploration-gsde)
+- **Read tests of the stored formats** (`internal/formattest`): checkpoints of `pg`, `dqn`, `sac` and `td3`, saved bandit learners and agents, observation statistics, transition logs and networks are read from files stored in `testdata/formats` and checked against stored outputs. [docs/checkpoints.md](docs/checkpoints.md#stored-formats)
+- **`internal/gate.Improvement`**, the probability of improvement with its bootstrap interval, for comparison gates.
+- **API review** of every exported name with proposals for the last 0.x version: [docs/api-review.md](docs/api-review.md).
+
+### Changed
+- **Gates of the main learners under method 2** (ten confirmation seeds, IQM and a share of 70 %), declared before their run: PPO, A2C, TRPO (cart-pole and scaled pendulum), DQN, DQN with `KeepBest`, branching DQN, SAC, CrossQ, TD3, DDPG, ARS, GAIL, HER and the observation offset. All main learners meet them (DQN at the margin; with `KeepBest` every seed reaches 500); not met are ARS on cart-pole (IQM 418 against 475), GAIL (IQM −66.4 against −50) and CrossQ against SAC (0.74 [0.48, 0.95]). Results are in [docs/gates.md](docs/gates.md). The method-1 versions of these gates are kept there.
+- The method-2 gates recorded before (Rainbow, its comparison, constrained PPO and SAC, multi-discrete PPO) were run again and gave the same results.
+
 ## [Unreleased] Gates, version 2 of the method
 
 ### Added
@@ -177,7 +199,7 @@ All notable changes to this project will be documented in this file.
 - Gates: TRPO solves cart-pole (500 on seeds 1 to 3) and the pendulum with reward scaling by 0.1 (−159 to −175 on seeds 1 to 3); the KL of every accepted step stays within the limit.
 
 ### Known limits
-- **ARS on the pendulum:** the gate is not met. Seeds 1 and 2 reach −161 and −197; seed 3 reaches −243 (threshold −200). The gate test logs the numbers and skips with the failing seeds. The likely cause, not yet tested, is that all candidates of an iteration share one start state and each return is one episode; the analysis and the next experiments are in [docs/ars.md](docs/ars.md#why-the-pendulum-gate-is-open).
+- **ARS on the pendulum:** the gate is not met. Seeds 1 and 2 reach −161 and −197; seed 3 reaches −243 (threshold −200). The gate test logs the numbers and skips with the failing seeds. The likely cause, not yet tested, is that all candidates of an iteration share one start state and each return is one episode; the analysis and the next experiments are in [docs/ars.md](docs/ars.md#how-the-pendulum-gate-was-reached).
 - **TRPO on the pendulum:** it needs the reward scaling. Without it, the same seeds reach −257, −222 and −161 at 200,000 steps. On seeds 4 to 6 the scaled setting reaches −169, −173 and −207.
 
 ## [Unreleased] Test coverage and error handling

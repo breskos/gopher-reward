@@ -105,6 +105,23 @@ Proposal: `recurrent.Policy` gets an adapter that keeps the state and resets it 
 - **`ope.FQE` has no context.** It fits a Q-function for `cfg` iterations and cannot be cancelled. Proposal (breaking): `FQE(ctx, data, target, cfg)`.
 - The package `export` reports its errors as `onnx: …`, not `export: …`. Proposal: `export: …` (message text only, not breaking).
 
+## Packages added after the review (v0.28 to v0.37)
+
+The packages and learners added afterwards follow the conventions above, with
+these differences, which the proposals cover:
+
+- `async.Train` takes a constructor `func() (env.Env, error)` instead of an
+  environment, because every actor needs its own; `async.Greedy(res.Actor)`
+  matches `pg.Greedy`. With proposal 3 it would be `res.Policy()`.
+- `recurrent.TrainDQN` returns a `DQNResult` with a `Policy` field, as
+  `recurrent.Train` does; `tune.Study.Best.Best()` returns the parameters.
+- `bandit.Interval.Act` returns an `IntervalChoice` and no error, since a
+  choice over an interval cannot fail; `bandit.FeatureLearner.Act` returns an
+  error for candidates of the wrong size, as `bandit.Learner` does.
+- `offline.MARWIL` uses `Steps`, as the other offline learners (proposal 6).
+- `pg.Config.GSDE` adds `Result.SDELogStd`; a checkpoint with it has the
+  optional field `sde`, so the checkpoint format stays version 1.
+
 ## Summary of the proposals
 
 | # | Change | Breaks callers | Recommended for |

@@ -9,34 +9,38 @@ Numbers are from one run on darwin/arm64, Go 1.24. Tests counts are the `Test`, 
 | Package | What it does | Tests | Coverage (short) | Guide |
 | --- | --- | ---: | ---: | --- |
 | `reward` (module root) | Reward functions: weighted sums of named terms, penalties, clipping, normalization, potential-based shaping | 18 | 100.0 % | [rewards](rewards.md) |
-| `agent` | Online agent: decisions with probabilities, delayed rewards, drift, guarded policy swap, persistence, counts and metrics export | 40 | 99.3 % | [agents](agents.md), [metrics](metrics.md) |
+| `agent` | Online agent: decisions with probabilities, delayed rewards, drift, guarded policy swap, persistence, counts and metrics export | 41 | 99.3 % | [agents](agents.md), [metrics](metrics.md) |
 | `ars` | Augmented random search | 17 | 99.5 % | [ars](ars.md) |
-| `bandit` | Epsilon-greedy, LinUCB, Thompson sampling | 28 | 96.8 % | [bandits](bandits.md) |
+| `async` | Asynchronous actors and a learner with V-trace; policy lag and throughput | 8 | 98.7 % | [async](async.md) |
+| `bandit` | Epsilon-greedy, LinUCB, Thompson sampling; shared LinUCB and a neural-linear model over action features; a bandit over an interval with an adaptive partition | 44 | 97.9 % | [bandits](bandits.md) |
 | `cmd/gopher-reward` | Command line: `train`, `eval`, `serve` | 34 | 96.2 % | [tooling](tooling.md) |
-| `dqn` | DQN with double, dueling, n-step, noisy, prioritized and quantile variants; Rainbow preset; branching DQN; checkpoints of both | 78 | 95.1 % | [dqn](dqn.md), [branching](branching.md), [checkpoints](checkpoints.md) |
-| `env` | Environment interface, wrappers (time limit, scaling, normalization, stacking, costs of the state or the action), snapshots | 53 | 98.7 % | [environments](environments.md), [normalization](normalization.md), [constraints](constraints.md) |
-| `envs` | Example environments: cart-pole, pendulum, mountain car, grid goal, point goal, memory, bandit, chain, dials | 64 | 97.4 % | [environments](environments.md) |
+| `dqn` | DQN with double, dueling, n-step, noisy, prioritized and quantile variants; Rainbow preset; branching DQN; checkpoints of both | 82 | 95.1 % | [dqn](dqn.md), [branching](branching.md), [checkpoints](checkpoints.md) |
+| `env` | Environment interface, wrappers (time limit, scaling, normalization, stacking, costs of the state or the action), snapshots | 54 | 98.7 % | [environments](environments.md), [normalization](normalization.md), [constraints](constraints.md) |
+| `envs` | Example environments: cart-pole, pendulum, mountain car, grid goal, point goal, sparse grid, memory, bandit, chain, dials | 66 | 97.6 % | [environments](environments.md) |
 | `eval` | Evaluation of a policy over episodes | 14 | 98.0 % | [evaluation](evaluation.md) |
-| `export` | ONNX export and reading of dense, GRU and LSTM networks | 21 | 95.9 % | [tooling](tooling.md) |
+| `export` | ONNX export and reading of dense, GRU and LSTM networks | 22 | 95.9 % | [tooling](tooling.md) |
 | `gail` | Generative adversarial imitation learning | 12 | 96.4 % | [gail](gail.md) |
 | `her` | Hindsight experience replay for TD3, SAC and DQN | 15 | 100.0 % | [her](her.md) |
 | `metrics` | Counters, gauges, histograms, function-backed instruments; registry; text exposition handler | 11 | 97.3 % | [metrics](metrics.md) |
-| `offline` | Behaviour cloning, CQL, IQL, BCQ, continuous IQL | 18 | 96.1 % | [offline](offline.md) |
+| `offline` | Behaviour cloning, MARWIL, CQL, IQL, BCQ, continuous IQL | 24 | 96.1 % | [offline](offline.md) |
 | `ope` | Off-policy evaluation: importance sampling, self-normalized, doubly robust, sequential DR, fitted Q evaluation | 33 | 98.5 % | [ope](ope.md) |
-| `pg` | PPO, A2C, TRPO on discrete, continuous and multi-discrete actions; constrained PPO; checkpoints | 77 | 95.7 % | [policy gradients](policy-gradients.md), [constraints](constraints.md), [checkpoints](checkpoints.md) |
-| `recurrent` | GRU and LSTM policies for PPO | 22 | 96.3 % | [temporal](temporal.md) |
+| `pg` | PPO, A2C, TRPO on discrete, continuous and multi-discrete actions; constrained PPO; state-dependent exploration (gSDE); checkpoints | 91 | 96.2 % | [policy gradients](policy-gradients.md), [constraints](constraints.md), [checkpoints](checkpoints.md) |
+| `recurrent` | GRU and LSTM policies for PPO; recurrent DQN with sequence replay | 27 | 95.7 % | [temporal](temporal.md) |
+| `rnd` | Random network distillation: an exploration bonus for any learner | 6 | 99.2 % | [exploration](exploration.md) |
 | `rollout` | Rollout buffer, generalized advantage estimation | 11 | 95.2 % | [policy gradients](policy-gradients.md) |
-| `sac` | Soft actor-critic: two critics, TQC, CrossQ, learned temperature, discrete variant; Lagrangian constraint; checkpoints | 61 | 95.8 % | [sac](sac.md), [constraints](constraints.md), [checkpoints](checkpoints.md) |
+| `sac` | Soft actor-critic: two critics, TQC, CrossQ, REDQ, learned temperature, discrete variant; Lagrangian constraint; checkpoints | 67 | 95.9 % | [sac](sac.md), [constraints](constraints.md), [checkpoints](checkpoints.md) |
 | `space` | Discrete, Box, MultiDiscrete, MultiBinary, Dict, Tuple | 22 | 100.0 % | [spaces](spaces.md) |
 | `stats` | Interquartile mean, bootstrap intervals, performance profiles, probability of improvement | 19 | 100.0 % | [stats](stats.md) |
-| `td3` | TD3, DDPG, offline TD3 and TD3+BC; relabelling; checkpoints | 28 | 97.0 % | [td3](td3.md), [checkpoints](checkpoints.md) |
-| `transition` | Transition log with sampling and checkpoint state | 24 | 95.9 % | [transitions](transitions.md) |
+| `td3` | TD3, DDPG, offline TD3 and TD3+BC; relabelling; checkpoints | 31 | 97.0 % | [td3](td3.md), [checkpoints](checkpoints.md) |
+| `tune` | Hyperparameter search: random search and TPE, median pruning, JSON, Go code | 11 | 99.2 % | [tune](tune.md) |
+| `transition` | Transition log with sampling and checkpoint state | 25 | 95.9 % | [transitions](transitions.md) |
 
 Internal packages:
 
 | Package | What it does | Tests | Coverage (short) |
 | --- | --- | ---: | ---: |
-| `internal/gate` | Confirmation seeds, the pass rule of the gates, reports, the episode recorder | 12 | 98.9 % |
+| `internal/gate` | Confirmation seeds, the pass rule of the gates, the probability of improvement, reports, the episode recorder | 13 | 99.0 % |
+| `internal/formattest` | Stored files of the saved formats and their read tests (`-update-formats`) | 3 | 97.6 % |
 | `internal/lagrange` | PID controller of the Lagrange multiplier, shared by `pg` and `sac` | 8 | 100.0 % |
 | `internal/usecase` | The five use cases with known truths | 36 | 96.0 % |
 | `internal/datagen` | Generation of the data sets of gopher-reward-data | 17 | 97.2 % |
@@ -61,6 +65,18 @@ A gate is a declared check with a threshold fixed before the run; the method and
 | v0.26 | PPO on multi-discrete actions | met |
 | v0.27 | Rainbow on cart-pole, v2 | met at the margin (IQM 457, 70 % of seeds) |
 | v0.27 | Rainbow against its single improvements | met (prioritized replay alone is as good) |
+| v0.28 | MARWIL over cloning | met |
+| v0.29 | REDQ faster than SAC | met (median 3,100 against 5,200 steps) |
+| v0.30 | Asynchronous learner, four actors | not met (IQM 467 against 475) |
+| v0.31 | TPE on a toy objective; tuned SAC against the default | met; met |
+| v0.32 | Shared LinUCB; neural-linear bandit | met; met |
+| v0.33 | Interval bandit against a fixed grid | met |
+| v0.35 | Recurrent DQN on the delayed cue | met |
+| v0.36 | RND on the sparse grid | first clause met; the comparison not met |
+| v0.37 | gSDE on the pendulum | met; the default Gaussian is better, reported |
+| method 2 | PPO, A2C, TRPO (two tasks), observation offset, DQN, `KeepBest`, branching DQN, TD3, DDPG, SAC | met (DQN at the margin) |
+| method 2 | CrossQ faster than SAC | not met (0.74 [0.48, 0.95]) |
+| method 2 | HER, ARS, GAIL | HER (four gates) and ARS on the pendulum met; ARS on cart-pole (IQM 418) and GAIL (IQM −66.4) not met |
 
 ## Test kinds
 
@@ -78,4 +94,3 @@ A gate is a declared check with a threshold fixed before the run; the method and
 ## Not counted here
 
 - The examples (`examples/…`): programs, no tests.
-- Versions v0.28 to v0.33 and v0.35 to v0.37: not built yet; see the [roadmap](../ROADMAP.md) and [open items](open-items.md).

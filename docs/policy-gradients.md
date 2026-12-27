@@ -73,6 +73,13 @@ fmt.Println(sum.MeanReturn) // about −150 to −180
 
 Use `env.ScaleReward` for continuous control with PPO. A2C has no clipping and one update per rollout; on the pendulum it does not learn even with the scale. The quality test checks PPO on seed 1 with the scale and a million steps.
 
+### State-dependent exploration
+
+`Config.GSDE` replaces the Gaussian's independent noise at every step by noise
+that is a function of the state and is drawn anew every `SDEEvery` steps; see
+[exploration](exploration.md#state-dependent-exploration-gsde). On the scaled
+pendulum it meets the −200 gate but is not better than the default.
+
 ## Multi-discrete actions
 
 With a `space.MultiDiscrete` action space (several dimensions, each with a few choices), PPO, A2C and TRPO learn one categorical distribution per dimension. The actor's output holds the logits of every dimension, one block per dimension; each block gets its own softmax. The dimensions are chosen independently given the observation, so the log-probability of an action is the sum of the log-probabilities of its choices, and the entropy and the KL divergence of TRPO are the sums over the blocks. The number of outputs is the sum of the sizes, not their product.

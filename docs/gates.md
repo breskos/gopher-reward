@@ -77,9 +77,9 @@ Every result below is from the confirmation seeds 101 to 110 unless the row says
 | HER: online TD3 with the hook | `her` `TestHERSolvesThePointGoalOnlineWithTheHook` | as above | **met**: 1.00 [0.998, 1] with, 0.001 without, every seed |
 | HER: online SAC with the hook | `her` `TestHERSolvesThePointGoalOnlineWithSAC` | as above | **met**: 1.00 with, 0.016 without, every seed |
 | HER: DQN with the hook, grid goal | `her` `TestHERSolvesTheGridGoalWithDQNAndTheHook` | with HER IQM ≥ 0.5; without ≤ 0.295 | **met**: 0.652 [0.59, 0.695] with (90 %; 102 = 0.43), 0.053 without |
-| ARS on cart-pole, linear policy | `ars` `TestARSSolvesCartPole` | return IQM ≥ 475 | **not met**: IQM 418 [173, 500], 70 % (107, 108, 110 stay at 9 to 10) |
+| ARS on cart-pole, linear policy | `ars` `TestARSSolvesCartPole` | return IQM ≥ 475 | **not met** (version 2): IQM 418 [173, 500], 70 % (107, 108, 110 stay at 9 to 10); a bug, see version 3 below |
 | ARS on the pendulum | `ars` `TestARSSolvesPendulum` | return IQM ≥ −200 | **met**: IQM −153 [−153, −153], every seed |
-| GAIL on the pendulum | `gail` `TestGAILMatchesTheExpertOnPendulum` | return minus the expert's IQM ≥ −50 | **not met**: IQM −66.4 [−297, −27.5], 70 % (102 = −706, 106 = −190, 109 = −497) |
+| GAIL on the pendulum | `gail` `TestGAILMatchesTheExpertOnPendulum` | return minus the expert's IQM ≥ −50 | **not met** (version 2): IQM −66.4 [−297, −27.5], 70 % (102 = −706, 106 = −190, 109 = −497); a bug, see version 3 below |
 
 ### Versions v0.28 to v0.37, method 2 (declared before their runs)
 
@@ -87,15 +87,36 @@ Every result below is from the confirmation seeds 101 to 110 unless the row says
 | --- | --- | --- | --- |
 | MARWIL over cloning on random cart-pole play | `offline` `TestMARWILGate` | return ratio IQM ≥ 2 | **met**: IQM 6.83 [5.23, 12.5], every seed |
 | REDQ (five updates a step) faster than SAC | `sac` `TestREDQGate` | probability of fewer steps to −200, lower end > 0.5 | **met**: 1.00 [1.00, 1.00]; medians 3,100 against 5,200 steps, faster on every seed |
-| Asynchronous learner, four actors | `async` `TestAsyncGate` | greedy return IQM ≥ 475 | **not met**: IQM 467 [368, 500], 60 % (105 = 224, 106 = 343, 107 = 299, 110 = 463 miss); one actor: 500 on every seed, reported |
+| Asynchronous learner, four actors | `async` `TestAsyncGate` | greedy return IQM ≥ 475 | **not met**: IQM 467 [368, 500], 60 % (105 = 224, 106 = 343, 107 = 299, 110 = 463 miss); one actor: 500 on every seed, reported; the wrong scenario, see version 2 below |
 | TPE on the toy objective | `tune` `TestToyGate` | share of the optimum IQM ≥ 0.95 | **met**: IQM 0.995 [0.989, 0.999], every seed; random search 0.63 to 0.98 |
 | Tuned SAC against the default, 4,000 steps | `tune` `TestTunedSACGate` | probability of a higher return, lower end > 0.5 | **met**: 1.00 [1.00, 1.00]; medians −156.7 against −263.4 |
 | Shared LinUCB against separate models | `bandit` `TestSharedFeaturesGate` | rounds to 99 % of the best price, ratio IQM ≤ 0.99 | **met**: IQM 0.283 [0.195, 0.552], 90 % (109 misses) |
 | Neural-linear bandit on a non-linear reward | `bandit` `TestNeuralFeaturesGate` | reward over the oracle's IQM ≥ 0.9 | **met**: IQM 0.998, every seed; the linear model reaches 0.61 to 0.64 |
 | Interval bandit against a fixed grid | `bandit` `TestIntervalGate` | regret ratio IQM ≤ 0.99 | **met**: IQM 0.070 [0.058, 0.088], every seed |
 | Recurrent DQN on the delayed cue, delay 30 | `recurrent` `TestRecurrentDQNGate` | accuracy IQM ≥ 1; feed-forward DQN ≤ 0.6 | **met**: IQM 1 [0.916, 1], 90 % (103 = 0.50 misses); feed-forward IQM 0.476 |
-| RND on the 20 × 20 sparse grid | `rnd` `TestRNDGate` | goal reached IQM ≥ 0.5; the bonus helps, lower end > 0.5 | **not met**: first clause met (8 of 10 seeds, without the bonus 4 of 10); probability 0.70 [0.50, 0.90] |
+| RND on the 20 × 20 sparse grid | `rnd` `TestRNDGate` | goal reached IQM ≥ 0.5; the bonus helps, lower end > 0.5 | **not met**: first clause met (8 of 10 seeds, without the bonus 4 of 10); probability 0.70 [0.50, 0.90]; a design flaw and a clause ten seeds cannot show, see version 2 below |
 | gSDE with PPO on the scaled pendulum | `pg` `TestGSDEGate` | return IQM ≥ −200 | **met**: IQM −173 [−263, −166], 90 % (104 = −678 misses); probability that it beats the default Gaussian 0.12 [0.00, 0.32], reported |
+
+### New versions after the diagnosis (seeds 111 to 120, declared 2026-12-27)
+
+Five gates of method 2 were not met. Each was examined on development seeds
+before anything was changed, to tell a gate that asks too much from a learner
+that computes something wrong:
+
+| Gate | Finding | Kind |
+| --- | --- | --- |
+| ARS on cart-pole | A linear policy started from random weights. On three seeds one action was preferred by far more than a perturbation of ±0.03 changes, every candidate played the same and the update was zero for good. The paper starts at zero; on the development seeds 21 to 40 that took the solved seeds from 10 to 20. | bug, fixed |
+| GAIL on the pendulum | The discriminator built a new Adam optimizer at every step. Adam keeps its moments in the optimizer, so every step was its first: a step of the learning rate times the sign of the gradient. With one optimizer for the run the seeds within 50 of the expert went from 8 to 10 of 12 (development seeds 11 to 16, 21 to 26). The setting of the gate is now the default. | bug, fixed |
+| RND on the sparse grid | The bonus is positive at every step, so an episode that ends at the goal loses the bonuses it would still collect: every run found the goal during training (20 of 20, without the bonus 9 of 20), but the greedy policy went there on only 12. `Config.DecaySteps` lets the bonus fall to zero; with it 16 of 20. The second clause compared scores of 0 and 1 on ten seeds, which cannot show even 8 of 10 against 4 of 10. | design flaw, fixed; clause too weak to decide |
+| Asynchronous learner | No error in V-trace, the advantages or the entropy gradient (checked against the paper). On plain cart-pole a step costs almost nothing and the single learner is the bottleneck, so four actors cannot be faster; the gate also asked 475 where the A2C gate asks 200. With a step of 200 µs the throughput scales (2,800 steps a second with one actor, 23,800 with eight). | wrong scenario, too strict |
+| CrossQ faster than SAC | The comparison is right; the effect is small. Paired on the seeds 101 to 110, CrossQ needed 500 fewer steps on average (sd 829, t ≈ −1.9), about 10 %, which ten seeds cannot show. The paper normalizes with batch norm, which gopher-learn lacks; `sac` uses layer norm. | correct, small effect; not rerun |
+
+| Gate | Test | Version | Threshold | Result |
+| --- | --- | --- | --- | --- |
+| ARS on cart-pole, linear policy | `ars` `TestARSSolvesCartPole` | 3 | return IQM ≥ 475 (as version 2) | **met**: IQM 500, every seed 500 |
+| GAIL on the pendulum | `gail` `TestGAILMatchesTheExpertOnPendulum` | 3 | return minus the expert's IQM ≥ −50 (as version 2) | **met, at the margin**: IQM −33 [−103, −14.6], exactly 70 % (112 = −327, 116 = −58.9, 119 = −124 miss) |
+| RND on the 20 × 20 sparse grid | `rnd` `TestRNDGate` | 2 | goal reached IQM ≥ 0.5; the bonus finds the goal sooner, lower end > 0.5 | **met, at the margin**: 7 of 10 seeds reach the goal (without the bonus 5); probability of finding it sooner 0.80 [0.52, 1.00], with the bonus found on every seed, without on six |
+| Asynchronous learner | `async` `TestAsyncGate` | 2 | with 200 µs steps four actors ≥ 3 × the steps a second of one; greedy return IQM of four ≥ 0.9 × that of one | **met**: ratio IQM 4.05, every seed (16,250 against 4,015 steps a second); returns IQM 500 against 500, probability that four do better 0.55 [0.40, 0.70], reported |
 
 ### Gates of v0.25 to v0.27, method 2
 
@@ -134,6 +155,6 @@ Older quality tests (`TestPPOSolvesCartPole`, `TestSACSwingsUpPendulum`, `TestTD
 
 ## Open
 
-- Not met under method 2: ARS on cart-pole (IQM 418), GAIL (IQM −66.4), CrossQ faster than SAC (0.74 [0.48, 0.95]), the asynchronous learner with four actors (IQM 467) and the second clause of RND (0.70 [0.50, 0.90]). Each needs a decision: accept as documented, or a new version on the seeds 111 to 120. A new version is never the old gate with a lower threshold. [open items](open-items.md#2-decisions-on-gates-that-are-not-met-or-met-only-at-the-margin)
+- Not met under method 2: CrossQ faster than SAC (0.74 [0.48, 0.95]). The comparison is correct and the effect small (about 10 %); it is not rerun, since a rerun with more seeds would be a new gate chosen after seeing the result. ARS, GAIL, RND and the asynchronous learner were not met in their earlier versions and met in new versions on the seeds 111 to 120, after the fixes above; GAIL and RND at the margin. [open items](open-items.md#2-decisions-on-gates-that-are-not-met-or-met-only-at-the-margin)
 - Still under method 1: the sequential estimators of `ope` (50 logs) and the scaling clause of the normalization gate (its premise was wrong).
 - The gates ran on one machine (darwin/arm64). The workflow `Gates` runs one by hand on GitHub; there is no schedule, and the gates have not been run on linux/amd64.

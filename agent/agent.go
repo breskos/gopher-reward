@@ -21,6 +21,7 @@ import (
 	"github.com/breskos/gopher-learn/drift"
 	reward "github.com/breskos/gopher-reward"
 	"github.com/breskos/gopher-reward/bandit"
+	"github.com/breskos/gopher-reward/internal/cfgerr"
 	"github.com/breskos/gopher-reward/ope"
 	"github.com/breskos/gopher-reward/transition"
 )
@@ -129,7 +130,7 @@ type Agent struct {
 	// since the start. A retraining after a change uses only those events.
 	sinceDrift int
 	drifted    bool
-	stats      Stats // counts since New or Load; Pending and Version are filled in by Stats
+	stats      Stats // counts since New or Read; Pending and Version are filled in by Stats
 }
 
 // Stats counts what the agent did since it was created or loaded. The counts
@@ -168,7 +169,7 @@ func (a *Agent) Stats() Stats {
 func New(cfg Config) (*Agent, error) {
 	cfg, err := cfg.withDefaults()
 	if err != nil {
-		return nil, err
+		return nil, cfgerr.Wrap(ErrConfig, err)
 	}
 	live, err := cfg.New(bandit.Config{Actions: cfg.Actions, Dim: cfg.Dim, Seed: cfg.Seed})
 	if err != nil {
@@ -455,7 +456,7 @@ func replay(l bandit.Learner, data []transition.Transition) error {
 }
 
 // policyOf returns the policy a learner serves, with the floor m, as an OPE policy.
-func policyOf(l bandit.Learner, m float64) ope.Policy {
+func policyOf(l bandit.Learner, m float64) ope.Probabilities {
 	return func(x []float64) []float64 {
 		p, err := l.Probabilities(x)
 		if err != nil {

@@ -67,7 +67,7 @@ func TestTrainIsReproducible(t *testing.T) {
 		t.Fatalf("runs differ: updates %d/%d, episodes %d/%d, alpha %v/%v", a.Updates, b.Updates, len(a.Returns), len(b.Returns), a.Alpha, b.Alpha)
 	}
 	x := []float64{0.3, 0.9, -0.5}
-	if pa, pb := Deterministic(a)(x), Deterministic(b)(x); pa[0] != pb[0] {
+	if pa, pb := a.Policy()(x), b.Policy()(x); pa[0] != pb[0] {
 		t.Fatalf("policies differ: %v and %v", pa, pb)
 	}
 }
@@ -88,13 +88,13 @@ func TestFixedAlphaStaysFixed(t *testing.T) {
 }
 
 // The deterministic policy stays inside the action box.
-func TestDeterministicStaysInBox(t *testing.T) {
+func TestPolicyStaysInBox(t *testing.T) {
 	e, _ := envs.NewPendulum(nil)
 	res, err := Train(context.Background(), e, Config{TotalSteps: 300, Warmup: 100, BatchSize: 32, Hidden: []int{8}, Seed: 3})
 	if err != nil {
 		t.Fatal(err)
 	}
-	act := Deterministic(res)
+	act := res.Policy()
 	for _, x := range [][]float64{{1, 0, 0}, {-1, 0, 8}, {0, 1, -8}} {
 		a := act(x)
 		if a[0] < -2 || a[0] > 2 {
@@ -115,7 +115,7 @@ func TestSACSwingsUpPendulum(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sum, err := eval.Run(context.Background(), e, Deterministic(res), eval.Config{Episodes: 20, Seed: 1001})
+	sum, err := eval.Run(context.Background(), e, res.Policy(), eval.Config{Episodes: 20, Seed: 1001})
 	if err != nil {
 		t.Fatal(err)
 	}

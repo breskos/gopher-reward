@@ -28,7 +28,7 @@ func main() {
 		}
 		workers[i] = e
 	}
-	res, err := ars.Train(ctx, workers, ars.Config{Iterations: *iterations, Seed: *seed}, nil)
+	res, err := ars.Train(ctx, workers, ars.Config{Iterations: *iterations, Seed: *seed})
 	if err != nil {
 		log.Fatal(err)
 	}

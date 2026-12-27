@@ -167,3 +167,41 @@ func TestPrequential(t *testing.T) {
 		t.Fatalf("count %d, mean %v; want 4, 0.75", p.Count(), p.Mean())
 	}
 }
+
+// counter remembers how many steps of the episode it has taken: it goes right
+// for the first two steps and left afterwards, so it needs Reset to start every
+// episode the same.
+type counter struct{ steps, resets int }
+
+func (c *counter) Reset() { c.steps, c.resets = 0, c.resets+1 }
+
+func (c *counter) Act([]float64) []float64 {
+	c.steps++
+	if c.steps <= 2 {
+		return []float64{1}
+	}
+	return []float64{0}
+}
+
+func TestRunStatefulResetsEveryEpisode(t *testing.T) {
+	c := chain(t, 3)
+	p := &counter{}
+	s, err := RunStateful(context.Background(), c, p, Config{Episodes: 4, Seed: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.resets != 4 {
+		t.Fatalf("%d resets, want one per episode", p.resets)
+	}
+	for i, l := range s.Lengths {
+		if l != 2 || s.Returns[i] != 1 {
+			t.Fatalf("episode %d: return %v in %d steps, want 1 in 2", i, s.Returns[i], l)
+		}
+	}
+	if _, err := RunStateful(context.Background(), c, nil, Config{Episodes: 1}); err == nil {
+		t.Fatal("a nil policy was accepted")
+	}
+	if _, err := RunStateful(context.Background(), nil, p, Config{Episodes: 1}); err == nil {
+		t.Fatal("a nil environment was accepted")
+	}
+}

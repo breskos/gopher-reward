@@ -24,7 +24,7 @@ func TestStoredNetworksFormat(t *testing.T) {
 			file := "network-" + name + ".onnx"
 			if *formattest.Update {
 				var buf bytes.Buffer
-				if err := Network(&buf, nets[name]); err != nil {
+				if err := WriteNetwork(&buf, nets[name]); err != nil {
 					t.Fatal(err)
 				}
 				formattest.Write(t, file, buf.Bytes())

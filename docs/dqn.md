@@ -9,7 +9,7 @@ e, _ := envs.NewCartPole(nil)
 res, err := dqn.Train(ctx, e, dqn.Config{
 	TotalSteps: 80_000,
 	Double:     true,      // Double DQN
-	TargetTau:  0.01,      // the target network follows slowly
+	Tau:  0.01,      // the target network follows slowly
 	LearningRate: 1e-3,
 	Seed:       1,
 })
@@ -23,7 +23,7 @@ fmt.Println(sum.MeanReturn) // 500 for cart-pole with seed 1
 ## What it contains
 
 - **Replay buffer:** a `transition.Log`, so the transitions are the same ones the evaluation and the off-policy estimators read. It is safe for concurrent use and keeps the most recent `BufferSize` transitions.
-- **Target network:** a copy of the network that the updates do not change directly. `TargetEvery` copies the online network every this many updates; `TargetTau` moves the target a share towards it after every update (a soft update, as in DDPG and SAC).
+- **Target network:** a copy of the network that the updates do not change directly. `TargetEvery` copies the online network every this many updates; `Tau` moves the target a share towards it after every update (a soft update, as in DDPG and SAC).
 - **Double DQN:** with `Double`, the next action is chosen by the online network and evaluated by the target network. This removes the upward bias of the plain maximum over noisy estimates. `dqn.Targets` computes the target with both rules.
 - **Loss:** the error of the Q-value of the action taken. By default the squared error; with `Huber` set to a positive threshold, the gradient is clipped beyond it. On cart-pole the squared error learned better than every threshold tried (see Results).
 - **Update:** the gradient of the loss on the Q-value of the taken action, given to gopher-learn as `nn.Network.TrainBatchGradient`; the other actions get no gradient.
@@ -43,7 +43,7 @@ Zero values take the defaults:
 | `BufferSize`, `BatchSize` | 50,000, 64 | replay buffer and minibatch |
 | `Warmup` | 1000 | steps before the first update |
 | `TargetEvery` | 500 | hard copy of the target network every this many updates |
-| `TargetTau` | 0 | soft update per step instead of the hard copy |
+| `Tau` | 0 | soft update per step instead of the hard copy |
 | `Double` | false | Double DQN |
 | `Huber` | 0 | threshold of the Huber loss; 0 (default) and negative values give the squared error |
 | `EpsilonStart`, `EpsilonEnd`, `EpsilonSteps` | 1, 0.05, 10,000 | exploration schedule |

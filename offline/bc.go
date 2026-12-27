@@ -7,6 +7,8 @@ import (
 	"math/rand/v2"
 
 	"github.com/breskos/gopher-learn/nn"
+	"github.com/breskos/gopher-reward/eval"
+	"github.com/breskos/gopher-reward/internal/cfgerr"
 	"github.com/breskos/gopher-reward/space"
 	"github.com/breskos/gopher-reward/transition"
 )
@@ -15,14 +17,17 @@ import (
 type BCConfig struct {
 	// Hidden holds the neurons of each hidden layer, ReLU. Default {64, 64}.
 	Hidden []int
-	// Steps is the number of gradient steps. Default 5,000.
-	Steps int
+	// TotalSteps is the number of gradient steps. Default 5,000.
+	TotalSteps int
 	// BatchSize is the number of transitions per step. Default 128.
 	BatchSize int
 	// LearningRate is the Adam step size. Default 1e-3.
 	LearningRate float64
 	// Seed drives the initialization and the sampling.
 	Seed uint64
+	// Progress, when not nil, is called every ReportEvery gradient steps and
+	// after the last.
+	Progress func(Iteration)
 }
 
 // Cloned is a policy copied from the log. For discrete actions it holds the
@@ -40,16 +45,16 @@ type Cloned struct {
 // (discrete: cross-entropy) or least squares (Box). It is the baseline of the
 // offline algorithms: a learned value has to beat it on the same log.
 func BehaviourCloning(ctx context.Context, data []transition.Transition, as space.Space, cfg BCConfig) (*Cloned, error) {
-	if cfg.Steps == 0 {
-		cfg.Steps = 5000
+	if cfg.TotalSteps == 0 {
+		cfg.TotalSteps = 5000
 	}
 	if cfg.Hidden == nil {
 		cfg.Hidden = []int{64, 64}
 	}
 	defaultInt(&cfg.BatchSize, 128)
 	defaultFloat(&cfg.LearningRate, 1e-3)
-	if cfg.Steps < 1 || cfg.BatchSize < 1 || !(cfg.LearningRate > 0) {
-		return nil, errors.New("offline: Steps, BatchSize and LearningRate must be positive; set them to the number of updates, the minibatch size and the step size")
+	if cfg.TotalSteps < 1 || cfg.BatchSize < 1 || !(cfg.LearningRate > 0) {
+		return nil, cfgerr.Wrap(ErrConfig, errors.New("offline: TotalSteps, BatchSize and LearningRate must be positive; set them to the number of updates, the minibatch size and the step size"))
 	}
 	rng := rand.New(rand.NewPCG(cfg.Seed, 11))
 	switch s := as.(type) {
@@ -63,7 +68,7 @@ func BehaviourCloning(ctx context.Context, data []transition.Transition, as spac
 			return nil, err
 		}
 		step := newStep(cfg, rng)
-		for range cfg.Steps {
+		for range steps(cfg.TotalSteps, cfg.Progress) {
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
@@ -98,7 +103,7 @@ func BehaviourCloning(ctx context.Context, data []transition.Transition, as spac
 			return nil, err
 		}
 		step := newStep(cfg, rng)
-		for range cfg.Steps {
+		for range steps(cfg.TotalSteps, cfg.Progress) {
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
@@ -154,6 +159,19 @@ func (c *Cloned) Act(obs []float64) ([]float64, error) {
 		out[j] = min(max(out[j], c.low[j]), c.high[j])
 	}
 	return out, nil
+}
+
+// Policy returns the policy to deploy, in the form eval.Run takes: Act, with a
+// nil action for an observation the network cannot take, which eval.Run
+// reports as an error.
+func (c *Cloned) Policy() eval.Policy {
+	return func(obs []float64) []float64 {
+		a, err := c.Act(obs)
+		if err != nil {
+			return nil
+		}
+		return a
+	}
 }
 
 func checkBox(data []transition.Transition, dim int) error {

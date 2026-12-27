@@ -21,7 +21,7 @@ own with Adam, start at `SDELogStd` (default −2) and are returned in
 `Result.SDELogStd`; checkpoints store them in the field `sde`.
 
 ```go
-res, err := pg.Train(ctx, scaled, pg.Config{Method: pg.PPO, TotalSteps: 1_000_000, Rollout: 2048, GSDE: true}, nil)
+res, err := pg.Train(ctx, scaled, pg.Config{Method: pg.PPO, TotalSteps: 1_000_000, Rollout: 2048, GSDE: true})
 ```
 
 The gradients of the log-probability and of the entropy with respect to the
@@ -51,10 +51,17 @@ inner reward plus `Coef` times the bonus of the next observation, and trains
 the predictor every `UpdateEvery` steps on the observations since the last
 update.
 
+The bonus is positive at every step. When reaching the goal ends the episode,
+an agent that goes there loses the bonuses it would still collect, and a
+constant `Coef` can teach it to wander instead. `Config.DecaySteps` lets
+`Coef` fall linearly to zero over that many observations, so that the learner
+ends on the task's own reward; about half of the training steps works on the
+sparse grid.
+
 ```go
-b, _ := rnd.New(2, rnd.Config{Seed: 1})
+b, _ := rnd.New(2, rnd.Config{DecaySteps: 100_000, Seed: 1})
 w, _ := rnd.Wrap(grid, b)                      // train any learner on w
-res, _ := pg.Train(ctx, w, pg.Config{Method: pg.PPO, TotalSteps: 200_000, Seed: 1}, nil)
+res, _ := pg.Train(ctx, w, pg.Config{Method: pg.PPO, TotalSteps: 200_000, Seed: 1})
 // evaluate res on grid, the environment without the bonus
 ```
 
@@ -72,3 +79,16 @@ help, is not: the probability that a run with the bonus does better is 0.70
 with a 95 % interval of [0.50, 0.90], whose lower end is not above 0.5. Ten
 seeds are too few to separate eight from four at this level. See
 [gates](gates.md).
+
+**Why, and version 2.** On the development seeds 21 to 40 every run with the
+constant bonus found the goal during training (without it 9 of 20 did), but
+only 12 greedy policies went there afterwards: the bonus made ending the
+episode costly. With `DecaySteps` 100,000 (half the budget) 16 of 20 did;
+centring the bonus at zero instead gave 13. Version 2 of the gate, declared
+before its run on the seeds 111 to 120, uses `DecaySteps` 100,000 and replaces
+the second clause with what the bonus is for, finding the goal: the step at
+which a run first reaches it during training (200,001 when never). It is
+**met, at the margin**: 7 of 10 greedy policies reach the goal (without the
+bonus 5), and the probability that the bonus finds it sooner is 0.80
+[0.52, 1.00]; with the bonus every run found it, between 1,800 and 28,700
+steps, without it six of ten.

@@ -113,7 +113,7 @@ func TestGRURoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	var buf bytes.Buffer
-	if err := GRU(&buf, g); err != nil {
+	if err := WriteGRU(&buf, g); err != nil {
 		t.Fatal(err)
 	}
 	back, err := ReadGRU(&buf)
@@ -146,7 +146,7 @@ func TestLSTMRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	var buf bytes.Buffer
-	if err := LSTM(&buf, l); err != nil {
+	if err := WriteLSTM(&buf, l); err != nil {
 		t.Fatal(err)
 	}
 	back, err := ReadLSTM(&buf)
@@ -198,19 +198,19 @@ func TestRecurrentExportRejectsBadInput(t *testing.T) {
 	l, _ := recurrent.NewLSTM(2, 3, 2, rng)
 	var buf bytes.Buffer
 
-	if err := GRU(&buf, nil); err == nil {
+	if err := WriteGRU(&buf, nil); err == nil {
 		t.Error("a nil GRU was written")
 	}
-	if err := LSTM(&buf, nil); err == nil {
+	if err := WriteLSTM(&buf, nil); err == nil {
 		t.Error("a nil LSTM was written")
 	}
-	if err := GRU(&buf, &recurrent.GRU{In: 0, Hidden: 3, Out: 1}); err == nil {
+	if err := WriteGRU(&buf, &recurrent.GRU{In: 0, Hidden: 3, Out: 1}); err == nil {
 		t.Error("a GRU with no inputs was written")
 	}
-	if err := GRU(&buf, &recurrent.GRU{In: 2, Hidden: 3, Out: 1}); err == nil {
+	if err := WriteGRU(&buf, &recurrent.GRU{In: 2, Hidden: 3, Out: 1}); err == nil {
 		t.Error("a GRU with empty weights was written")
 	}
-	if err := LSTM(&buf, &recurrent.LSTM{In: 2, Hidden: 3, Out: 1}); err == nil {
+	if err := WriteLSTM(&buf, &recurrent.LSTM{In: 2, Hidden: 3, Out: 1}); err == nil {
 		t.Error("an LSTM with empty weights was written")
 	}
 	if err := SaveGRU(filepath.Join(t.TempDir(), "missing", "g.onnx"), g); err == nil {
@@ -221,10 +221,10 @@ func TestRecurrentExportRejectsBadInput(t *testing.T) {
 	}
 
 	var gruFile, lstmFile bytes.Buffer
-	if err := GRU(&gruFile, g); err != nil {
+	if err := WriteGRU(&gruFile, g); err != nil {
 		t.Fatal(err)
 	}
-	if err := LSTM(&lstmFile, l); err != nil {
+	if err := WriteLSTM(&lstmFile, l); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := ReadGRU(bytes.NewReader(lstmFile.Bytes())); err == nil {

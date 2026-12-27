@@ -31,7 +31,7 @@ func TestPPOSolvesCartPole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := Train(context.Background(), e, Config{Method: PPO, TotalSteps: 100_000, Seed: 1}, nil)
+	res, err := Train(context.Background(), e, Config{Method: PPO, TotalSteps: 100_000, Seed: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestA2CLearnsCartPole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := Train(context.Background(), e, Config{Method: A2C, TotalSteps: 300_000, Seed: 1}, nil)
+	res, err := Train(context.Background(), e, Config{Method: A2C, TotalSteps: 300_000, Seed: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

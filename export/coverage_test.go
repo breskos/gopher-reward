@@ -101,7 +101,7 @@ func TestReadNetworkRejectsBadLabels(t *testing.T) {
 	}
 	net.Labels = []string{"ab", "cd"}
 	var buf bytes.Buffer
-	if err := Network(&buf, net); err != nil {
+	if err := WriteNetwork(&buf, net); err != nil {
 		t.Fatal(err)
 	}
 	raw := buf.Bytes()

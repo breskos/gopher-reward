@@ -23,7 +23,7 @@ func TestMultiDiscreteGate(t *testing.T) {
 			return 0, err
 		}
 		cfg := Config{Method: PPO, TotalSteps: 8000, Rollout: 200, Hidden: []int{32}, Epochs: 4, MiniBatch: 50, LearningRate: 3e-3, Seed: seed}
-		res, err := Train(context.Background(), e, cfg, nil)
+		res, err := Train(context.Background(), e, cfg)
 		if err != nil {
 			return 0, err
 		}

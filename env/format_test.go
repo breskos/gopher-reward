@@ -23,12 +23,12 @@ func TestStoredObsStatsFormatV1(t *testing.T) {
 			}
 		}
 		var buf bytes.Buffer
-		if err := s.Save(&buf); err != nil {
+		if err := s.Write(&buf); err != nil {
 			t.Fatal(err)
 		}
 		formattest.Write(t, file, buf.Bytes())
 	}
-	s, err := LoadObsStats(bytes.NewReader(formattest.Read(t, file)))
+	s, err := ReadObsStats(bytes.NewReader(formattest.Read(t, file)))
 	if err != nil {
 		t.Fatalf("stored statistics of version 1 no longer read: %v", err)
 	}

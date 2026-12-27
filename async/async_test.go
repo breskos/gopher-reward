@@ -92,10 +92,10 @@ func TestTrainRunsAndMeasures(t *testing.T) {
 	if res.MeanLag < 0 || res.MaxLag < int(res.MeanLag) || !(res.StepsPerSecond > 0) {
 		t.Fatalf("lag %v max %d, %v steps/s", res.MeanLag, res.MaxLag, res.StepsPerSecond)
 	}
-	if a := Greedy(res.Actor)([]float64{0, 0, 0, 0}); len(a) != 1 {
+	if a := res.Policy()([]float64{0, 0, 0, 0}); len(a) != 1 {
 		t.Fatalf("greedy action %v", a)
 	}
-	if a := Greedy(res.Actor)([]float64{0}); a != nil {
+	if a := res.Policy()([]float64{0}); a != nil {
 		t.Fatalf("an observation of the wrong size gave %v", a)
 	}
 	// A budget that is not a multiple of the fragment length leaves a last,
@@ -216,5 +216,33 @@ func TestSampleAndArgmax(t *testing.T) {
 	}
 	if argmax([]float64{1, 3, 2}) != 1 || argmax([]float64{2, 2}) != 0 {
 		t.Fatal("argmax")
+	}
+}
+
+// Progress reports every update, in order, with the steps the learner has
+// received and the episodes of the update's fragments.
+func TestProgressReportsEveryUpdate(t *testing.T) {
+	var got []Iteration
+	res, err := Train(context.Background(), cartPole, Config{TotalSteps: 3000, Actors: 2, Unroll: 16, Batch: 2, Seed: 1,
+		Progress: func(it Iteration) { got = append(got, it) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != res.Updates {
+		t.Fatalf("%d updates reported, %d made", len(got), res.Updates)
+	}
+	episodes, last := 0, 0
+	for i, it := range got {
+		if it.Index != i+1 || it.Steps <= last || it.MaxLag > res.MaxLag {
+			t.Fatalf("update %d reported as %+v after %d steps", i, it, last)
+		}
+		if (it.Episodes == 0) != math.IsNaN(it.MeanReturn) {
+			t.Fatalf("update %d: %d episodes with mean return %v", i, it.Episodes, it.MeanReturn)
+		}
+		episodes += it.Episodes
+		last = it.Steps
+	}
+	if episodes != len(res.Returns) || last != res.Steps {
+		t.Fatalf("reports count %d episodes and %d steps, the run %d and %d", episodes, last, len(res.Returns), res.Steps)
 	}
 }

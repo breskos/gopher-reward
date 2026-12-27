@@ -27,7 +27,7 @@ func pendulumGateScores(cfg Config) ([]float64, error) {
 		if err != nil {
 			return 0, err
 		}
-		sum, err := eval.Run(context.Background(), e, Deterministic(res), eval.Config{Episodes: 50, Seed: 1001})
+		sum, err := eval.Run(context.Background(), e, res.Policy(), eval.Config{Episodes: 50, Seed: 1001})
 		if err != nil {
 			return 0, err
 		}

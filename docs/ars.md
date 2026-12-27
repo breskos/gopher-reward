@@ -6,7 +6,7 @@ Package `ars` implements augmented random search (Mania, Guy and Recht, 2018). I
 res, err := ars.Train(ctx, pool, ars.Config{
 	Iterations: 4000, Hidden: []int{8}, StepSize: 0.05, Noise: 0.2,
 	Rollouts: 8, MinSpread: 30, Seed: 1,
-}, nil)
+})
 if err != nil {
     return err
 }
@@ -17,7 +17,7 @@ The `pool` is a slice of environments, one per worker. The candidates of an iter
 
 Observations are normalized with running statistics. They are merged once per iteration in a fixed order, after the candidates of that iteration have run, so the normalization does not change while the candidates run.
 
-The policy is a network with tanh hidden layers and a linear output (`Config.Hidden`; nil makes a linear policy). With a discrete action space the policy takes the largest output; with a Box it clips the output to the bounds.
+The policy is a network with tanh hidden layers and a linear output (`Config.Hidden`; nil makes a linear policy). A linear policy starts at zero, as in the paper; hidden layers start from random weights. With a discrete action space the policy takes the largest output; with a Box it clips the output to the bounds.
 
 | Setting | Default | Pendulum setting |
 | --- | --- | --- |
@@ -43,6 +43,8 @@ The defaults are the paper's values for a linear policy. The pendulum needs the 
 The cart-pole gate (at least 475 on seeds 1 to 3) is met. The pendulum gate (at least −200 on every seed) is met on the seeds 61 to 65, which no run used before the configuration was fixed.
 
 **Version 2 of the cart-pole gate, not met.** Under method 2 ([gates](gates.md)), on the confirmation seeds 101 to 110 with the same setting, seven seeds reach 500 and three (107, 108, 110) stay at 9 to 10, a policy that drops the pole at once: IQM 418 [173, 500] against 475, exactly 70 % of the seeds. The share is met, the IQM is not. With 300 iterations a run either finds the balancing direction or stays where it started; the three seeds stay. The gate was not changed. The pendulum gate, version 2, is met: IQM −153 [−153, −153], every seed between −155 and −152.
+
+**Why, and version 3, met.** The three seeds were not unlucky, they were stuck through a bug. A linear policy started from random weights, as the hidden layers do. On those seeds one action was preferred by far more than a perturbation of ±0.03 changes, so every candidate of an iteration played the same, all returns were equal and the update was zero, at every iteration. The paper starts a linear policy at zero, where every perturbation decides the action. `ars` now does the same (`TestLinearPolicyStartsAtZero` fails without it). On the development seeds 21 to 40 the solved seeds went from 10 to 20. Version 3 of the cart-pole gate, the same setting and threshold on the seeds 111 to 120, is **met**: every seed reaches 500.
 
 The pendulum run is expensive: 12,000 iterations with 16 candidates of 8 episodes of up to 200 steps is about 300 million environment steps, against 200,000 for TRPO on the same task. Its speed is about 40 seconds per seed on 8 processors.
 

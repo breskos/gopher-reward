@@ -149,7 +149,7 @@ func requireSameBranch(t *testing.T, want, got *BranchResult) {
 func TestBranchingResumeMatchesUninterruptedRun(t *testing.T) {
 	for _, tau := range []float64{0, 0.01} {
 		cfg := smallBranching(3)
-		cfg.TargetTau = tau
+		cfg.Tau = tau
 		full, cps := branchRun(t, &rotaryDials{}, cfg)
 		for _, cp := range cps {
 			if !cp.HasEnvState() {

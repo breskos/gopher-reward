@@ -82,7 +82,7 @@ func TestDeterministicStaysInBox(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	act := Deterministic(res)
+	act := res.Policy()
 	for _, x := range [][]float64{{1, 0, 0}, {-1, 0, 8}, {0, 1, -8}} {
 		a := act(x)
 		if math.Abs(a[0]) > 2 {
@@ -103,7 +103,7 @@ func TestTD3SwingsUpPendulum(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sum, err := eval.Run(context.Background(), e, Deterministic(res), eval.Config{Episodes: 20, Seed: 1001})
+	sum, err := eval.Run(context.Background(), e, res.Policy(), eval.Config{Episodes: 20, Seed: 1001})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func TestDDPGSwingsUpPendulum(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sum, err := eval.Run(context.Background(), e, Deterministic(res), eval.Config{Episodes: 20, Seed: 1001})
+	sum, err := eval.Run(context.Background(), e, res.Policy(), eval.Config{Episodes: 20, Seed: 1001})
 	if err != nil {
 		t.Fatal(err)
 	}

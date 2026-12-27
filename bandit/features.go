@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 
 	"github.com/breskos/gopher-learn/nn"
+	"github.com/breskos/gopher-reward/internal/cfgerr"
 	"github.com/breskos/gopher-reward/internal/linalg"
 	"github.com/breskos/gopher-reward/internal/must"
 )
@@ -57,7 +58,7 @@ type SharedLinUCB struct {
 // NewSharedLinUCB returns a shared linear model over feature vectors.
 func NewSharedLinUCB(cfg SharedConfig) (*SharedLinUCB, error) {
 	if cfg.Dim < 1 {
-		return nil, fmt.Errorf("bandit: need at least one feature, got %d; set Dim to the length of an action's feature vector", cfg.Dim)
+		return nil, cfgerr.Wrap(ErrConfig, fmt.Errorf("bandit: need at least one feature, got %d; set Dim to the length of an action's feature vector", cfg.Dim))
 	}
 	if err := validateNonNegative("alpha", cfg.Alpha); err != nil {
 		return nil, err
@@ -224,7 +225,7 @@ type NeuralLinear struct {
 func NewNeuralLinear(cfg NeuralConfig) (*NeuralLinear, error) {
 	cfg, err := cfg.withDefaults()
 	if err != nil {
-		return nil, err
+		return nil, cfgerr.Wrap(ErrConfig, err)
 	}
 	rng := rand.New(rand.NewPCG(cfg.Seed, 0x4e4c))
 	net, err := nn.New(nn.Config{

@@ -134,12 +134,12 @@ func TestAdSelectionEstimatesMatchTruth(t *testing.T) {
 		p[a] = 1
 		return p
 	}
-	lookup := func(m map[[3]float64]int) ope.Policy {
+	lookup := func(m map[[3]float64]int) ope.Probabilities {
 		return func(x []float64) []float64 {
 			return onehot(m[[3]float64{x[0], x[1], x[2]}])
 		}
 	}
-	policies := map[string]ope.Policy{
+	policies := map[string]ope.Probabilities{
 		"uniform": func([]float64) []float64 { return []float64{.25, .25, .25, .25} },
 		"best":    lookup(best),
 		"worst":   lookup(worst),

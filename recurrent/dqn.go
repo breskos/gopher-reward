@@ -8,8 +8,19 @@ import (
 	"math/rand/v2"
 
 	"github.com/breskos/gopher-reward/env"
+	"github.com/breskos/gopher-reward/internal/cfgerr"
 	"github.com/breskos/gopher-reward/space"
 )
+
+// Episode reports the progress after one finished training episode.
+type Episode struct {
+	// Index counts the finished episodes from 1.
+	Index int
+	// Steps is the number of environment steps so far.
+	Steps int
+	// Return is the undiscounted return of the episode.
+	Return float64
+}
 
 // DQNConfig configures the recurrent DQN. The zero value is not usable:
 // TotalSteps is required. Other zero fields take the defaults.
@@ -55,6 +66,10 @@ type DQNConfig struct {
 	NoRescale bool
 	// Seed drives the initialization, the exploration and the replay.
 	Seed uint64
+	// Progress, when not nil, is called after every finished training
+	// episode. It runs on the training goroutine; a slow callback slows the
+	// run.
+	Progress func(Episode)
 }
 
 func (c DQNConfig) withDefaults() (DQNConfig, error) {
@@ -106,9 +121,9 @@ func (c DQNConfig) withDefaults() (DQNConfig, error) {
 
 // DQNResult holds the trained Q-network.
 type DQNResult struct {
-	// Policy is the Q-network: its outputs are the (rescaled) action values,
-	// and Evaluate plays the action with the highest.
-	Policy Policy
+	// Net is the Q-network: its outputs are the (rescaled) action values.
+	// Policy plays the action with the highest.
+	Net Policy
 	// Steps is the number of environment steps taken; Updates the number of
 	// updates.
 	Steps, Updates int
@@ -147,9 +162,12 @@ func unrescale(x float64) float64 {
 // burn-in steps, and fits double-Q targets from a target network. It is the
 // value-based counterpart of Train for decisions that depend on the past.
 func TrainDQN(ctx context.Context, e env.Env, cfg DQNConfig) (*DQNResult, error) {
+	if e == nil {
+		return nil, errors.New("recurrent: TrainDQN needs an environment; pass the environment to learn in")
+	}
 	cfg, err := cfg.withDefaults()
 	if err != nil {
-		return nil, err
+		return nil, cfgerr.Wrap(ErrConfig, err)
 	}
 	d, ok := e.ActionSpace().(space.Discrete)
 	if !ok {
@@ -167,7 +185,7 @@ func TrainDQN(ctx context.Context, e env.Env, cfg DQNConfig) (*DQNResult, error)
 	target := online.newGrads()
 	copyParams(target, online)
 	opt := newAdam(online, cfg.LearningRate)
-	res := &DQNResult{Policy: online.(Policy)}
+	res := &DQNResult{Net: online.(Policy)}
 	var buffer []storedEpisode
 	for res.Steps < cfg.TotalSteps {
 		if err := ctx.Err(); err != nil {
@@ -209,6 +227,9 @@ func TrainDQN(ctx context.Context, e env.Env, cfg DQNConfig) (*DQNResult, error)
 			}
 		}
 		res.Returns = append(res.Returns, ret)
+		if cfg.Progress != nil {
+			cfg.Progress(Episode{Index: len(res.Returns), Steps: res.Steps, Return: ret})
+		}
 		buffer = append(buffer, ep)
 		if len(buffer) > cfg.BufferEpisodes {
 			buffer = buffer[1:]

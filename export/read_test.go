@@ -41,7 +41,7 @@ func TestReadNetworkRoundTrip(t *testing.T) {
 	rng := rand.New(rand.NewPCG(5, 6))
 	for name, n := range networks(t) {
 		var buf bytes.Buffer
-		if err := Network(&buf, n); err != nil {
+		if err := WriteNetwork(&buf, n); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 		got, err := ReadNetwork(&buf)
@@ -104,7 +104,7 @@ func TestLoadNetworkReadsTheSavedFile(t *testing.T) {
 // Every truncation of a valid model is rejected with an error, never a panic.
 func TestReadNetworkRejectsTruncatedModels(t *testing.T) {
 	var buf bytes.Buffer
-	if err := Network(&buf, tinyNetwork(t)); err != nil {
+	if err := WriteNetwork(&buf, tinyNetwork(t)); err != nil {
 		t.Fatal(err)
 	}
 	b := buf.Bytes()
@@ -118,7 +118,7 @@ func TestReadNetworkRejectsTruncatedModels(t *testing.T) {
 // Corrupted bytes give an error or a network, but never a panic.
 func TestReadNetworkSurvivesCorruption(t *testing.T) {
 	var buf bytes.Buffer
-	if err := Network(&buf, networks(t)["norm-softmax"]); err != nil {
+	if err := WriteNetwork(&buf, networks(t)["norm-softmax"]); err != nil {
 		t.Fatal(err)
 	}
 	rng := rand.New(rand.NewPCG(7, 8))

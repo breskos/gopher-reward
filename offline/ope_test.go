@@ -69,11 +69,11 @@ func TestOffPolicyEstimateAgreesWithTheTruth(t *testing.T) {
 	ctx := context.Background()
 	e := banditEnv(t)
 	train := banditLog(t, e, nil, 0, 3000, 1)
-	res, err := TrainDiscrete(ctx, train, 2, DiscreteConfig{Algorithm: CQL, Steps: 5000, Seed: 1, Hidden: []int{32}})
+	res, err := TrainDiscrete(ctx, train, 2, DiscreteConfig{Algorithm: CQL, TotalSteps: 5000, Seed: 1, Hidden: []int{32}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	policy := func(x []float64) int { return int(res.Policy(x)[0]) }
+	policy := func(x []float64) int { return int(res.Policy()(x)[0]) }
 
 	held := banditLog(t, e, policy, 0.2, 4000, 2)
 

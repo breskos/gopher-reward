@@ -35,7 +35,7 @@ func checkStoredPG(t *testing.T, name string, mk func() (env.Env, error), dim in
 			}
 			return nil
 		}
-		if _, err := Train(ctx, newEnv(), run, nil); err != nil {
+		if _, err := Train(ctx, newEnv(), run); err != nil {
 			t.Fatal(err)
 		}
 		formattest.Write(t, name+".json", buf.Bytes())
@@ -53,7 +53,7 @@ func checkStoredPG(t *testing.T, name string, mk func() (env.Env, error), dim in
 	}
 	at := cfg
 	at.TotalSteps = cp.Steps()
-	res, err := Resume(ctx, newEnv(), at, cp, nil)
+	res, err := Resume(ctx, newEnv(), at, cp)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func checkStoredPG(t *testing.T, name string, mk func() (env.Env, error), dim in
 		}
 		return v
 	}), 1e-9)
-	end, err := Resume(ctx, newEnv(), cfg, read(), nil)
+	end, err := Resume(ctx, newEnv(), cfg, read())
 	if err != nil {
 		t.Fatalf("the stored checkpoint does not resume: %v", err)
 	}

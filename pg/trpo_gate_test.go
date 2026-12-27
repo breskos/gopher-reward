@@ -16,14 +16,15 @@ func TestTRPOKeepsTheStepInTheTrustRegion(t *testing.T) {
 		t.Fatal(err)
 	}
 	accepted := 0
-	_, err = Train(context.Background(), e, Config{Method: TRPO, TotalSteps: 8192, Rollout: 1024, Seed: 4, MaxKL: maxKL}, func(it Iteration) {
+	check := func(it Iteration) {
 		if it.KL > maxKL+1e-12 {
 			t.Errorf("update %d: KL %g exceeds the trust region %g", it.Index, it.KL, maxKL)
 		}
 		if it.KL > 0 {
 			accepted++
 		}
-	})
+	}
+	_, err = Train(context.Background(), e, Config{Method: TRPO, TotalSteps: 8192, Rollout: 1024, Seed: 4, MaxKL: maxKL, Progress: check})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +57,7 @@ func TestTRPOConfiguration(t *testing.T) {
 		t.Fatal(err)
 	}
 	mask := func(obs []float64) []bool { return []bool{true, true} }
-	if _, err := Train(context.Background(), e, Config{Method: TRPO, TotalSteps: 2048, Rollout: 1024, Seed: 2, ActionMask: mask}, nil); err != nil {
+	if _, err := Train(context.Background(), e, Config{Method: TRPO, TotalSteps: 2048, Rollout: 1024, Seed: 2, ActionMask: mask}); err != nil {
 		t.Errorf("TRPO with an action mask: %v", err)
 	}
 }

@@ -4,7 +4,7 @@
 
 ```go
 res, err := td3.Train(ctx, e, td3.Config{TotalSteps: 15000, Warmup: 1000, Seed: 1})
-sum, err := eval.Run(ctx, e, td3.Deterministic(res), eval.Config{Episodes: 20, Seed: 1001})
+sum, err := eval.Run(ctx, e, res.Policy(), eval.Config{Episodes: 20, Seed: 1001})
 ```
 
 `Config.DDPG` turns the three additions off: one critic, a policy update at every step, no smoothing. That is deep deterministic policy gradients (Lillicrap et al., 2016), the same code with a different configuration.

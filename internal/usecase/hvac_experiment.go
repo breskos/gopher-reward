@@ -60,7 +60,7 @@ func runHVAC(trainEnv, evalEnv env.Env, seed uint64, steps, episodes int) (HVACR
 		return rep, err
 	}
 	const gamma = 1.0
-	rep.SAC, err = Discounted(evalEnv, sac.Deterministic(res), episodes, h.Horizon, gamma, seed+1)
+	rep.SAC, err = Discounted(evalEnv, res.Policy(), episodes, h.Horizon, gamma, seed+1)
 	if err != nil {
 		return rep, err
 	}

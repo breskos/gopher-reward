@@ -94,7 +94,7 @@ func trainMDP(mk mdpEnv, gamma float64, steps int, seed uint64) (*dqn.Result, er
 		Hidden:        []int{32, 32},
 		LearningRate:  1e-3,
 		Double:        true,
-		TargetTau:     0.01,
+		Tau:           0.01,
 		EpsilonSteps:  steps / 6,
 		KeepBest:      true,
 		CheckEvery:    steps / 12,

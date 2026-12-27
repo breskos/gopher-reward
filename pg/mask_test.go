@@ -49,7 +49,7 @@ func TestMaskedPPONeverPullsTheForbiddenArm(t *testing.T) {
 
 	masked := maskBandit(t)
 	cfg.ActionMask = allowAllButZero
-	res, err := Train(context.Background(), masked, cfg, nil)
+	res, err := Train(context.Background(), masked, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func TestMaskedPPONeverPullsTheForbiddenArm(t *testing.T) {
 
 	open := maskBandit(t)
 	cfg.ActionMask = nil
-	if _, err := Train(context.Background(), open, cfg, nil); err != nil {
+	if _, err := Train(context.Background(), open, cfg); err != nil {
 		t.Fatal(err)
 	}
 	if open.hits == 0 {
@@ -77,16 +77,16 @@ func TestMaskedPPONeverPullsTheForbiddenArm(t *testing.T) {
 func TestActionMaskIsValidated(t *testing.T) {
 	cfg := Config{Method: PPO, TotalSteps: 10, Rollout: 8, Hidden: []int{4}, Seed: 1}
 	cfg.ActionMask = func([]float64) []bool { return []bool{true} }
-	if _, err := Train(context.Background(), maskBandit(t), cfg, nil); err == nil {
+	if _, err := Train(context.Background(), maskBandit(t), cfg); err == nil {
 		t.Error("a mask with the wrong length was accepted")
 	}
 	cfg.ActionMask = func([]float64) []bool { return []bool{false, false, false} }
-	if _, err := Train(context.Background(), maskBandit(t), cfg, nil); err == nil {
+	if _, err := Train(context.Background(), maskBandit(t), cfg); err == nil {
 		t.Error("a mask that allows no action was accepted")
 	}
 	box, _ := space.NewBox([]float64{-1}, []float64{1})
 	cfg.ActionMask = allowAllButZero
-	if _, err := Train(context.Background(), contBox{env: maskBandit(t), box: box}, cfg, nil); err == nil {
+	if _, err := Train(context.Background(), contBox{env: maskBandit(t), box: box}, cfg); err == nil {
 		t.Error("a mask on a Box action space was accepted")
 	}
 }
@@ -157,7 +157,7 @@ func TestPenaltyTeachesUnmaskedPPOToAvoidTheArm(t *testing.T) {
 	}
 	cfg := Config{Method: PPO, TotalSteps: 6000, Rollout: 256, Hidden: []int{16}, Seed: 1}
 	open := &penaltyBandit{forbiddenBandit{Bandit: maskBandit(t).Bandit, forbidden: 0}}
-	res, err := Train(context.Background(), open, cfg, nil)
+	res, err := Train(context.Background(), open, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

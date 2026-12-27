@@ -8,6 +8,7 @@ import (
 	"math/rand/v2"
 
 	"github.com/breskos/gopher-reward/env"
+	"github.com/breskos/gopher-reward/internal/cfgerr"
 	"github.com/breskos/gopher-reward/space"
 )
 
@@ -16,6 +17,16 @@ import (
 type Policy interface {
 	NewState() State
 	Step(s State, x []float64) ([]float64, State, error)
+}
+
+// Iteration reports the progress after one update of Train.
+type Iteration struct {
+	// Index counts the updates from 1.
+	Index int
+	// Steps is the number of environment steps so far.
+	Steps int
+	// MeanReturn is the mean return of the episodes of the update.
+	MeanReturn float64
 }
 
 // Config configures the recurrent PPO. The zero value is not usable: TotalSteps
@@ -47,23 +58,26 @@ type Config struct {
 	MaxGradNorm float64
 	// Seed drives the sampling, the initialization and the environment resets.
 	Seed uint64
+	// Progress, when not nil, is called after every update. It runs on the
+	// training goroutine; a slow callback slows the run.
+	Progress func(Iteration)
 }
 
 // Result holds the trained policy.
 type Result struct {
-	// Policy is the trained policy; it can be saved with Save.
-	Policy Policy
+	// Net is the trained network, a *GRU or a *LSTM; export.SaveGRU and
+	// export.SaveLSTM write it. Policy acts with it.
+	Net Policy
 	// Steps is the number of environment steps taken.
 	Steps int
 	// Returns holds the return of every episode, in order.
 	Returns []float64
 	// LogStd holds the log standard deviations of a Gaussian policy, one per action
 	// dimension; it is nil for discrete actions. Low and High are the action box
-	// of a Gaussian policy, and the means of Policy are clipped to it.
+	// of a Gaussian policy, and Policy clips the means to it.
 	LogStd    []float64
 	Low, High []float64
-	// net is the policy's cell.
-	net cell
+	updates   int // the number of updates, for Progress
 }
 
 func (c Config) withDefaults() (Config, error) {
@@ -162,9 +176,12 @@ func rollout(e env.Env, pol cell, rng *rand.Rand) ([]step, error) {
 // clipped policy-gradient and value steps over minibatches of whole episodes,
 // back-propagated through time.
 func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
+	if e == nil {
+		return nil, errors.New("recurrent: Train needs an environment; pass the environment to learn in")
+	}
 	cfg, err := cfg.withDefaults()
 	if err != nil {
-		return nil, err
+		return nil, cfgerr.Wrap(ErrConfig, err)
 	}
 	if box, ok := e.ActionSpace().(space.Box); ok {
 		return trainBox(ctx, e, box, cfg)
@@ -189,7 +206,7 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 	polOpt := newAdam(pol, cfg.LearningRate)
 	valOpt := newAdam(val, cfg.LearningRate)
 
-	res := &Result{Policy: pol.(Policy), net: pol}
+	res := &Result{Net: pol.(Policy)}
 	for res.Steps < cfg.TotalSteps {
 		if err := ctx.Err(); err != nil {
 			return res, err
@@ -213,6 +230,7 @@ func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
 		if err := update(eps, n, pol, val, cfg, polOpt, valOpt, rng); err != nil {
 			return res, err
 		}
+		reportIteration(cfg.Progress, res, len(eps))
 	}
 	return res, nil
 }
@@ -350,9 +368,11 @@ func ppoGrad(p []float64, a int, adv, r, eps, beta float64) []float64 {
 	return dz
 }
 
-// Evaluate plays episodes with the greedy policy (the most probable action, or the
-// mean action clipped to the box) and returns the mean return.
-func Evaluate(e env.Env, pol Policy, episodes int, seed uint64) (float64, error) {
+// evaluate plays episodes with the greedy policy (the most probable action, or
+// the mean action clipped to the box) and returns the mean return. The tests and
+// gates of the package use it, so that their recorded results stay the same;
+// users run eval.RunStateful with the Policy of a result.
+func evaluate(e env.Env, pol Policy, episodes int, seed uint64) (float64, error) {
 	rng := rand.New(rand.NewPCG(seed, 13))
 	if box, ok := e.ActionSpace().(space.Box); ok {
 		return evaluateBox(e, pol, box, episodes, rng)
@@ -481,4 +501,18 @@ func (a *adam) step(grads cell, maxNorm float64) {
 			(*p)[i] -= a.lr * mh / (math.Sqrt(vh) + adamEps)
 		}
 	}
+}
+
+// reportIteration counts the update and calls progress, when it is not nil,
+// with the mean return of the last episodes of res.Returns.
+func reportIteration(progress func(Iteration), res *Result, episodes int) {
+	res.updates++
+	if progress == nil {
+		return
+	}
+	sum := 0.0
+	for _, r := range res.Returns[len(res.Returns)-episodes:] {
+		sum += r
+	}
+	progress(Iteration{Index: res.updates, Steps: res.Steps, MeanReturn: sum / float64(episodes)})
 }

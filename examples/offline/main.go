@@ -76,7 +76,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	bc, err := offline.BehaviourCloning(ctx, data, sp, offline.BCConfig{Steps: 4000, Seed: *seed})
+	bc, err := offline.BehaviourCloning(ctx, data, sp, offline.BCConfig{TotalSteps: 4000, Seed: *seed})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -86,10 +86,10 @@ func main() {
 		return a
 	}))
 	for _, alg := range []string{offline.CQL, offline.IQL} {
-		res, err := offline.TrainDiscrete(ctx, data, 2, offline.DiscreteConfig{Algorithm: alg, Steps: 20000, Seed: *seed})
+		res, err := offline.TrainDiscrete(ctx, data, 2, offline.DiscreteConfig{Algorithm: alg, TotalSteps: 20000, Seed: *seed})
 		if err != nil {
 			log.Fatal(err)
 		}
-		fmt.Printf("%s after %d gradient steps, 50 episodes: mean return %.1f\n", alg, res.Steps, score(res.Policy))
+		fmt.Printf("%s after %d gradient steps, 50 episodes: mean return %.1f\n", alg, res.Steps, score(res.Policy()))
 	}
 }

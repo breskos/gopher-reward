@@ -18,26 +18,26 @@ func TestPoliciesDefendAgainstWrongObservationSizes(t *testing.T) {
 	}
 	wrong := []float64{0, 0, 0}
 	for _, alg := range []string{CQL, IQL, BCQ} {
-		res, err := TrainDiscrete(ctx, data, 2, DiscreteConfig{Algorithm: alg, Steps: 5, Seed: 1, Hidden: []int{4}})
+		res, err := TrainDiscrete(ctx, data, 2, DiscreteConfig{Algorithm: alg, TotalSteps: 5, Seed: 1, Hidden: []int{4}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := res.Policy(wrong); len(got) != 1 || got[0] != 0 {
+		if got := res.Policy()(wrong); len(got) != 1 || got[0] != 0 {
 			t.Errorf("%s policy on a wrong-size observation: %v, want the default [0]", alg, got)
 		}
 	}
 
 	box, _ := space.NewBox([]float64{-1}, []float64{1})
-	cont, err := TrainContinuousIQL(ctx, data, box, ContinuousConfig{Steps: 5, Seed: 1, Hidden: []int{4}})
+	cont, err := TrainContinuousIQL(ctx, data, box, ContinuousConfig{TotalSteps: 5, Seed: 1, Hidden: []int{4}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := cont.Policy(wrong); len(got) != 1 || got[0] != 0 {
+	if got := cont.Act(wrong); len(got) != 1 || got[0] != 0 {
 		t.Errorf("continuous IQL policy on a wrong-size observation: %v, want the default [0]", got)
 	}
 
 	sp, _ := space.NewDiscrete(2)
-	bc, err := BehaviourCloning(ctx, data, sp, BCConfig{Steps: 5, Seed: 1, Hidden: []int{4}})
+	bc, err := BehaviourCloning(ctx, data, sp, BCConfig{TotalSteps: 5, Seed: 1, Hidden: []int{4}})
 	if err != nil {
 		t.Fatal(err)
 	}

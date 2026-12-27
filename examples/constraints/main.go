@@ -72,7 +72,7 @@ func main() {
 	} {
 		res, err := pg.Train(context.Background(), centred(), pg.Config{
 			Method: pg.PPO, TotalSteps: *steps, Seed: *seed, Constraint: run.constraint,
-		}, nil)
+		})
 		if err != nil {
 			log.Fatal(err)
 		}

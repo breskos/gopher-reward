@@ -20,7 +20,7 @@ func BenchmarkTrainPPOCartPole(b *testing.B) {
 		if err != nil {
 			b.Fatal(err)
 		}
-		if _, err := pg.Train(context.Background(), e, pg.Config{Method: pg.PPO, TotalSteps: steps, Seed: 1}, nil); err != nil {
+		if _, err := pg.Train(context.Background(), e, pg.Config{Method: pg.PPO, TotalSteps: steps, Seed: 1}); err != nil {
 			b.Fatal(err)
 		}
 	}

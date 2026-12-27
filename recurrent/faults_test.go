@@ -201,14 +201,14 @@ func TestEvaluateReportsFaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	pol := policyOf{g}
-	if _, err := Evaluate(&faultyEnv{Env: inner, failReset: 1}, pol, 2, 1); !errors.Is(err, errFault) {
+	if _, err := evaluate(&faultyEnv{Env: inner, failReset: 1}, pol, 2, 1); !errors.Is(err, errFault) {
 		t.Errorf("evaluation reset: %v", err)
 	}
 	inner2, err := envs.NewCartPole(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Evaluate(&faultyEnv{Env: inner2, failStep: 5}, pol, 2, 1); !errors.Is(err, errFault) {
+	if _, err := evaluate(&faultyEnv{Env: inner2, failStep: 5}, pol, 2, 1); !errors.Is(err, errFault) {
 		t.Errorf("evaluation step: %v", err)
 	}
 }

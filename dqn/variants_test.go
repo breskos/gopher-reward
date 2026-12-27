@@ -258,10 +258,10 @@ func TestVariantsLearnCartPole(t *testing.T) {
 		t.Skip("trains several networks")
 	}
 	cases := map[string]Config{
-		"dueling":   {Dueling: true, Double: true, TargetTau: 0.01},
-		"quantiles": {Quantiles: 16, Double: true, TargetTau: 0.01},
-		"noisy":     {Noisy: true, Double: true, TargetTau: 0.01},
-		"n-step":    {NSteps: 3, Double: true, TargetTau: 0.01},
+		"dueling":   {Dueling: true, Double: true, Tau: 0.01},
+		"quantiles": {Quantiles: 16, Double: true, Tau: 0.01},
+		"noisy":     {Noisy: true, Double: true, Tau: 0.01},
+		"n-step":    {NSteps: 3, Double: true, Tau: 0.01},
 	}
 	for name, cfg := range cases {
 		t.Run(name, func(t *testing.T) {

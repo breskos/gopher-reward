@@ -15,7 +15,7 @@ study, err := tune.Search(ctx, space, func(ctx context.Context, t *tune.Trial) (
     return evaluate(cfg)                   // a value to maximize
 }, tune.Config{Trials: 30, Parallel: 6, Seed: 1})
 fmt.Print(study.Best.Best().GoCode())      // LearningRate: 0.0023, ...
-_ = study.WriteJSON(f)                     // every trial
+_ = study.Write(f)                     // every trial
 ```
 
 | Piece | What it does |
@@ -25,7 +25,7 @@ _ = study.WriteJSON(f)                     // every trial
 | `Sampler: tune.Random` | every parameter drawn independently |
 | `Prune: true` | the median rule: `Trial.Report(step, value)` returns true when the value is below the median of the finished trials' reports at that step (at least `MinTrials`), and the trial should stop |
 | `Parallel` | trials run in rounds of this many |
-| `Study.WriteJSON`, `Params.GoCode` | every trial as JSON, the best configuration as fields of a Go literal |
+| `Study.Write`, `Params.GoCode` | every trial as JSON, the best configuration as fields of a Go literal |
 
 **Reproducible.** A search gives the same trials for the same seed, also in
 parallel: each round of `Parallel` trials is chosen from the trials of the

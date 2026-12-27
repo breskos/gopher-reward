@@ -9,6 +9,7 @@ import (
 
 	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/env"
+	"github.com/breskos/gopher-reward/internal/cfgerr"
 	"github.com/breskos/gopher-reward/internal/infer"
 	"github.com/breskos/gopher-reward/internal/must"
 	"github.com/breskos/gopher-reward/space"
@@ -19,7 +20,7 @@ import (
 type BranchResult struct {
 	// Q is the network. Its outputs are the Q-values of each branch, one block per
 	// dimension of the action: block k holds Sizes[k] values, one per choice of
-	// dimension k. Evaluate it with BranchGreedy.
+	// dimension k. Policy, or BranchGreedy, acts with it.
 	Q *nn.Network
 	// Sizes is the number of choices of each dimension.
 	Sizes []int
@@ -43,6 +44,9 @@ type BranchResult struct {
 // fields of Config have the same meaning as in Train. Checkpoints go to
 // OnBranchCheckpoint; ResumeBranching continues a run from one.
 func TrainBranching(ctx context.Context, e env.Env, cfg Config) (*BranchResult, error) {
+	if e == nil {
+		return nil, errors.New("dqn: TrainBranching needs an environment; pass the environment to learn in")
+	}
 	return runBranching(ctx, e, cfg, nil)
 }
 
@@ -64,7 +68,7 @@ func runBranching(ctx context.Context, e env.Env, cfg Config, from *BranchCheckp
 	}
 	cfg, err := cfg.withDefaults()
 	if err != nil {
-		return nil, err
+		return nil, cfgerr.Wrap(ErrConfig, err)
 	}
 	if err := cfg.branchingCheck(); err != nil {
 		return nil, err
@@ -165,6 +169,9 @@ func runBranching(ctx context.Context, e env.Env, cfg Config, from *BranchCheckp
 		}
 		if st.Done() {
 			res.Returns = append(res.Returns, s.episode)
+			if cfg.Progress != nil {
+				cfg.Progress(Episode{Index: len(res.Returns), Steps: res.Steps, Return: s.episode})
+			}
 			s.episode = 0
 			s.obs, err = e.Reset(envRng)
 			if err != nil {
@@ -186,8 +193,8 @@ func runBranching(ctx context.Context, e env.Env, cfg Config, from *BranchCheckp
 			return res, err
 		}
 		res.Updates++
-		if cfg.TargetTau > 0 {
-			if err := target.Blend(q, cfg.TargetTau); err != nil {
+		if cfg.Tau > 0 {
+			if err := target.Blend(q, cfg.Tau); err != nil {
 				return res, err
 			}
 		} else if res.Steps%cfg.TargetEvery == 0 {

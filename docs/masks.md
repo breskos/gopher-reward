@@ -9,7 +9,7 @@ nor when the trained policy is used.
 // allowed returns one flag per action: true where the action is allowed.
 allowed := func(obs []float64) []bool { return []bool{obs[0] < limit, true, true} }
 
-res, err := pg.Train(ctx, e, pg.Config{Method: pg.PPO, TotalSteps: 100_000, ActionMask: allowed}, nil)
+res, err := pg.Train(ctx, e, pg.Config{Method: pg.PPO, TotalSteps: 100_000, ActionMask: allowed})
 policy := pg.MaskedGreedy(res.Actor, allowed)
 
 dres, err := dqn.Train(ctx, e, dqn.Config{TotalSteps: 100_000, ActionMask: allowed})

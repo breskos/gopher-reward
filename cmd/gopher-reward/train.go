@@ -62,7 +62,7 @@ func trainCommand(args []string, stdout, stderr io.Writer) error {
 	case "dqn":
 		n := orDefault(*steps, 80_000)
 		res, err := dqn.Train(ctx, e, dqn.Config{
-			TotalSteps: n, Double: true, TargetTau: 0.01, LearningRate: 1e-3, Seed: *seed,
+			TotalSteps: n, Double: true, Tau: 0.01, LearningRate: 1e-3, Seed: *seed,
 		})
 		if err != nil {
 			return fmt.Errorf("dqn: %w", err)
@@ -74,14 +74,14 @@ func trainCommand(args []string, stdout, stderr io.Writer) error {
 		if err != nil {
 			return fmt.Errorf("sac: %w", err)
 		}
-		net, policy = res.Actor, sac.Deterministic(res)
+		net, policy = res.Actor, res.Policy()
 	case "ppo", "a2c":
 		n := orDefault(*steps, 300_000)
 		method := pg.PPO
 		if *algo == "a2c" {
 			method = pg.A2C
 		}
-		res, err := pg.Train(ctx, e, pg.Config{Method: method, TotalSteps: n, Seed: *seed}, nil)
+		res, err := pg.Train(ctx, e, pg.Config{Method: method, TotalSteps: n, Seed: *seed})
 		if err != nil {
 			return fmt.Errorf("%s: %w", *algo, err)
 		}

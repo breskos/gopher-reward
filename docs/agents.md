@@ -38,7 +38,7 @@ _ = a.Reward(d.ID, 1)
 
 ## Limits
 
-- **Save and load.** `Agent.Save(w)` writes the live policy, the logged events, the versions, the decisions waiting for a reward and the drift detector; `agent.Load(r, cfg)` restores them. The configuration is not stored: pass the same `Actions` and `Dim`. The bandit learners have their own `bandit.Save` and `bandit.Load`, which keep the random source, so a loaded learner makes the same choices.
+- **Save and load.** `Agent.Write(w)` writes the live policy, the logged events, the versions, the decisions waiting for a reward and the drift detector; `agent.Read(r, cfg)` restores them. The configuration is not stored: pass the same `Actions` and `Dim`. The bandit learners have their own `bandit.Write` and `bandit.Read`, which keep the random source, so a loaded learner makes the same choices.
 - **Exploration floor.** `MinProbability` (at most `1/Actions`) gives every action at least that probability when a decision is served. The served probabilities are `(1−Actions·m)·p + m` for the learner's probabilities `p`, so exploration never stops and every action keeps support for off-policy evaluation. The agent draws the action itself, with its own saved random source, and logs the probability it served. The guardrail judges the floored policy, the one that is actually served.
 
 The floor is a bound on exploration cost: with `m = 0.05` and two actions, the worse action is served at least 5 % of the time. The learners' own `Act` is no longer used by the agent.

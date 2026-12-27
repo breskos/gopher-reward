@@ -57,7 +57,7 @@ func checkStoredSAC(t *testing.T, name string, mk func() (env.Env, error), cfg C
 	if err != nil {
 		t.Fatal(err)
 	}
-	act := Deterministic(res)
+	act := res.Policy()
 	formattest.Values(t, name+".actions.json", append(formattest.Outputs(3, act), math.Log(res.Alpha)), 1e-9)
 	end, err := Resume(ctx, newEnv(), cfg, read())
 	if err != nil {

@@ -63,12 +63,12 @@ func TestTrainRejectsUnsupportedSpacesAndReportsFaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Train(context.Background(), oddActions{inner}, tinyPG(PPO), nil); err == nil {
+	if _, err := Train(context.Background(), oddActions{inner}, tinyPG(PPO)); err == nil {
 		t.Error("action space that is neither discrete nor a box accepted")
 	}
 	for _, f := range []faultyEnv{{failReset: 1}, {failStep: 40}, {failReset: 2}} {
 		for _, m := range []Method{PPO, A2C} {
-			if _, err := Train(context.Background(), cartpoleFaults(t, f), tinyPG(m), nil); !errors.Is(err, errFault) {
+			if _, err := Train(context.Background(), cartpoleFaults(t, f), tinyPG(m)); !errors.Is(err, errFault) {
 				t.Errorf("%v fault %+v: %v", m, f, err)
 			}
 		}
@@ -77,7 +77,7 @@ func TestTrainRejectsUnsupportedSpacesAndReportsFaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Train(context.Background(), &faultyEnv{Env: pend, failStep: 40}, tinyPG(PPO), nil); !errors.Is(err, errFault) {
+	if _, err := Train(context.Background(), &faultyEnv{Env: pend, failStep: 40}, tinyPG(PPO)); !errors.Is(err, errFault) {
 		t.Errorf("continuous fault: %v", err)
 	}
 }

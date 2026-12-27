@@ -22,10 +22,10 @@ func TestSaveLoadContinuesAfterRestart(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	if err := a.Save(&buf); err != nil {
+	if err := a.Write(&buf); err != nil {
 		t.Fatal(err)
 	}
-	b, err := Load(&buf, cfg)
+	b, err := Read(&buf, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,10 +82,10 @@ func TestSaveLoadKeepsDrift(t *testing.T) {
 		t.Fatal("setup: no drift detected")
 	}
 	var buf bytes.Buffer
-	if err := a.Save(&buf); err != nil {
+	if err := a.Write(&buf); err != nil {
 		t.Fatal(err)
 	}
-	b, err := Load(&buf, cfg)
+	b, err := Read(&buf, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,21 +99,21 @@ func TestLoadRejectsMismatchedState(t *testing.T) {
 	a := newAgent(t, cfg)
 	feed(t, a, 20)
 	var buf bytes.Buffer
-	if err := a.Save(&buf); err != nil {
+	if err := a.Write(&buf); err != nil {
 		t.Fatal(err)
 	}
 	saved := buf.String()
 
-	if _, err := Load(strings.NewReader(saved), Config{Actions: 3, Dim: 1, New: swapping(false)}); err == nil {
+	if _, err := Read(strings.NewReader(saved), Config{Actions: 3, Dim: 1, New: swapping(false)}); err == nil {
 		t.Error("loaded with a different number of actions")
 	}
-	if _, err := Load(strings.NewReader(saved), Config{Actions: 2, Dim: 4, New: swapping(false)}); err == nil {
+	if _, err := Read(strings.NewReader(saved), Config{Actions: 2, Dim: 4, New: swapping(false)}); err == nil {
 		t.Error("loaded with a different feature count")
 	}
-	if _, err := Load(strings.NewReader(strings.Replace(saved, `"format":1`, `"format":9`, 1)), cfg); err == nil {
+	if _, err := Read(strings.NewReader(strings.Replace(saved, `"format":1`, `"format":9`, 1)), cfg); err == nil {
 		t.Error("loaded an unknown format")
 	}
-	if _, err := Load(strings.NewReader("{"), cfg); err == nil {
+	if _, err := Read(strings.NewReader("{"), cfg); err == nil {
 		t.Error("loaded broken JSON")
 	}
 }

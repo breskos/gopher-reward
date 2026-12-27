@@ -8,6 +8,8 @@ import (
 	"math/rand/v2"
 
 	"github.com/breskos/gopher-learn/nn"
+	"github.com/breskos/gopher-reward/eval"
+	"github.com/breskos/gopher-reward/internal/cfgerr"
 	"github.com/breskos/gopher-reward/internal/must"
 	"github.com/breskos/gopher-reward/space"
 	"github.com/breskos/gopher-reward/transition"
@@ -32,8 +34,8 @@ type DiscreteConfig struct {
 	LearningRate float64
 	// BatchSize is the number of transitions per step. Default 128.
 	BatchSize int
-	// Steps is the number of gradient steps. Default 20,000.
-	Steps int
+	// TotalSteps is the number of gradient steps. Default 20,000.
+	TotalSteps int
 	// TargetEvery copies the online values into the target every this many steps.
 	// Default 200.
 	TargetEvery int
@@ -50,25 +52,31 @@ type DiscreteConfig struct {
 	BCQThreshold float64
 	// Seed drives the initialization and the sampling.
 	Seed uint64
+	// Progress, when not nil, is called every ReportEvery gradient steps and
+	// after the last.
+	Progress func(Iteration)
 }
 
 // DiscreteResult holds a learned discrete policy.
 type DiscreteResult struct {
 	// Q maps an observation to the value of every action. For IQL it is the value
 	// network the advantages come from; for BCQ it is restricted at decision time.
-	Q *nn.Network
-	// Policy returns the chosen action, as a one-element slice.
-	Policy func(obs []float64) []float64
+	Q   *nn.Network
+	act func(obs []float64) []float64
 	// Steps is the number of gradient steps made.
 	Steps int
 }
+
+// Policy returns the policy to deploy, in the form eval.Run takes: the chosen
+// action as a one-element slice.
+func (r *DiscreteResult) Policy() eval.Policy { return r.act }
 
 // TrainDiscrete learns a policy for discrete actions from the log alone. Every
 // algorithm returns a policy; the chosen one is named in the config.
 func TrainDiscrete(ctx context.Context, data []transition.Transition, n int, cfg DiscreteConfig) (*DiscreteResult, error) {
 	cfg, err := cfg.withDefaults()
 	if err != nil {
-		return nil, err
+		return nil, cfgerr.Wrap(ErrConfig, err)
 	}
 	d, err := checkDiscrete(data, n)
 	if err != nil {
@@ -112,7 +120,7 @@ func trainCQL(ctx context.Context, data []transition.Transition, d, n int, cfg D
 	target := q.Clone()
 	step := stepOf(cfg, rng)
 	alpha := cfg.CQLAlpha
-	for s := range cfg.Steps {
+	for s := range steps(cfg.TotalSteps, cfg.Progress) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -140,7 +148,7 @@ func trainCQL(ctx context.Context, data []transition.Transition, d, n int, cfg D
 			target = q.Clone()
 		}
 	}
-	return &DiscreteResult{Q: q, Policy: greedyPolicy(q), Steps: cfg.Steps}, nil
+	return &DiscreteResult{Q: q, act: greedyPolicy(q), Steps: cfg.TotalSteps}, nil
 }
 
 // trainIQL fits three networks on the log: a value V(s) by expectile regression
@@ -159,7 +167,7 @@ func trainIQL(ctx context.Context, data []transition.Transition, d, n int, cfg D
 	must.OK(err)
 	stepQ, stepV, stepPi := stepOf(cfg, rng), stepOf(cfg, rng), stepOf(cfg, rng)
 	tau := cfg.Expectile
-	for s := range cfg.Steps {
+	for s := range steps(cfg.TotalSteps, cfg.Progress) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -224,7 +232,7 @@ func trainIQL(ctx context.Context, data []transition.Transition, d, n int, cfg D
 			return nil, fmt.Errorf("offline: iql policy: %w", err)
 		}
 	}
-	return &DiscreteResult{Q: q, Policy: greedyPolicy(pi), Steps: cfg.Steps}, nil
+	return &DiscreteResult{Q: q, act: greedyPolicy(pi), Steps: cfg.TotalSteps}, nil
 }
 
 // trainBCQ fits a behaviour model to the log and maximizes the values only over
@@ -235,7 +243,7 @@ func trainBCQ(ctx context.Context, data []transition.Transition, n int, cfg Disc
 	actions, err := space.NewDiscrete(n) // n >= 2 was checked by TrainDiscrete
 	must.OK(err)
 	bc, err := BehaviourCloning(ctx, data, actions, BCConfig{
-		Hidden: cfg.Hidden, Steps: cfg.Steps, BatchSize: cfg.BatchSize, LearningRate: cfg.LearningRate, Seed: cfg.Seed + 1,
+		Hidden: cfg.Hidden, TotalSteps: cfg.TotalSteps, BatchSize: cfg.BatchSize, LearningRate: cfg.LearningRate, Seed: cfg.Seed + 1,
 	})
 	if err != nil {
 		return nil, err
@@ -245,7 +253,7 @@ func trainBCQ(ctx context.Context, data []transition.Transition, n int, cfg Disc
 	must.OK(err)
 	target := q.Clone()
 	step := stepOf(cfg, rng)
-	for s := range cfg.Steps {
+	for s := range steps(cfg.TotalSteps, cfg.Progress) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -291,7 +299,7 @@ func trainBCQ(ctx context.Context, data []transition.Transition, n int, cfg Disc
 		}
 		return []float64{float64(best)}
 	}
-	return &DiscreteResult{Q: q, Policy: policy, Steps: cfg.Steps}, nil
+	return &DiscreteResult{Q: q, act: policy, Steps: cfg.TotalSteps}, nil
 }
 
 // allowed reports whether action a is plausible under the behaviour probabilities.
@@ -341,14 +349,14 @@ func (c DiscreteConfig) withDefaults() (DiscreteConfig, error) {
 	defaultFloat(&c.Gamma, 0.99)
 	defaultFloat(&c.LearningRate, 1e-3)
 	defaultInt(&c.BatchSize, 128)
-	defaultInt(&c.Steps, 20_000)
+	defaultInt(&c.TotalSteps, 20_000)
 	defaultInt(&c.TargetEvery, 200)
 	defaultFloat(&c.CQLAlpha, 1)
 	defaultFloat(&c.Expectile, 0.7)
 	defaultFloat(&c.Temperature, 3)
 	defaultFloat(&c.BCQThreshold, 0.3)
-	if !(c.Gamma > 0 && c.Gamma <= 1) || !(c.LearningRate > 0) || c.BatchSize < 1 || c.Steps < 1 || c.TargetEvery < 1 {
-		return c, errors.New("offline: Gamma must be in (0, 1], and LearningRate, BatchSize, Steps and TargetEvery positive; Gamma 0.99 is a common choice")
+	if !(c.Gamma > 0 && c.Gamma <= 1) || !(c.LearningRate > 0) || c.BatchSize < 1 || c.TotalSteps < 1 || c.TargetEvery < 1 {
+		return c, errors.New("offline: Gamma must be in (0, 1], and LearningRate, BatchSize, TotalSteps and TargetEvery positive; Gamma 0.99 is a common choice")
 	}
 	if !(c.Expectile > 0.5 && c.Expectile < 1) {
 		return c, errors.New("offline: Expectile must be in (0.5, 1); 0.7 is the usual IQL value, and 0.5 would be plain behaviour cloning")

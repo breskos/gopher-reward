@@ -27,12 +27,12 @@ func TestStoredLogFormatV1(t *testing.T) {
 			}
 		}
 		var buf bytes.Buffer
-		if err := l.Encode(&buf); err != nil {
+		if err := l.Write(&buf); err != nil {
 			t.Fatal(err)
 		}
 		formattest.Write(t, file, buf.Bytes())
 	}
-	l, err := Decode(bytes.NewReader(formattest.Read(t, file)))
+	l, err := Read(bytes.NewReader(formattest.Read(t, file)))
 	if err != nil {
 		t.Fatalf("a stored log of version 1 no longer reads: %v", err)
 	}

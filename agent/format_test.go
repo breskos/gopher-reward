@@ -42,12 +42,12 @@ func TestStoredAgentFormatV1(t *testing.T) {
 			t.Fatal(err)
 		}
 		var buf bytes.Buffer
-		if err := a.Save(&buf); err != nil {
+		if err := a.Write(&buf); err != nil {
 			t.Fatal(err)
 		}
 		formattest.Write(t, file, buf.Bytes())
 	}
-	a, err := Load(bytes.NewReader(formattest.Read(t, file)), cfg)
+	a, err := Read(bytes.NewReader(formattest.Read(t, file)), cfg)
 	if err != nil {
 		t.Fatalf("a stored agent of version 1 no longer reads: %v", err)
 	}

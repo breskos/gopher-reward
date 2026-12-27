@@ -10,6 +10,8 @@ import (
 	"math/rand/v2"
 	"sort"
 	"sync"
+
+	"github.com/breskos/gopher-reward/internal/cfgerr"
 )
 
 // Sampler chooses the parameters of new trials.
@@ -116,8 +118,8 @@ type Study struct {
 	Best Result `json:"best"`
 }
 
-// WriteJSON writes the study as indented JSON.
-func (s *Study) WriteJSON(w io.Writer) error {
+// Write writes the study as indented JSON.
+func (s *Study) Write(w io.Writer) error {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	if err := enc.Encode(s); err != nil {
@@ -135,7 +137,7 @@ func Search(ctx context.Context, space Space, objective Objective, cfg Config) (
 	}
 	cfg, err := cfg.withDefaults()
 	if err != nil {
-		return nil, err
+		return nil, cfgerr.Wrap(ErrConfig, err)
 	}
 	if objective == nil {
 		return nil, errors.New("tune: nil objective")

@@ -32,7 +32,7 @@ func dqnGateScores(keepBest bool) ([]float64, error) {
 		if err != nil {
 			return 0, err
 		}
-		cfg := Config{TotalSteps: 80_000, Double: true, TargetTau: 0.01, LearningRate: 1e-3, Seed: seed}
+		cfg := Config{TotalSteps: 80_000, Double: true, Tau: 0.01, LearningRate: 1e-3, Seed: seed}
 		if keepBest {
 			cfg.KeepBest = true
 			cfg.CheckEnv = func() env.Env {

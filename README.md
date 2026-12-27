@@ -12,7 +12,7 @@
 
 | Area | Works | Not yet, or with a known limit | Guide |
 | --- | --- | --- | --- |
-| Main learners on ten seeds (method 2) | PPO, A2C, TRPO, DQN, SAC, TD3, DDPG, HER and ARS on the pendulum meet their gates on ten confirmation seeds; DQN at the margin (seven of ten), every seed with `KeepBest` | ARS on cart-pole (three of ten seeds stay at 9), GAIL (three of ten far from the expert) and "CrossQ is faster than SAC" are not met | [gates](docs/gates.md) |
+| Main learners on ten seeds (method 2) | PPO, A2C, TRPO, DQN, SAC, TD3, DDPG, HER and ARS meet their gates on ten seeds used once; DQN at the margin (seven of ten), every seed with `KeepBest`; ARS on cart-pole and GAIL after bug fixes, in version 3 on fresh seeds (GAIL at the margin) | GAIL still ends far from the expert on three of ten seeds; "CrossQ is faster than SAC" is not met (an effect of about 10 %) | [gates](docs/gates.md) |
 | Agents in production: decisions per request, delayed rewards, drift, guarded policy swap, metrics | Yes (v0.1 to v0.19, metrics in v0.34) | Counts of `agent.Stats` start at zero after a load | [agents](docs/agents.md) |
 | Judging an algorithm on several seeds (v0.21) | Interquartile mean, stratified bootstrap intervals, performance profiles, probability of improvement | Plots are not included | [stats](docs/stats.md) |
 | Off-policy evaluation (v0.22) | Importance sampling, self-normalized, sequential doubly robust, fitted Q evaluation; the chain gate is met | Confidence intervals for the sequential estimators are bootstrap intervals over episodes | [ope](docs/ope.md) |
@@ -21,15 +21,15 @@
 | Constrained learning (v0.25) | PPO and SAC with a cost per step, a limit, and a PID-controlled Lagrange multiplier; costs of the action. Gates with binding limits met: PPO keeps 4.1 against a limit of 10 (43.5 without), SAC 39.2 against 40 (77.4 without), both without losing return | PPO during training, with its stochastic policy, loses return near the limit (gate v2, return clause not met); only PPO and SAC | [constraints](docs/constraints.md) |
 | Structured spaces (v0.26) | `MultiDiscrete`, `MultiBinary`, `Dict`, `Tuple` with one-hot encoding; branching DQN and PPO, A2C and TRPO on multi-discrete actions (gates met) | Action masks do not combine with multi-discrete actions | [spaces](docs/spaces.md), [branching](docs/branching.md) |
 | Rainbow preset (v0.27) | `dqn.Rainbow()`: double, dueling, n-step, noisy, prioritized, quantile networks | Gate met at the margin (IQM 457 against 400, 7 of 10 seeds); prioritized replay alone is as good on cart-pole | [dqn](docs/dqn.md) |
-| Metrics (v0.34) | Counters, gauges, histograms, function-backed instruments, registry, `/metrics` handler in the exposition format; the agent exports its counts (`agent.RegisterMetrics`) | Training loops do not export their progress; no labels | [metrics](docs/metrics.md) |
+| Metrics (v0.34) | Counters, gauges, histograms, function-backed instruments, registry, `/metrics` handler in the exposition format; the agent exports its counts (`agent.RegisterMetrics`) | Training loops report progress through `Config.Progress`, not as registered metrics; no labels | [metrics](docs/metrics.md) |
 | MARWIL (v0.28) | Advantage-weighted cloning from logs; 6.8 times the return of behaviour cloning on random cart-pole logs | | [offline](docs/offline.md#advantage-weighted-cloning-marwil) |
 | REDQ (v0.29) | An ensemble of critics with targets from random subsets; reaches −200 on the pendulum in a median of 3,100 steps against 5,200 for SAC, faster on every seed | About 25 times the critic work per step; pays off when environment steps are expensive | [sac](docs/sac.md#redq) |
-| Asynchronous actors with V-trace (v0.30) | Actors and a learner on goroutines; lag and throughput reported | Gate not met with four actors (IQM 467 against 475); not reproducible run to run | [async](docs/async.md) |
+| Asynchronous actors with V-trace (v0.30) | Actors and a learner on goroutines; lag and throughput reported | Gate version 2 met: with slow steps four actors run 4.05 times the steps of one and learn as well; on cheap environments the learner is the bottleneck and it is not faster than `pg`; not reproducible run to run | [async](docs/async.md) |
 | Hyperparameter search (v0.31) | Random search and TPE, median pruning, JSON, Go code; 99.5 % of a toy optimum in 100 trials | The tuned SAC configuration beats the default on the pendulum on every seed; tuned configurations for cart-pole and the grid goal are open | [tune](docs/tune.md) |
 | Bandits with features and over intervals (v0.32, v0.33) | Shared LinUCB, a neural-linear model, an adaptive partition of an interval; all gates met | The neural model takes its bound on the last layer only (no full NeuralUCB) | [bandits](docs/bandits.md#actions-described-by-features) |
 | Recurrent DQN (v0.35) | Sequence replay with burn-in and value rescaling; answers the delayed cue at delay 30 on nine of ten seeds | Windows start from a zero state | [temporal](docs/temporal.md#recurrent-dqn) |
-| Exploration: RND and gSDE (v0.36, v0.37) | A novelty bonus for any learner; state-dependent noise for PPO and A2C | RND: eight of ten seeds find the sparse goal against four without, not shown significant; gSDE meets −200 on the pendulum but is not better than the default | [exploration](docs/exploration.md) |
-| Stable API (v1.0.0) | Not yet | The versions up to v0.37 are built; the API review's proposals wait for a decision ([api-review](docs/api-review.md)); no release before that | [roadmap](ROADMAP.md) |
+| Exploration: RND and gSDE (v0.36, v0.37) | A novelty bonus for any learner; state-dependent noise for PPO and A2C | RND with `DecaySteps`: gate version 2 met at the margin (7 of 10 seeds reach the goal, the bonus finds it sooner); gSDE meets −200 on the pendulum but is not better than the default | [exploration](docs/exploration.md) |
+| Stable API (v1.0.0) | Not yet | The versions up to v0.38 are built, with the API review's proposals in (v0.38, [migration](CHANGELOG.md)); waits for gopher-learn v1.0 and a release | [roadmap](ROADMAP.md) |
 
 Every row with a gate reports the gate result, met or not, in its guide, in the roadmap and in [docs/gates.md](docs/gates.md). Gates are judged on ten seeds that are used once, against thresholds written down before the run; a gate is not changed to fit a result.
 
@@ -184,6 +184,26 @@ if err != nil {
 }
 fmt.Println(s.MeanReturn) // 500: the pole stays up for the full episode
 ```
+
+Every learner has the same shape: a `Train` function that takes a context, the
+environment and a `Config`, and a result whose `Policy()` is the policy to
+deploy, in the form `eval.Run` takes.
+
+```go
+res, err := pg.Train(ctx, e, pg.Config{
+	Method: pg.PPO, TotalSteps: 100_000, Seed: 1,
+	Progress: func(it pg.Iteration) { log.Println(it.Steps, it.MeanReturn) }, // optional
+})
+if errors.Is(err, pg.ErrConfig) {
+	return err // the configuration was rejected; the message names the field
+}
+s, err := eval.Run(ctx, e, res.Policy(), eval.Config{Episodes: 100, Seed: 1})
+```
+
+The same holds for `dqn`, `sac`, `td3`, `ars`, `gail`, `async`, `offline` and
+`recurrent`; a recurrent policy keeps its state across an episode and is run
+with `eval.RunStateful`. Streams are written and read with `Write` and `Read`,
+files with `Save` and `Load`.
 
 Rewards are built from parts and passed to any environment:
 

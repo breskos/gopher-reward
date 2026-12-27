@@ -86,7 +86,7 @@ func TestHERSolvesThePointGoalOnlyWithRelabelling(t *testing.T) {
 			if err != nil {
 				return herRates{}, err
 			}
-			if rate[k], err = Success(ctx, e, td3.Deterministic(res), herEpisodes, herEvalSeed); err != nil {
+			if rate[k], err = Success(ctx, e, res.Policy(), herEpisodes, herEvalSeed); err != nil {
 				return herRates{}, err
 			}
 		}
@@ -139,7 +139,7 @@ func TestHERSolvesThePointGoalOnlineWithTheHook(t *testing.T) {
 			if err != nil {
 				return nil, err
 			}
-			return td3.Deterministic(res), nil
+			return res.Policy(), nil
 		})
 	})
 	if err != nil {
@@ -165,7 +165,7 @@ func TestHERSolvesThePointGoalOnlineWithSAC(t *testing.T) {
 			if err != nil {
 				return nil, err
 			}
-			return sac.Deterministic(res), nil
+			return res.Policy(), nil
 		})
 	})
 	if err != nil {

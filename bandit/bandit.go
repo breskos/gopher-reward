@@ -5,6 +5,7 @@ import (
 	"math"
 	"math/rand/v2"
 
+	"github.com/breskos/gopher-reward/internal/cfgerr"
 	"github.com/breskos/gopher-reward/internal/linalg"
 )
 
@@ -56,10 +57,10 @@ type base struct {
 
 func newBase(cfg Config) (base, error) {
 	if cfg.Actions < 1 {
-		return base{}, fmt.Errorf("bandit: need at least one action, got %d; set Actions to the number of choices", cfg.Actions)
+		return base{}, cfgerr.Wrap(ErrConfig, fmt.Errorf("bandit: need at least one action, got %d; set Actions to the number of choices", cfg.Actions))
 	}
 	if cfg.Dim < 1 {
-		return base{}, fmt.Errorf("bandit: need at least one feature, got %d; set Dim to the length of the context vector, or 1 with no context", cfg.Dim)
+		return base{}, cfgerr.Wrap(ErrConfig, fmt.Errorf("bandit: need at least one feature, got %d; set Dim to the length of the context vector, or 1 with no context", cfg.Dim))
 	}
 	lambda := cfg.Lambda
 	if lambda == 0 {
@@ -159,7 +160,7 @@ func argmax(v []float64) int {
 
 func validateNonNegative(name string, v float64) error {
 	if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 {
-		return fmt.Errorf("bandit: %s must be finite and not negative, got %v", name, v)
+		return cfgerr.Wrap(ErrConfig, fmt.Errorf("bandit: %s must be finite and not negative, got %v", name, v))
 	}
 	return nil
 }

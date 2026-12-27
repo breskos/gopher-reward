@@ -14,8 +14,8 @@ import (
 	"github.com/breskos/gopher-learn/onnx"
 )
 
-// Network writes the network as ONNX.
-func Network(w io.Writer, n *nn.Network) error {
+// WriteNetwork writes the network as ONNX.
+func WriteNetwork(w io.Writer, n *nn.Network) error {
 	return onnx.Network(w, n)
 }
 

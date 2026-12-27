@@ -32,8 +32,10 @@ func main() {
 			log.Fatal(err)
 		}
 		last := pg.Iteration{}
-		res, err := pg.Train(ctx, e, pg.Config{Method: run.method, TotalSteps: run.steps, Seed: *seed},
-			func(it pg.Iteration) { last = it })
+		res, err := pg.Train(ctx, e, pg.Config{
+			Method: run.method, TotalSteps: run.steps, Seed: *seed,
+			Progress: func(it pg.Iteration) { last = it },
+		})
 		if err != nil {
 			log.Fatal(err)
 		}

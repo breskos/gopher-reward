@@ -55,7 +55,7 @@ func TestContextSizeIsCheckedEverywhere(t *testing.T) {
 }
 
 func TestLoadRejectsCorruptedLearners(t *testing.T) {
-	if _, err := Load(strings.NewReader("not json")); err == nil {
+	if _, err := Read(strings.NewReader("not json")); err == nil {
 		t.Error("garbage accepted")
 	}
 	lu, err := NewLinUCB(Config{Actions: 2, Dim: 3, Seed: 1}, 1)
@@ -63,14 +63,14 @@ func TestLoadRejectsCorruptedLearners(t *testing.T) {
 		t.Fatal(err)
 	}
 	var buf bytes.Buffer
-	if err := Save(lu, &buf); err != nil {
+	if err := Write(&buf, lu); err != nil {
 		t.Fatal(err)
 	}
 	broken := strings.Replace(buf.String(), `"dim":3,"param"`, `"dim":5,"param"`, 1)
 	if broken == buf.String() {
 		t.Fatalf("no dimension field found in %s", buf.String())
 	}
-	if _, err := Load(strings.NewReader(broken)); err == nil {
+	if _, err := Read(strings.NewReader(broken)); err == nil {
 		t.Error("learner with a mismatched dimension accepted")
 	}
 }

@@ -77,7 +77,7 @@ func TestBehaviourCloningCopiesADeterministicLog(t *testing.T) {
 		data = append(data, transition.Transition{State: s, Action: []float64{a}, NextState: s, Probability: 1})
 	}
 	sp, _ := space.NewDiscrete(2)
-	bc, err := BehaviourCloning(context.Background(), data, sp, BCConfig{Steps: 3000, Seed: 1})
+	bc, err := BehaviourCloning(context.Background(), data, sp, BCConfig{TotalSteps: 3000, Seed: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestBehaviourCloningOnBoxFitsTheMean(t *testing.T) {
 		data = append(data, transition.Transition{State: []float64{x}, Action: []float64{0.5 * x}, NextState: []float64{x}, Probability: 1})
 	}
 	box, _ := space.NewBox([]float64{-1}, []float64{1})
-	bc, err := BehaviourCloning(context.Background(), data, box, BCConfig{Steps: 3000, Seed: 2})
+	bc, err := BehaviourCloning(context.Background(), data, box, BCConfig{TotalSteps: 3000, Seed: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +135,7 @@ func TestOfflineLearnersBeatBehaviourCloningOnRandomPlay(t *testing.T) {
 	e, _ := envs.NewCartPole(nil)
 	ctx := context.Background()
 	sp, _ := space.NewDiscrete(2)
-	bc, err := BehaviourCloning(ctx, data, sp, BCConfig{Steps: 4000, Seed: 1})
+	bc, err := BehaviourCloning(ctx, data, sp, BCConfig{TotalSteps: 4000, Seed: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,11 +152,11 @@ func TestOfflineLearnersBeatBehaviourCloningOnRandomPlay(t *testing.T) {
 		t.Fatalf("behaviour cloning reaches %.1f on random play, want the random level (about 22)", bcScore)
 	}
 	for _, alg := range []string{CQL, IQL} {
-		res, err := TrainDiscrete(ctx, data, 2, DiscreteConfig{Algorithm: alg, Steps: 20000, Seed: 1})
+		res, err := TrainDiscrete(ctx, data, 2, DiscreteConfig{Algorithm: alg, TotalSteps: 20000, Seed: 1})
 		if err != nil {
 			t.Fatal(err)
 		}
-		got := score(res.Policy)
+		got := score(res.Policy())
 		t.Logf("%s: %.1f", alg, got)
 		if got < 150 {
 			t.Fatalf("%s reaches %.1f from random play, want at least 150", alg, got)

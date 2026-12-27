@@ -15,12 +15,24 @@ import (
 
 	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/env"
+	"github.com/breskos/gopher-reward/eval"
+	"github.com/breskos/gopher-reward/internal/cfgerr"
 	"github.com/breskos/gopher-reward/internal/infer"
 	"github.com/breskos/gopher-reward/internal/lagrange"
 	"github.com/breskos/gopher-reward/internal/must"
 	"github.com/breskos/gopher-reward/space"
 	"github.com/breskos/gopher-reward/transition"
 )
+
+// Episode reports the progress after one finished training episode.
+type Episode struct {
+	// Index counts the finished episodes from 1.
+	Index int
+	// Steps is the number of environment steps so far.
+	Steps int
+	// Return is the undiscounted return of the episode.
+	Return float64
+}
 
 // Config configures a run. TotalSteps is required; zero fields take the
 // defaults given below.
@@ -106,12 +118,16 @@ type Config struct {
 	// the environment must report the cost of each step (env.WithCost). Nil learns
 	// without a constraint. See [Constraint].
 	Constraint *Constraint
+	// Progress, when not nil, is called after every finished training
+	// episode. It runs on the training goroutine; a slow callback slows the
+	// run.
+	Progress func(Episode)
 }
 
 // Result is the outcome of a run.
 type Result struct {
 	// Actor is the policy network. Its output is the means and the raw log
-	// standard deviations; use Deterministic to act with it.
+	// standard deviations; Policy acts with it.
 	Actor *nn.Network
 	// Center and Scale map the squashed action to the action box.
 	Center, Scale []float64
@@ -133,6 +149,9 @@ type Result struct {
 
 // Train learns a policy on e. The action space must be a Box.
 func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
+	if e == nil {
+		return nil, errors.New("sac: Train needs an environment; pass the environment to learn in")
+	}
 	return run(ctx, e, cfg, nil)
 }
 
@@ -156,7 +175,7 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 	}
 	cfg, err := cfg.withDefaults(box.Dim())
 	if err != nil {
-		return nil, err
+		return nil, cfgerr.Wrap(ErrConfig, err)
 	}
 	var cr env.CostReporter
 	if cfg.Constraint != nil {
@@ -355,6 +374,9 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 		}
 		if st.Done() {
 			res.Returns = append(res.Returns, episode)
+			if cfg.Progress != nil {
+				cfg.Progress(Episode{Index: len(res.Returns), Steps: res.Steps, Return: episode})
+			}
 			episode = 0
 			if cfg.Constraint != nil {
 				res.Costs = append(res.Costs, epCost)
@@ -431,9 +453,10 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 	return res, nil
 }
 
-// Deterministic returns the policy that acts with the mean of the squashed
+// Policy returns the policy to deploy, in the form eval.Run takes: it acts
+// with the mean of the squashed
 // Gaussian, the usual choice for evaluation.
-func Deterministic(r *Result) func(obs []float64) []float64 {
+func (r *Result) Policy() eval.Policy {
 	return func(obs []float64) []float64 {
 		y, err := r.Actor.Predict(obs)
 		if err != nil {

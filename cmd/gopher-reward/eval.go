@@ -19,7 +19,7 @@ import (
 func evalCommand(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("eval", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	policyPath := fs.String("policy", "", "saved bandit policy (bandit.Save)")
+	policyPath := fs.String("policy", "", "saved bandit policy (bandit.Write)")
 	logPath := fs.String("log", "", "CSV log of decisions: x1..xd, action, reward, propensity")
 	bootstrap := fs.Int("bootstrap", 1000, "bootstrap resamples for the intervals")
 	seed := fs.Uint64("seed", 1, "seed of the bootstrap")
@@ -78,14 +78,14 @@ func evalCommand(args []string, stdout, stderr io.Writer) error {
 	return nil
 }
 
-// loadPolicy reads a learner saved with bandit.Save.
+// loadPolicy reads a learner written with bandit.Write.
 func loadPolicy(path string) (bandit.Learner, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }() // read-only file
-	l, err := bandit.Load(f)
+	l, err := bandit.Read(f)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}

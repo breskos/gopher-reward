@@ -40,7 +40,7 @@ func bestOf(x []float64) int {
 
 // logger is the logging policy: it plays the best action with probability
 // 1-eps and any action with probability eps/K.
-func logger(eps float64) Policy {
+func logger(eps float64) Probabilities {
 	return func(x []float64) []float64 {
 		p := make([]float64, numActions)
 		for a := range p {
@@ -125,7 +125,7 @@ func sampleIndex(rng *rand.Rand, p []float64) int {
 
 // trueValue computes the expected reward per step of a policy by Monte Carlo
 // over fresh contexts; the noise of the reward has zero mean.
-func trueValue(policy Policy) float64 {
+func trueValue(policy Probabilities) float64 {
 	rng := rand.New(rand.NewPCG(1234, 5678))
 	const n = 400000
 	sum := 0.0

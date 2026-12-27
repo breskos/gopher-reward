@@ -27,10 +27,21 @@ import (
 	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/env"
 	"github.com/breskos/gopher-reward/eval"
+	"github.com/breskos/gopher-reward/internal/cfgerr"
 	"github.com/breskos/gopher-reward/internal/mask"
 	"github.com/breskos/gopher-reward/space"
 	"github.com/breskos/gopher-reward/transition"
 )
+
+// Episode reports the progress after one finished training episode.
+type Episode struct {
+	// Index counts the finished episodes from 1.
+	Index int
+	// Steps is the number of environment steps so far.
+	Steps int
+	// Return is the undiscounted return of the episode.
+	Return float64
+}
 
 // Config configures a run. TotalSteps is required; every other zero field takes
 // the default given below.
@@ -77,12 +88,12 @@ type Config struct {
 	// Warmup is the number of steps before the first update. Default 1000.
 	Warmup int
 	// TargetEvery copies the online network into the target network every
-	// this many updates. Default 500. Ignored when TargetTau is set.
+	// this many updates. Default 500. Ignored when Tau is set.
 	TargetEvery int
-	// TargetTau, when set, moves the target network a share TargetTau towards
+	// Tau, when set, moves the target network a share Tau towards
 	// the online network after every update instead of copying it. Typical
 	// values are 0.005 to 0.01.
-	TargetTau float64
+	Tau float64
 	// Double selects the double estimate of the target (Double DQN).
 	Double bool
 	// Huber is the threshold of the Huber loss on the TD error. Zero and negative
@@ -148,13 +159,17 @@ type Config struct {
 	// error stops the run. TrainBranching needs it when CheckpointEvery is
 	// positive.
 	OnBranchCheckpoint func(*BranchCheckpoint) error
+	// Progress, when not nil, is called after every finished training
+	// episode. It runs on the training goroutine; a slow callback slows the
+	// run.
+	Progress func(Episode)
 }
 
 // Result is the outcome of a run.
 type Result struct {
 	// Q maps an observation to the Q-value of every action. Every variant is
 	// folded into this one network, so Greedy works on it for every
-	// configuration.
+	// configuration; Policy returns the policy to deploy.
 	Q *nn.Network
 	// Returns holds the return of every finished episode, in order.
 	Returns []float64
@@ -166,6 +181,8 @@ type Result struct {
 	// KeepBest is set; both are zero otherwise.
 	BestScore float64
 	BestStep  int
+
+	mask func(obs []float64) []bool // Config.ActionMask, for Policy
 }
 
 // pending is one step of an n-step window that has not been stored yet.
@@ -178,6 +195,9 @@ type pending struct {
 // Train learns Q on e and returns the network. The environment must have a
 // discrete action space. ctx is checked before every step.
 func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
+	if e == nil {
+		return nil, errors.New("dqn: Train needs an environment; pass the environment to learn in")
+	}
 	return run(ctx, e, cfg, nil)
 }
 
@@ -201,7 +221,7 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 	}
 	cfg, err := cfg.withDefaults()
 	if err != nil {
-		return nil, err
+		return nil, cfgerr.Wrap(ErrConfig, err)
 	}
 	if cfg.CheckpointEvery > 0 && cfg.OnCheckpoint == nil {
 		return nil, errors.New("dqn: Train needs OnCheckpoint when CheckpointEvery is positive; OnBranchCheckpoint is for TrainBranching")
@@ -283,7 +303,7 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 		if exportErr != nil {
 			return res, errors.Join(err, exportErr)
 		}
-		res.Q = net
+		res.Q, res.mask = net, cfg.ActionMask
 		return res, err
 	}
 
@@ -346,6 +366,9 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 
 		if st.Done() {
 			res.Returns = append(res.Returns, episodeReturn)
+			if cfg.Progress != nil {
+				cfg.Progress(Episode{Index: len(res.Returns), Steps: res.Steps, Return: episodeReturn})
+			}
 			episodeReturn = 0
 			if cfg.Relabel != nil {
 				if err := storeRelabelled(buffer, cfg, episodeLog); err != nil {
@@ -379,8 +402,8 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 			return finish(err)
 		}
 		res.Updates++
-		if cfg.TargetTau > 0 {
-			if err := target.blend(q, cfg.TargetTau); err != nil {
+		if cfg.Tau > 0 {
+			if err := target.blend(q, cfg.Tau); err != nil {
 				return finish(err)
 			}
 		} else if res.Updates%cfg.TargetEvery == 0 {
@@ -608,8 +631,8 @@ func (c Config) withDefaults() (Config, error) {
 	if c.TargetEvery == 0 {
 		c.TargetEvery = 500
 	}
-	if c.TargetTau < 0 || c.TargetTau > 1 {
-		return c, errors.New("dqn: TargetTau must be in [0, 1]")
+	if c.Tau < 0 || c.Tau > 1 {
+		return c, errors.New("dqn: Tau must be in [0, 1]")
 	}
 	if c.Huber < 0 {
 		c.Huber = 0

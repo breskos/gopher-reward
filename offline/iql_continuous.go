@@ -8,6 +8,8 @@ import (
 	"math/rand/v2"
 
 	"github.com/breskos/gopher-learn/nn"
+	"github.com/breskos/gopher-reward/eval"
+	"github.com/breskos/gopher-reward/internal/cfgerr"
 	"github.com/breskos/gopher-reward/internal/must"
 	"github.com/breskos/gopher-reward/space"
 	"github.com/breskos/gopher-reward/transition"
@@ -25,14 +27,17 @@ type ContinuousConfig struct {
 	LearningRate float64
 	// BatchSize is the number of transitions per step. Default 256.
 	BatchSize int
-	// Steps is the number of gradient steps. Default 50,000.
-	Steps int
+	// TotalSteps is the number of gradient steps. Default 50,000.
+	TotalSteps int
 	// Expectile is the expectile of the value function, in (0.5, 1). Default 0.7.
 	Expectile float64
 	// Temperature is the inverse temperature of the advantage weights. Default 3.
 	Temperature float64
 	// Seed drives the initialization and the sampling.
 	Seed uint64
+	// Progress, when not nil, is called every ReportEvery gradient steps and
+	// after the last.
+	Progress func(Iteration)
 }
 
 // ContinuousResult holds the policy learned from a log of continuous actions. The
@@ -43,8 +48,11 @@ type ContinuousResult struct {
 	Steps         int
 }
 
-// Policy returns the action of the actor in obs, inside the box.
-func (r *ContinuousResult) Policy(obs []float64) []float64 {
+// Policy returns the policy to deploy, in the form eval.Run takes; it is Act.
+func (r *ContinuousResult) Policy() eval.Policy { return r.Act }
+
+// Act returns the action of the actor in obs, inside the box.
+func (r *ContinuousResult) Act(obs []float64) []float64 {
 	y, err := r.Actor.Predict(obs)
 	if err != nil {
 		return make([]float64, len(r.Scale))
@@ -65,7 +73,7 @@ func (r *ContinuousResult) Policy(obs []float64) []float64 {
 func TrainContinuousIQL(ctx context.Context, data []transition.Transition, box space.Box, cfg ContinuousConfig) (*ContinuousResult, error) {
 	cfg, err := cfg.withDefaults()
 	if err != nil {
-		return nil, err
+		return nil, cfgerr.Wrap(ErrConfig, err)
 	}
 	if len(data) == 0 {
 		return nil, errors.New("offline: the log is empty; pass at least one logged transition")
@@ -102,7 +110,7 @@ func TrainContinuousIQL(ctx context.Context, data []transition.Transition, box s
 	stepQ := [2]nn.Step{stepOfCont(cfg, rng), stepOfCont(cfg, rng)}
 	stepV, stepPi := stepOfCont(cfg, rng), stepOfCont(cfg, rng)
 
-	for range cfg.Steps {
+	for range steps(cfg.TotalSteps, cfg.Progress) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -185,7 +193,7 @@ func TrainContinuousIQL(ctx context.Context, data []transition.Transition, box s
 			return nil, fmt.Errorf("offline: iql actor: %w", err)
 		}
 	}
-	return &ContinuousResult{Actor: actor, Center: center, Scale: scale, Steps: cfg.Steps}, nil
+	return &ContinuousResult{Actor: actor, Center: center, Scale: scale, Steps: cfg.TotalSteps}, nil
 }
 
 // qOf returns the critic's value of the input x.
@@ -207,11 +215,11 @@ func (c ContinuousConfig) withDefaults() (ContinuousConfig, error) {
 	defaultFloat(&c.Tau, 0.005)
 	defaultFloat(&c.LearningRate, 3e-4)
 	defaultInt(&c.BatchSize, 256)
-	defaultInt(&c.Steps, 50_000)
+	defaultInt(&c.TotalSteps, 50_000)
 	defaultFloat(&c.Expectile, 0.7)
 	defaultFloat(&c.Temperature, 3)
-	if !(c.Gamma > 0 && c.Gamma <= 1) || !(c.Tau > 0 && c.Tau <= 1) || !(c.LearningRate > 0) || c.BatchSize < 1 || c.Steps < 1 {
-		return c, errors.New("offline: Gamma must be in (0, 1], Tau in (0, 1], and LearningRate, BatchSize and Steps positive")
+	if !(c.Gamma > 0 && c.Gamma <= 1) || !(c.Tau > 0 && c.Tau <= 1) || !(c.LearningRate > 0) || c.BatchSize < 1 || c.TotalSteps < 1 {
+		return c, errors.New("offline: Gamma must be in (0, 1], Tau in (0, 1], and LearningRate, BatchSize and TotalSteps positive")
 	}
 	if !(c.Expectile > 0.5 && c.Expectile < 1) || c.Temperature < 0 {
 		return c, errors.New("offline: Expectile must be in (0.5, 1), 0.7 is the usual value, and Temperature must not be negative")

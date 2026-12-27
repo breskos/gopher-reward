@@ -20,10 +20,22 @@ import (
 
 	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/env"
+	"github.com/breskos/gopher-reward/eval"
+	"github.com/breskos/gopher-reward/internal/cfgerr"
 	"github.com/breskos/gopher-reward/internal/infer"
 	"github.com/breskos/gopher-reward/space"
 	"github.com/breskos/gopher-reward/transition"
 )
+
+// Episode reports the progress after one finished training episode.
+type Episode struct {
+	// Index counts the finished episodes from 1.
+	Index int
+	// Steps is the number of environment steps so far.
+	Steps int
+	// Return is the undiscounted return of the episode.
+	Return float64
+}
 
 // Config configures a run. TotalSteps is required; zero fields take the defaults
 // given below.
@@ -92,6 +104,10 @@ type Config struct {
 	// OnCheckpoint receives each checkpoint; a non-nil error stops the run. It
 	// must be set when CheckpointEvery is positive.
 	OnCheckpoint func(*Checkpoint) error
+	// Progress, when not nil, is called after every finished training
+	// episode. It runs on the training goroutine; a slow callback slows the
+	// run. TrainOffline plays no episodes and does not call it.
+	Progress func(Episode)
 }
 
 // Result is the outcome of a run.
@@ -109,8 +125,9 @@ type Result struct {
 	Updates int
 }
 
-// Deterministic returns the policy that acts with the trained actor, without noise.
-func Deterministic(r *Result) func(obs []float64) []float64 {
+// Policy returns the policy to deploy, in the form eval.Run takes: the
+// trained actor, without noise.
+func (r *Result) Policy() eval.Policy {
 	return func(obs []float64) []float64 {
 		y, err := r.Actor.Predict(obs)
 		if err != nil {
@@ -122,6 +139,9 @@ func Deterministic(r *Result) func(obs []float64) []float64 {
 
 // Train learns the policy on e. The action space must be a Box.
 func Train(ctx context.Context, e env.Env, cfg Config) (*Result, error) {
+	if e == nil {
+		return nil, errors.New("td3: Train needs an environment; pass the environment to learn in")
+	}
 	return run(ctx, e, cfg, nil)
 }
 
@@ -145,7 +165,7 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 	}
 	cfg, err := cfg.withDefaults()
 	if err != nil {
-		return nil, err
+		return nil, cfgerr.Wrap(ErrConfig, err)
 	}
 	envSrc := rand.NewPCG(cfg.Seed, 11)
 	netSrc := rand.NewPCG(cfg.Seed, 22)
@@ -250,6 +270,9 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 		}
 		if st.Done() {
 			res.Returns = append(res.Returns, episode)
+			if cfg.Progress != nil {
+				cfg.Progress(Episode{Index: len(res.Returns), Steps: res.Steps, Return: episode})
+			}
 			episode = 0
 			if cfg.Relabel != nil {
 				for _, extra := range cfg.Relabel(episodeLog) {
@@ -287,11 +310,11 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 // cfg.TotalSteps gradient steps. With BehaviourWeight it is TD3+BC; with
 // ConservativeWeight it adds the conservative penalty of CQL to the critics. The
 // log's actions must lie in the box. The policy is returned as Result.Actor, with
-// Deterministic for acting.
+// Policy for acting.
 func TrainOffline(ctx context.Context, data []transition.Transition, box space.Box, cfg Config) (*Result, error) {
 	cfg, err := cfg.withDefaults()
 	if err != nil {
-		return nil, err
+		return nil, cfgerr.Wrap(ErrConfig, err)
 	}
 	if len(data) == 0 {
 		return nil, errors.New("td3: the log is empty")

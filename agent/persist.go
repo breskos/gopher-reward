@@ -45,14 +45,14 @@ type state struct {
 	Rng        []byte                  `json:"rng"`
 }
 
-// Save writes the state of the agent: the live policy, the logged events, the
+// Write writes the state of the agent: the live policy, the logged events, the
 // kept versions, the decisions waiting for a reward and the drift detector.
 // A loaded agent continues where this one stopped.
-func (a *Agent) Save(w io.Writer) error {
+func (a *Agent) Write(w io.Writer) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	var live bytes.Buffer
-	if err := bandit.Save(a.live, &live); err != nil {
+	if err := bandit.Write(&live, a.live); err != nil {
 		return fmt.Errorf("agent: save live policy: %w", err)
 	}
 	st := state{
@@ -80,34 +80,34 @@ func (a *Agent) Save(w io.Writer) error {
 	return json.NewEncoder(w).Encode(st)
 }
 
-// Load returns the agent saved with Save, with the configuration cfg. The
+// Read returns the agent written by Write, with the configuration cfg. The
 // configuration must describe the same problem (Actions and Dim) as the saved
 // agent. Rewards and decisions made before the save keep their IDs.
-func Load(r io.Reader, cfg Config) (*Agent, error) {
+func Read(r io.Reader, cfg Config) (*Agent, error) {
 	var st state
 	if err := json.NewDecoder(r).Decode(&st); err != nil {
-		return nil, fmt.Errorf("agent: load: %w", err)
+		return nil, fmt.Errorf("agent: read: %w", err)
 	}
 	if st.Format != stateFormat {
-		return nil, fmt.Errorf("agent: load: format %d, want %d; the state was saved by another version, save it again with this version", st.Format, stateFormat)
+		return nil, fmt.Errorf("agent: read: format %d, want %d; the state was saved by another version, save it again with this version", st.Format, stateFormat)
 	}
 	a, err := New(cfg)
 	if err != nil {
 		return nil, err
 	}
-	live, err := bandit.Load(bytes.NewReader(st.Live))
+	live, err := bandit.Read(bytes.NewReader(st.Live))
 	if err != nil {
 		return nil, fmt.Errorf("agent: load live policy: %w", err)
 	}
 	if live.Actions() != a.cfg.Actions {
-		return nil, fmt.Errorf("agent: load: saved policy has %d actions, config has %d; load with the config the agent was saved with", live.Actions(), a.cfg.Actions)
+		return nil, fmt.Errorf("agent: read: saved policy has %d actions, config has %d; load with the config the agent was saved with", live.Actions(), a.cfg.Actions)
 	}
 	if st.ADWIN == nil {
-		return nil, errors.New("agent: load: missing drift detector state; the file is incomplete or not an agent state written by Save")
+		return nil, errors.New("agent: read: missing drift detector state; the file is incomplete or not an agent state written by Write")
 	}
 	for _, t := range st.Log {
 		if len(t.State) != a.cfg.Dim || len(t.Action) != 1 {
-			return nil, fmt.Errorf("agent: load: logged event does not match Dim %d; load with the config the agent was saved with", a.cfg.Dim)
+			return nil, fmt.Errorf("agent: read: logged event does not match Dim %d; load with the config the agent was saved with", a.cfg.Dim)
 		}
 		if err := a.log.Append(t); err != nil {
 			return nil, fmt.Errorf("agent: load log: %w", err)
@@ -120,7 +120,7 @@ func Load(r io.Reader, cfg Config) (*Agent, error) {
 	}
 	for id, p := range st.Pending {
 		if len(p.X) != a.cfg.Dim || p.Action < 0 || p.Action >= a.cfg.Actions {
-			return nil, fmt.Errorf("agent: load: waiting decision %s does not match the config; load with the config the agent was saved with", id)
+			return nil, fmt.Errorf("agent: read: waiting decision %s does not match the config; load with the config the agent was saved with", id)
 		}
 		a.pending[id] = pending{x: p.X, action: p.Action, prob: p.Prob, created: p.Created}
 	}

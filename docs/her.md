@@ -9,7 +9,7 @@ e, _ := envs.NewPointGoal()
 episodes, _ := her.Collect(ctx, e, nil, 2000, seed) // nil: uniform random actions
 data, _ := her.Relabel(episodes, e, 4, seed)         // 4 future goals per step
 res, _ := td3.TrainOffline(ctx, data, box, td3.Config{TotalSteps: 20000, Seed: seed})
-rate, _ := her.Success(ctx, e, td3.Deterministic(res), 200, seed)
+rate, _ := her.Success(ctx, e, res.Policy(), 200, seed)
 ```
 
 `Relabel` returns the original transitions and, for each step but the last of an episode, k copies with the future strategy: the goal is the achieved goal of a later step, chosen uniformly, and the copy's reward is recomputed for that goal. With k = 0 it returns the originals only, which is the comparison without HER.
@@ -24,7 +24,7 @@ There are two ways to use HER.
 e, _ := envs.NewPointGoal()
 relabel, _ := her.Hook(e, 4, seed)
 res, _ := td3.Train(ctx, e, td3.Config{TotalSteps: 20000, Seed: seed, Relabel: relabel})
-rate, _ := her.Success(ctx, e, td3.Deterministic(res), 200, seed)
+rate, _ := her.Success(ctx, e, res.Policy(), 200, seed)
 ```
 
 The hook draws its goals from its own seeded stream, so a run is reproducible. The slice the learner passes in is reused for the next episode, and the hook does not keep it.

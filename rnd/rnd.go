@@ -26,6 +26,7 @@ import (
 
 	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/env"
+	"github.com/breskos/gopher-reward/internal/cfgerr"
 	"github.com/breskos/gopher-reward/internal/must"
 	"github.com/breskos/gopher-reward/space"
 )
@@ -51,6 +52,13 @@ type Config struct {
 	BatchSize int
 	// Clip bounds the normalized observations to [−Clip, Clip]. Default 5.
 	Clip float64
+	// DecaySteps lets Coef fall linearly to zero over that many observations,
+	// so that the learner ends on the task's own reward. Zero keeps Coef. Set
+	// it, to about half of the training steps, when reaching the goal ends the
+	// episode: the bonus is positive at every step, so with a constant Coef an
+	// episode that ends early loses the bonuses it would still have collected,
+	// and the learner can prefer wandering to the goal.
+	DecaySteps int
 	// Seed drives the initialization of both networks and the minibatches.
 	Seed uint64
 }
@@ -86,6 +94,8 @@ func (c Config) withDefaults() (Config, error) {
 		return c, fmt.Errorf("rnd: Coef %v must be positive and finite; 1 is the default", c.Coef)
 	case !(c.Clip > 0):
 		return c, fmt.Errorf("rnd: Clip %v must be positive; 5 is the default", c.Clip)
+	case c.DecaySteps < 0:
+		return c, errors.New("rnd: DecaySteps must not be negative; 0 keeps Coef constant")
 	}
 	return c, nil
 }
@@ -112,7 +122,7 @@ type Bonus struct {
 func New(dim int, cfg Config) (*Bonus, error) {
 	cfg, err := cfg.withDefaults()
 	if err != nil {
-		return nil, err
+		return nil, cfgerr.Wrap(ErrConfig, err)
 	}
 	if dim < 1 {
 		return nil, fmt.Errorf("rnd: observation size %d; it must be at least 1", dim)
@@ -240,6 +250,9 @@ func (b *Bonus) Loss() float64 { return b.lastLoss }
 // to the reward. The observation space must be a Box. The wrapper keeps the
 // extrinsic return of the episode in progress in Extrinsic.
 func Wrap(e env.Env, b *Bonus) (*Env, error) {
+	if e == nil || b == nil {
+		return nil, errors.New("rnd: Wrap needs an environment and a bonus from New")
+	}
 	box, ok := e.ObservationSpace().(space.Box)
 	if !ok {
 		return nil, fmt.Errorf("rnd: the observation space must be a Box, got %T; encode it first", e.ObservationSpace())
@@ -279,7 +292,11 @@ func (w *Env) Step(action []float64) (env.Step, error) {
 		return st, err
 	}
 	w.Extrinsic += st.Reward
-	add := w.bonus.cfg.Coef * bonus
+	coef := w.bonus.cfg.Coef
+	if n := w.bonus.cfg.DecaySteps; n > 0 {
+		coef *= math.Max(0, 1-w.bonus.count/float64(n))
+	}
+	add := coef * bonus
 	w.Intrinsic += add
 	st.Reward += add
 	return st, nil

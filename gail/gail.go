@@ -20,6 +20,7 @@ import (
 
 	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/env"
+	"github.com/breskos/gopher-reward/internal/cfgerr"
 	"github.com/breskos/gopher-reward/pg"
 )
 
@@ -36,15 +37,18 @@ func (d Demonstrations) Len() int { return len(d.Observations) }
 // discriminator fields takes the defaults given below.
 type Config struct {
 	// Policy configures the policy learner, pg.Train, with its Method and
-	// TotalSteps required as in package pg.
+	// TotalSteps required as in package pg. Its Progress, when not nil, is
+	// called after every update, once the discriminator has been updated.
 	Policy pg.Config
 	// Hidden holds the neurons of each hidden layer of the discriminator.
-	// Default {64, 64}.
+	// Default {16}: a small discriminator, which the policy can still fool
+	// while it learns; {64, 64} separated the expert at once and the policy
+	// learned nothing on the pendulum.
 	Hidden []int
-	// DiscriminatorRate is the learning rate of the discriminator. Default 3e-4.
+	// DiscriminatorRate is the learning rate of the discriminator. Default 1e-3.
 	DiscriminatorRate float64
 	// DiscriminatorSteps is the number of discriminator updates after each
-	// rollout. Default 1.
+	// rollout. Default 10.
 	DiscriminatorSteps int
 	// Seed drives the discriminator's initialization and the sampling of the
 	// expert pairs.
@@ -93,7 +97,7 @@ func Collect(ctx context.Context, e env.Env, policy func(obs []float64) []float6
 // and the discriminator updated after every rollout. The demonstrations must
 // match the environment's observation and action dimensions. The returned
 // result holds the policy, as pg.Train returns it.
-func Train(ctx context.Context, e env.Env, demos Demonstrations, cfg Config, progress func(pg.Iteration)) (*pg.Result, error) {
+func Train(ctx context.Context, e env.Env, demos Demonstrations, cfg Config) (*pg.Result, error) {
 	if e == nil {
 		return nil, errors.New("gail: Train needs an environment")
 	}
@@ -109,26 +113,23 @@ func Train(ctx context.Context, e env.Env, demos Demonstrations, cfg Config, pro
 	}
 	cfg, err := cfg.withDefaults()
 	if err != nil {
-		return nil, err
+		return nil, cfgerr.Wrap(ErrConfig, err)
 	}
 	rng := rand.New(rand.NewPCG(cfg.Seed, 2))
 	disc, err := newDiscriminator(obsDim+actDim, cfg.Hidden, rng)
 	if err != nil {
 		return nil, fmt.Errorf("gail: discriminator: %w", err)
 	}
-	wrapped := &imitation{
-		Env:   e,
-		disc:  disc,
-		demos: demos,
-		cfg:   cfg,
-		rng:   rng,
-	}
-	res, err := pg.Train(ctx, wrapped, cfg.Policy, func(it pg.Iteration) {
+	wrapped := newImitation(e, disc, demos, cfg, rng)
+	policy := cfg.Policy
+	progress := policy.Progress
+	policy.Progress = func(it pg.Iteration) {
 		wrapped.update()
 		if progress != nil {
 			progress(it)
 		}
-	})
+	}
+	res, err := pg.Train(ctx, wrapped, policy)
 	if err != nil {
 		return res, err
 	}
@@ -140,19 +141,19 @@ func Train(ctx context.Context, e env.Env, demos Demonstrations, cfg Config, pro
 
 func (c Config) withDefaults() (Config, error) {
 	if c.Hidden == nil {
-		c.Hidden = []int{64, 64}
+		c.Hidden = []int{16}
 	}
 	if c.DiscriminatorRate == 0 {
-		c.DiscriminatorRate = 3e-4
+		c.DiscriminatorRate = 1e-3
 	}
 	if c.DiscriminatorSteps == 0 {
-		c.DiscriminatorSteps = 1
+		c.DiscriminatorSteps = 10
 	}
 	switch {
 	case !(c.DiscriminatorRate > 0) || math.IsInf(c.DiscriminatorRate, 0):
-		return c, errors.New("gail: DiscriminatorRate must be positive and finite; 3e-4 is the default")
+		return c, errors.New("gail: DiscriminatorRate must be positive and finite; 1e-3 is the default")
 	case c.DiscriminatorSteps < 1:
-		return c, errors.New("gail: DiscriminatorSteps must be positive; 1 is the default")
+		return c, errors.New("gail: DiscriminatorSteps must be positive; 10 is the default")
 	}
 	return c, nil
 }
@@ -165,10 +166,22 @@ type imitation struct {
 	demos Demonstrations
 	cfg   Config
 	rng   *rand.Rand
+	step  nn.Step
 
 	obs    []float64
 	agentX [][]float64
 	err    error
+}
+
+// newImitation returns the environment the policy learner sees, with one
+// optimizer for the discriminator for the whole run: Adam keeps its moments in
+// the optimizer, and a new one for every step would make each step the first,
+// a step of the learning rate times the sign of the gradient.
+func newImitation(e env.Env, disc *nn.Network, demos Demonstrations, cfg Config, rng *rand.Rand) *imitation {
+	return &imitation{
+		Env: e, disc: disc, demos: demos, cfg: cfg, rng: rng,
+		step: nn.Step{Optimizer: nn.DefaultAdam(), LearningRate: cfg.DiscriminatorRate, Rand: rng},
+	}
 }
 
 func (im *imitation) Reset(rng *rand.Rand) ([]float64, error) {
@@ -224,11 +237,7 @@ func (im *imitation) update() {
 		return softplus(z) - labels[i]*z
 	}
 	for range im.cfg.DiscriminatorSteps {
-		if _, err := im.disc.TrainBatchGradient(xs, grad, nn.Step{
-			Optimizer:    nn.DefaultAdam(),
-			LearningRate: im.cfg.DiscriminatorRate,
-			Rand:         im.rng,
-		}); err != nil {
+		if _, err := im.disc.TrainBatchGradient(xs, grad, im.step); err != nil {
 			im.err = fmt.Errorf("gail: discriminator: %w", err)
 			return
 		}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math"
 	"math/rand/v2"
+	"slices"
 	"testing"
 
 	"github.com/breskos/gopher-learn/nn"
@@ -102,7 +103,7 @@ func TestDefaultsAndValidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cfg.Hidden) != 2 || cfg.DiscriminatorRate != 3e-4 || cfg.DiscriminatorSteps != 1 {
+	if len(cfg.Hidden) != 1 || cfg.Hidden[0] != 16 || cfg.DiscriminatorRate != 1e-3 || cfg.DiscriminatorSteps != 10 {
 		t.Fatalf("defaults %+v", cfg)
 	}
 	for name, c := range map[string]Config{
@@ -159,27 +160,27 @@ func TestCollectReportsItsFailures(t *testing.T) {
 func TestTrainRejectsBadInput(t *testing.T) {
 	ctx := context.Background()
 	good := demonstrations(4)
-	if _, err := Train(ctx, nil, good, Config{Policy: shortPolicy()}, nil); err == nil {
+	if _, err := Train(ctx, nil, good, Config{Policy: shortPolicy()}); err == nil {
 		t.Error("no environment: accepted")
 	}
-	if _, err := Train(ctx, pendulum(t), Demonstrations{}, Config{Policy: shortPolicy()}, nil); err == nil {
+	if _, err := Train(ctx, pendulum(t), Demonstrations{}, Config{Policy: shortPolicy()}); err == nil {
 		t.Error("no demonstrations: accepted")
 	}
 	mismatched := Demonstrations{Observations: good.Observations, Actions: good.Actions[:2]}
-	if _, err := Train(ctx, pendulum(t), mismatched, Config{Policy: shortPolicy()}, nil); err == nil {
+	if _, err := Train(ctx, pendulum(t), mismatched, Config{Policy: shortPolicy()}); err == nil {
 		t.Error("unequal counts: accepted")
 	}
 	wrong := Demonstrations{Observations: [][]float64{{1, 0}}, Actions: [][]float64{{0.5}}}
-	if _, err := Train(ctx, pendulum(t), wrong, Config{Policy: shortPolicy()}, nil); err == nil {
+	if _, err := Train(ctx, pendulum(t), wrong, Config{Policy: shortPolicy()}); err == nil {
 		t.Error("a demonstration of the wrong size: accepted")
 	}
-	if _, err := Train(ctx, pendulum(t), good, Config{Policy: shortPolicy(), DiscriminatorRate: -1}, nil); err == nil {
+	if _, err := Train(ctx, pendulum(t), good, Config{Policy: shortPolicy(), DiscriminatorRate: -1}); err == nil {
 		t.Error("bad discriminator rate: accepted")
 	}
-	if _, err := Train(ctx, pendulum(t), good, Config{Policy: shortPolicy(), Hidden: []int{0}}, nil); err == nil {
+	if _, err := Train(ctx, pendulum(t), good, Config{Policy: shortPolicy(), Hidden: []int{0}}); err == nil {
 		t.Error("an empty hidden layer of the discriminator: accepted")
 	}
-	if _, err := Train(ctx, pendulum(t), good, Config{}, nil); err == nil {
+	if _, err := Train(ctx, pendulum(t), good, Config{}); err == nil {
 		t.Error("a policy without a method: accepted")
 	}
 }
@@ -187,24 +188,26 @@ func TestTrainRejectsBadInput(t *testing.T) {
 func TestTrainReportsItsFailures(t *testing.T) {
 	ctx := context.Background()
 	demos := demonstrations(4)
-	if _, err := Train(ctx, &faultEnv{Env: pendulum(t), resetFails: true}, demos, Config{Policy: shortPolicy()}, nil); !errors.Is(err, errReset) {
+	if _, err := Train(ctx, &faultEnv{Env: pendulum(t), resetFails: true}, demos, Config{Policy: shortPolicy()}); !errors.Is(err, errReset) {
 		t.Errorf("reset: error %v", err)
 	}
-	if _, err := Train(ctx, &faultEnv{Env: pendulum(t), failAt: 10}, demos, Config{Policy: shortPolicy()}, nil); !errors.Is(err, errStep) {
+	if _, err := Train(ctx, &faultEnv{Env: pendulum(t), failAt: 10}, demos, Config{Policy: shortPolicy()}); !errors.Is(err, errStep) {
 		t.Errorf("step: error %v", err)
 	}
 	// A discriminator with an enormous learning rate diverges on its first update.
 	diverge := Config{Policy: shortPolicy(), DiscriminatorRate: 1e300}
-	if _, err := Train(ctx, pendulum(t), demos, diverge, nil); !errors.Is(err, nn.ErrNonFinite) {
+	if _, err := Train(ctx, pendulum(t), demos, diverge); !errors.Is(err, nn.ErrNonFinite) {
 		t.Errorf("a diverging discriminator: error %v, want a non-finite error", err)
 	}
 }
 
 func TestTrainRunsAndReportsEachRollout(t *testing.T) {
 	var got []pg.Iteration
+	policy := shortPolicy()
+	policy.Progress = func(it pg.Iteration) { got = append(got, it) }
 	res, err := Train(context.Background(), pendulum(t), demonstrations(4), Config{
-		Policy: shortPolicy(), Hidden: []int{4}, Seed: 2,
-	}, func(it pg.Iteration) { got = append(got, it) })
+		Policy: policy, Hidden: []int{4}, Seed: 2,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +224,7 @@ func TestImitationRewardIsPositiveAndRecordsPairs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	im := &imitation{Env: pendulum(t), disc: disc, demos: demonstrations(3), cfg: Config{DiscriminatorRate: 1e-3, DiscriminatorSteps: 1}, rng: rand.New(rand.NewPCG(2, 2))}
+	im := newImitation(pendulum(t), disc, demonstrations(3), Config{DiscriminatorRate: 1e-3, DiscriminatorSteps: 1}, rand.New(rand.NewPCG(2, 2)))
 	obs, err := im.Reset(rand.New(rand.NewPCG(3, 3)))
 	if err != nil {
 		t.Fatal(err)
@@ -243,12 +246,12 @@ func TestImitationReportsItsFailures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	im := &imitation{Env: &faultEnv{Env: pendulum(t), resetFails: true}, disc: disc, demos: demonstrations(3), cfg: Config{DiscriminatorRate: 1e-3, DiscriminatorSteps: 1}, rng: rand.New(rand.NewPCG(2, 2))}
+	im := newImitation(&faultEnv{Env: pendulum(t), resetFails: true}, disc, demonstrations(3), Config{DiscriminatorRate: 1e-3, DiscriminatorSteps: 1}, rand.New(rand.NewPCG(2, 2)))
 	if _, err := im.Reset(rand.New(rand.NewPCG(3, 3))); !errors.Is(err, errReset) {
 		t.Errorf("reset: error %v", err)
 	}
 
-	im = &imitation{Env: &faultEnv{Env: pendulum(t), failAt: 1}, disc: disc, demos: demonstrations(3), cfg: Config{DiscriminatorRate: 1e-3, DiscriminatorSteps: 1}, rng: rand.New(rand.NewPCG(2, 2))}
+	im = newImitation(&faultEnv{Env: pendulum(t), failAt: 1}, disc, demonstrations(3), Config{DiscriminatorRate: 1e-3, DiscriminatorSteps: 1}, rand.New(rand.NewPCG(2, 2)))
 	if _, err := im.Reset(rand.New(rand.NewPCG(3, 3))); err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +264,7 @@ func TestImitationReportsItsFailures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	im = &imitation{Env: pendulum(t), disc: wrong, demos: demonstrations(3), cfg: Config{DiscriminatorRate: 1e-3, DiscriminatorSteps: 1}, rng: rand.New(rand.NewPCG(2, 2))}
+	im = newImitation(pendulum(t), wrong, demonstrations(3), Config{DiscriminatorRate: 1e-3, DiscriminatorSteps: 1}, rand.New(rand.NewPCG(2, 2)))
 	if _, err := im.Reset(rand.New(rand.NewPCG(3, 3))); err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +285,7 @@ func TestUpdateWithoutPairsOrAfterFailureDoesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := append([]float64(nil), params(disc)...)
-	im := &imitation{Env: pendulum(t), disc: disc, demos: demonstrations(3), cfg: Config{DiscriminatorRate: 1e-3, DiscriminatorSteps: 1}, rng: rand.New(rand.NewPCG(2, 2))}
+	im := newImitation(pendulum(t), disc, demonstrations(3), Config{DiscriminatorRate: 1e-3, DiscriminatorSteps: 1}, rand.New(rand.NewPCG(2, 2)))
 	im.update()
 	after := params(disc)
 	for j := range before {
@@ -305,4 +308,38 @@ func params(n *nn.Network) []float64 {
 		out = append(out, l.Biases...)
 	}
 	return out
+}
+
+// The discriminator keeps one Adam optimizer across its updates: two updates
+// with the optimizer carried over must differ from the same two updates with a
+// new optimizer before the second one. With a new optimizer for every step,
+// Adam's moments are lost and both runs end on the same parameters.
+func TestDiscriminatorKeepsItsOptimizer(t *testing.T) {
+	pairs := [][]float64{{1, 0, 0.5, 1.5}, {0.9, 0.4, -1, -0.5}, {0.2, 0.98, 2, 0.3}, {-0.5, 0.86, -3, 1}}
+	run := func(fresh bool) []float64 {
+		disc, err := newDiscriminator(4, []int{4}, rand.New(rand.NewPCG(1, 1)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		im := newImitation(pendulum(t), disc, demonstrations(3), Config{DiscriminatorRate: 1e-2, DiscriminatorSteps: 1}, rand.New(rand.NewPCG(2, 2)))
+		for u := range 2 {
+			if u == 1 && fresh {
+				im.step.Optimizer = nn.DefaultAdam()
+			}
+			im.agentX = append(im.agentX[:0], pairs...)
+			im.update()
+			if im.err != nil {
+				t.Fatal(im.err)
+			}
+		}
+		var p []float64
+		for _, l := range disc.Layers {
+			p = append(p, l.Weights...)
+			p = append(p, l.Biases...)
+		}
+		return p
+	}
+	if kept, reset := run(false), run(true); slices.Equal(kept, reset) {
+		t.Fatal("the second update ignored the optimizer's moments: each step starts a new optimizer")
+	}
 }

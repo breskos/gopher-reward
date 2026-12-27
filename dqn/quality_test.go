@@ -24,7 +24,7 @@ func TestDQNSolvesCartPoleWithSeed1(t *testing.T) {
 	res, err := Train(context.Background(), e, Config{
 		TotalSteps:   80_000,
 		Double:       true,
-		TargetTau:    0.01,
+		Tau:          0.01,
 		LearningRate: 1e-3,
 		Seed:         1,
 	})

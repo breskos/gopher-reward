@@ -119,7 +119,7 @@ func TestMultiDiscreteLearnsTheDials(t *testing.T) {
 	for _, m := range []Method{PPO, A2C, TRPO} {
 		t.Run(m.String(), func(t *testing.T) {
 			cfg := Config{Method: m, TotalSteps: 8000, Rollout: 200, Hidden: []int{32}, Epochs: 4, MiniBatch: 50, LearningRate: 3e-3, Seed: 1}
-			res, err := Train(context.Background(), newTestDials(t), cfg, nil)
+			res, err := Train(context.Background(), newTestDials(t), cfg)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -218,7 +218,7 @@ func TestMultiDiscreteResumeMatchesUninterruptedRun(t *testing.T) {
 				if !cp.HasEnvState() {
 					t.Fatal("the test environment has a snapshot")
 				}
-				got, err := Resume(context.Background(), &turningDials{}, cfg, roundTrip(t, cp), nil)
+				got, err := Resume(context.Background(), &turningDials{}, cfg, roundTrip(t, cp))
 				if err != nil {
 					t.Fatalf("resume from update %d: %v", cp.Updates(), err)
 				}
@@ -231,13 +231,13 @@ func TestMultiDiscreteResumeMatchesUninterruptedRun(t *testing.T) {
 func TestMultiDiscreteRefusals(t *testing.T) {
 	cfg := smallConfig(PPO, 4)
 	cfg.ActionMask = func([]float64) []bool { return []bool{true, true, true} }
-	if _, err := Train(context.Background(), &turningDials{}, cfg, nil); err == nil || !strings.Contains(err.Error(), "multi-discrete") {
+	if _, err := Train(context.Background(), &turningDials{}, cfg); err == nil || !strings.Contains(err.Error(), "multi-discrete") {
 		t.Errorf("ActionMask with a multi-discrete space: %v", err)
 	}
 	// A checkpoint of a multi-discrete run does not resume on another space.
 	_, cps := trainWithCheckpoints(t, &turningDials{}, smallConfig(PPO, 4), 3)
 	cp := roundTrip(t, cps[0])
-	if _, err := Resume(context.Background(), newTestDials(t), smallConfig(PPO, 4), cp, nil); err == nil || !strings.Contains(err.Error(), "sizes") {
+	if _, err := Resume(context.Background(), newTestDials(t), smallConfig(PPO, 4), cp); err == nil || !strings.Contains(err.Error(), "sizes") {
 		t.Errorf("resume on other sizes: %v", err)
 	}
 	// The stored sizes are checked when the checkpoint is read.

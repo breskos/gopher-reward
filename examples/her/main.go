@@ -40,7 +40,7 @@ func main() {
 		if err != nil {
 			log.Fatal(err)
 		}
-		rate, err := her.Success(ctx, ev, td3.Deterministic(res), 200, *seed+1000)
+		rate, err := her.Success(ctx, ev, res.Policy(), 200, *seed+1000)
 		if err != nil {
 			log.Fatal(err)
 		}

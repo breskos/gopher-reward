@@ -54,25 +54,25 @@ func TestConstraintDefaultsAndChecks(t *testing.T) {
 
 	cfg := smallConfig(PPO, 1)
 	cfg.Constraint = &Constraint{Limit: 5}
-	if _, err := Train(context.Background(), cartPoleWithCost(t), cfg, nil); err != nil {
+	if _, err := Train(context.Background(), cartPoleWithCost(t), cfg); err != nil {
 		t.Fatalf("a valid constraint: %v", err)
 	}
 
 	cfg = smallConfig(A2C, 1)
 	cfg.Constraint = &Constraint{Limit: 5}
-	if _, err := Train(context.Background(), cartPoleWithCost(t), cfg, nil); err == nil || !strings.Contains(err.Error(), "PPO") {
+	if _, err := Train(context.Background(), cartPoleWithCost(t), cfg); err == nil || !strings.Contains(err.Error(), "PPO") {
 		t.Errorf("A2C with a constraint: %v", err)
 	}
 
 	cfg = smallConfig(PPO, 1)
 	cfg.Constraint = &Constraint{Limit: 5}
-	if _, err := Train(context.Background(), mustCartPole(t), cfg, nil); err == nil || !strings.Contains(err.Error(), "env.WithCost") {
+	if _, err := Train(context.Background(), mustCartPole(t), cfg); err == nil || !strings.Contains(err.Error(), "env.WithCost") {
 		t.Errorf("an environment without cost: %v", err)
 	}
 
 	cfg = smallConfig(PPO, 1)
 	cfg.Constraint = &Constraint{Limit: math.NaN()}
-	if _, err := Train(context.Background(), cartPoleWithCost(t), cfg, nil); err == nil {
+	if _, err := Train(context.Background(), cartPoleWithCost(t), cfg); err == nil {
 		t.Error("a NaN limit gave no error")
 	}
 }
@@ -116,7 +116,7 @@ func TestConstrainedRunResumesExactly(t *testing.T) {
 	}
 	for _, cp := range cps {
 		back := roundTrip(t, cp)
-		got, err := Resume(context.Background(), cartPoleCostAbove(t, 1e-9), cfg, back, nil)
+		got, err := Resume(context.Background(), cartPoleCostAbove(t, 1e-9), cfg, back)
 		if err != nil {
 			t.Fatalf("resume from update %d: %v", cp.Updates(), err)
 		}
@@ -132,14 +132,14 @@ func TestConstraintMismatchOnResume(t *testing.T) {
 	_, cps := trainWithCheckpoints(t, mustCartPole(t), plain, 8)
 	withC := plain
 	withC.Constraint = &Constraint{Limit: 3}
-	if _, err := Resume(context.Background(), cartPoleWithCost(t), withC, cps[0], nil); err == nil {
+	if _, err := Resume(context.Background(), cartPoleWithCost(t), withC, cps[0]); err == nil {
 		t.Error("a checkpoint without constraint resumed with one")
 	}
 
 	cfg := smallConfig(PPO, 13)
 	cfg.Constraint = &Constraint{Limit: 3}
 	_, cps = trainWithCheckpoints(t, cartPoleWithCost(t), cfg, 8)
-	if _, err := Resume(context.Background(), mustCartPole(t), plain, cps[0], nil); err == nil {
+	if _, err := Resume(context.Background(), mustCartPole(t), plain, cps[0]); err == nil {
 		t.Error("a checkpoint with constraint resumed without one")
 	}
 }
@@ -179,7 +179,7 @@ func TestPIDConstrainedRunResumesExactly(t *testing.T) {
 		if back.dual == nil {
 			t.Fatalf("checkpoint at update %d has no controller state", cp.Updates())
 		}
-		got, err := Resume(context.Background(), cartPoleCostAbove(t, 1e-9), cfg, back, nil)
+		got, err := Resume(context.Background(), cartPoleCostAbove(t, 1e-9), cfg, back)
 		if err != nil {
 			t.Fatalf("resume from update %d: %v", cp.Updates(), err)
 		}
@@ -198,7 +198,7 @@ func TestConstraintCheckpointWithoutControllerResumes(t *testing.T) {
 	full, cps := trainWithCheckpoints(t, cartPoleCostAbove(t, 1e-9), cfg, 4)
 	back := roundTrip(t, cps[len(cps)-1])
 	back.dual = nil
-	got, err := Resume(context.Background(), cartPoleCostAbove(t, 1e-9), cfg, back, nil)
+	got, err := Resume(context.Background(), cartPoleCostAbove(t, 1e-9), cfg, back)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +221,7 @@ func TestConstraintCheckpointRejectsBadController(t *testing.T) {
 	for name, mutate := range cases {
 		back := roundTrip(t, cps[len(cps)-1])
 		mutate(back)
-		if _, err := Resume(context.Background(), cartPoleCostAbove(t, 1e-9), cfg, back, nil); err == nil {
+		if _, err := Resume(context.Background(), cartPoleCostAbove(t, 1e-9), cfg, back); err == nil {
 			t.Errorf("%s: resumed", name)
 		}
 	}

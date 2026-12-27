@@ -50,7 +50,7 @@ func TestTrainingDivergenceIsReportedAsAnError(t *testing.T) {
 	box, _ := space.NewBox([]float64{-1}, []float64{1})
 	discrete := func(alg string, data []transition.Transition, lr float64) func() error {
 		return func() error {
-			_, err := TrainDiscrete(ctx, data, 2, DiscreteConfig{Algorithm: alg, Steps: 60, Hidden: []int{8}, BatchSize: 16, LearningRate: lr, Seed: 1})
+			_, err := TrainDiscrete(ctx, data, 2, DiscreteConfig{Algorithm: alg, TotalSteps: 60, Hidden: []int{8}, BatchSize: 16, LearningRate: lr, Seed: 1})
 			return err
 		}
 	}
@@ -59,11 +59,11 @@ func TestTrainingDivergenceIsReportedAsAnError(t *testing.T) {
 		run         func() error
 	}{
 		{"behaviour cloning, discrete", "offline: behaviour cloning", func() error {
-			_, err := BehaviourCloning(ctx, smallLog(0, 1), sp, BCConfig{Steps: 60, Hidden: []int{8}, BatchSize: 16, LearningRate: 1e300, Seed: 1})
+			_, err := BehaviourCloning(ctx, smallLog(0, 1), sp, BCConfig{TotalSteps: 60, Hidden: []int{8}, BatchSize: 16, LearningRate: 1e300, Seed: 1})
 			return err
 		}},
 		{"behaviour cloning, box", "offline: behaviour cloning", func() error {
-			_, err := BehaviourCloning(ctx, smallLog(0, 1), box, BCConfig{Steps: 60, Hidden: []int{8}, BatchSize: 16, LearningRate: 1e300, Seed: 1})
+			_, err := BehaviourCloning(ctx, smallLog(0, 1), box, BCConfig{TotalSteps: 60, Hidden: []int{8}, BatchSize: 16, LearningRate: 1e300, Seed: 1})
 			return err
 		}},
 		{"cql", "offline: cql", discrete(CQL, smallLog(1e300, 1), 1)},
@@ -71,11 +71,11 @@ func TestTrainingDivergenceIsReportedAsAnError(t *testing.T) {
 		{"iql q", "offline: iql q", discrete(IQL, smallLog(0, 1), 1e100)},
 		{"bcq", "offline: bcq", discrete(BCQ, smallLog(1e300, 1), 1e10)},
 		{"continuous iql value", "offline: iql value", func() error {
-			_, err := TrainContinuousIQL(ctx, smallLog(0, 1e100), box, ContinuousConfig{Steps: 60, Hidden: []int{8}, BatchSize: 16, LearningRate: 1e20, Seed: 1})
+			_, err := TrainContinuousIQL(ctx, smallLog(0, 1e100), box, ContinuousConfig{TotalSteps: 60, Hidden: []int{8}, BatchSize: 16, LearningRate: 1e20, Seed: 1})
 			return err
 		}},
 		{"continuous iql critic", "offline: iql critic", func() error {
-			_, err := TrainContinuousIQL(ctx, smallLog(0, 1), box, ContinuousConfig{Steps: 60, Hidden: []int{8}, BatchSize: 16, LearningRate: 1e300, Seed: 1})
+			_, err := TrainContinuousIQL(ctx, smallLog(0, 1), box, ContinuousConfig{TotalSteps: 60, Hidden: []int{8}, BatchSize: 16, LearningRate: 1e300, Seed: 1})
 			return err
 		}},
 	}
@@ -99,18 +99,18 @@ func TestNetworkConstructionErrorsAreReported(t *testing.T) {
 	box, _ := space.NewBox([]float64{-1}, []float64{1})
 	data := smallLog(0, 1)
 	zero := []int{0}
-	if _, err := BehaviourCloning(ctx, data, box, BCConfig{Steps: 5, Hidden: zero}); err == nil {
+	if _, err := BehaviourCloning(ctx, data, box, BCConfig{TotalSteps: 5, Hidden: zero}); err == nil {
 		t.Error("behaviour cloning on a box accepts a zero-width layer")
 	}
-	if _, err := BehaviourCloning(ctx, data, sp, BCConfig{Steps: 5, Hidden: zero}); err == nil {
+	if _, err := BehaviourCloning(ctx, data, sp, BCConfig{TotalSteps: 5, Hidden: zero}); err == nil {
 		t.Error("behaviour cloning on discrete actions accepts a zero-width layer")
 	}
 	for _, alg := range []string{CQL, IQL, BCQ} {
-		if _, err := TrainDiscrete(ctx, data, 2, DiscreteConfig{Algorithm: alg, Steps: 5, Hidden: zero}); err == nil {
+		if _, err := TrainDiscrete(ctx, data, 2, DiscreteConfig{Algorithm: alg, TotalSteps: 5, Hidden: zero}); err == nil {
 			t.Errorf("%s accepts a zero-width layer", alg)
 		}
 	}
-	if _, err := TrainContinuousIQL(ctx, data, box, ContinuousConfig{Steps: 5, Hidden: zero}); err == nil {
+	if _, err := TrainContinuousIQL(ctx, data, box, ContinuousConfig{TotalSteps: 5, Hidden: zero}); err == nil {
 		t.Error("continuous IQL accepts a zero-width layer")
 	}
 }
@@ -121,14 +121,14 @@ func TestCancellationStopsEachLoop(t *testing.T) {
 	box, _ := space.NewBox([]float64{-1}, []float64{1})
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := BehaviourCloning(cancelled, smallLog(0, 1), box, BCConfig{Steps: 10}); !errors.Is(err, context.Canceled) {
+	if _, err := BehaviourCloning(cancelled, smallLog(0, 1), box, BCConfig{TotalSteps: 10}); !errors.Is(err, context.Canceled) {
 		t.Errorf("behaviour cloning on a box: error %v, want context.Canceled", err)
 	}
 
 	// Behaviour cloning checks the context once per step, so the countdown lets
 	// its ten steps finish and cancels the first step of the BCQ loop.
 	countdown := &countdownCtx{Context: context.Background(), left: 10}
-	if _, err := TrainDiscrete(countdown, smallLog(0, 1), 2, DiscreteConfig{Algorithm: BCQ, Steps: 10}); !errors.Is(err, context.Canceled) {
+	if _, err := TrainDiscrete(countdown, smallLog(0, 1), 2, DiscreteConfig{Algorithm: BCQ, TotalSteps: 10}); !errors.Is(err, context.Canceled) {
 		t.Errorf("bcq: error %v, want context.Canceled from its own loop", err)
 	}
 }
@@ -143,16 +143,16 @@ func TestBehaviourCloningDefaultsAndChecks(t *testing.T) {
 	if _, err := BehaviourCloning(ctx, data, sp, BCConfig{Hidden: []int{4}}); err != nil {
 		t.Errorf("the default number of steps fails: %v", err)
 	}
-	if _, err := BehaviourCloning(ctx, data, sp, BCConfig{Steps: -1}); err == nil {
+	if _, err := BehaviourCloning(ctx, data, sp, BCConfig{TotalSteps: -1}); err == nil {
 		t.Error("negative steps accepted")
 	}
-	if _, err := BehaviourCloning(ctx, data, box, BCConfig{Steps: 5, BatchSize: -1}); err == nil {
+	if _, err := BehaviourCloning(ctx, data, box, BCConfig{TotalSteps: 5, BatchSize: -1}); err == nil {
 		t.Error("negative batch size accepted")
 	}
-	if _, err := BehaviourCloning(ctx, nil, box, BCConfig{Steps: 5}); err == nil {
+	if _, err := BehaviourCloning(ctx, nil, box, BCConfig{TotalSteps: 5}); err == nil {
 		t.Error("an empty log accepted on a box")
 	}
-	if _, err := BehaviourCloning(ctx, data, otherSpace{sp}, BCConfig{Steps: 5}); err == nil {
+	if _, err := BehaviourCloning(ctx, data, otherSpace{sp}, BCConfig{TotalSteps: 5}); err == nil {
 		t.Error("an unsupported action space accepted")
 	}
 }

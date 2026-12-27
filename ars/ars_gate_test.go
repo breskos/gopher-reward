@@ -38,15 +38,15 @@ func pool(n int, mk func() (env.Env, error)) ([]env.Env, error) {
 	return out, nil
 }
 
-func arsGateScores(mk func() (env.Env, error), workers int, cfg Config) ([]float64, error) {
-	return gate.Run(gate.ConfirmSeeds, func(seed uint64) (float64, error) {
+func arsGateScores(seeds []uint64, mk func() (env.Env, error), workers int, cfg Config) ([]float64, error) {
+	return gate.Run(seeds, func(seed uint64) (float64, error) {
 		workerEnvs, err := pool(workers, mk)
 		if err != nil {
 			return 0, err
 		}
 		run := cfg
 		run.Seed = seed
-		res, err := Train(context.Background(), workerEnvs, run, nil)
+		res, err := Train(context.Background(), workerEnvs, run)
 		if err != nil {
 			return 0, err
 		}
@@ -62,16 +62,23 @@ func arsGateScores(mk func() (env.Env, error), workers int, cfg Config) ([]float
 	})
 }
 
+// TestARSSolvesCartPole is version 3 of the cart-pole gate, declared before
+// its run: the setting and the threshold of version 2, on the seeds 111 to
+// 120, after the fix that starts a linear policy at zero. Version 2 was not
+// met (IQM 418): three seeds started from random weights with one action
+// preferred by far more than the perturbations change, every candidate played
+// the same, and the update stayed zero. On the development seeds 21 to 40 the
+// fix took the solved seeds from 10 to 20.
 func TestARSSolvesCartPole(t *testing.T) {
 	if testing.Short() {
 		t.Skip("gate: trains ten policies, run without -short")
 	}
 	mk := func() (env.Env, error) { return envs.NewCartPole(nil) }
-	scores, err := arsGateScores(mk, 4, Config{Iterations: 300})
+	scores, err := arsGateScores(gate.NextSeeds, mk, 4, Config{Iterations: 300})
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := gate.Judge(gate.ConfirmSeeds, scores, gate.Criterion{Name: "ARS return on cart-pole", Threshold: 475})
+	r, err := gate.Judge(gate.NextSeeds, scores, gate.Criterion{Name: "ARS return on cart-pole", Threshold: 475})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +90,7 @@ func TestARSSolvesPendulum(t *testing.T) {
 		t.Skip("gate: trains ten policies, run without -short")
 	}
 	mk := func() (env.Env, error) { return envs.NewPendulum(nil) }
-	scores, err := arsGateScores(mk, 8, Config{
+	scores, err := arsGateScores(gate.ConfirmSeeds, mk, 8, Config{
 		Iterations: 12000, Hidden: []int{8}, StepSize: 0.05, Noise: 0.2, Rollouts: 8, MinSpread: 30,
 	})
 	if err != nil {

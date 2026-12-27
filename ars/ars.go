@@ -21,6 +21,8 @@ import (
 
 	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/env"
+	"github.com/breskos/gopher-reward/eval"
+	"github.com/breskos/gopher-reward/internal/cfgerr"
 	"github.com/breskos/gopher-reward/space"
 )
 
@@ -37,8 +39,9 @@ type Config struct {
 	// Noise is the size of the perturbations. Default 0.03.
 	Noise float64
 	// Hidden holds the neurons of the hidden layers of the policy. Nil makes a
-	// linear policy, which is enough for the classic control tasks with a
-	// discrete action space; the pendulum needs hidden layers.
+	// linear policy, which starts at zero as in the ARS paper and is enough for
+	// the classic control tasks with a discrete action space; the pendulum
+	// needs hidden layers, which start from random weights.
 	Hidden []int
 	// Iterations is the number of updates. Default 100.
 	Iterations int
@@ -56,6 +59,8 @@ type Config struct {
 	MinSpread float64
 	// Seed drives the initial policy, the directions and the episode resets.
 	Seed uint64
+	// Progress, when not nil, is called after every update.
+	Progress func(Iteration)
 }
 
 // Iteration reports the progress after one update.
@@ -87,7 +92,7 @@ type Result struct {
 // Policy returns the deterministic policy of the result in the form eval.Run
 // takes. The observation is normalized and passed through the network; the
 // action is the best discrete action, or the output clipped to the box.
-func (r *Result) Policy() func(obs []float64) []float64 {
+func (r *Result) Policy() eval.Policy {
 	return func(obs []float64) []float64 {
 		y, err := r.Actor.Predict(normalize(obs, r.Mean, r.Std))
 		if err != nil {
@@ -100,13 +105,13 @@ func (r *Result) Policy() func(obs []float64) []float64 {
 // Train runs augmented random search on the environments, one per worker. All
 // environments must share their spaces. A discrete action space has one output
 // per action; a Box has one output per action dimension, clipped to the bounds.
-func Train(ctx context.Context, workers []env.Env, cfg Config, progress func(Iteration)) (*Result, error) {
+func Train(ctx context.Context, workers []env.Env, cfg Config) (*Result, error) {
 	if len(workers) == 0 {
 		return nil, errors.New("ars: at least one environment is needed; pass one environment per worker")
 	}
 	cfg, err := cfg.withDefaults()
 	if err != nil {
-		return nil, err
+		return nil, cfgerr.Wrap(ErrConfig, err)
 	}
 	res := &Result{}
 	var outDim int
@@ -127,6 +132,14 @@ func Train(ctx context.Context, workers []env.Env, cfg Config, progress func(Ite
 	}
 	res.Actor = net
 	theta := params(net)
+	if len(cfg.Hidden) == 0 {
+		// A linear policy starts at zero, as in the ARS paper. From random
+		// weights one action can be preferred by far more than the
+		// perturbations change, so that every candidate plays the same and the
+		// update is zero for good.
+		clear(theta)
+		setParams(net, theta)
+	}
 	running := newStats(obsDim)
 	candidates := make([]*nn.Network, len(workers))
 	for w := range candidates {
@@ -193,8 +206,8 @@ func Train(ctx context.Context, workers []env.Env, cfg Config, progress func(Ite
 		}
 		res.Mean, res.Std = running.meanStd()
 
-		if progress != nil {
-			progress(Iteration{Index: iter, Steps: res.Steps, MeanReturn: sum / float64(twoN)})
+		if cfg.Progress != nil {
+			cfg.Progress(Iteration{Index: iter, Steps: res.Steps, MeanReturn: sum / float64(twoN)})
 		}
 	}
 	return res, nil

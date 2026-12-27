@@ -50,7 +50,7 @@ func TestNormalizeValuesRunsAndIsReproducible(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		res, err := Train(context.Background(), e, Config{Method: TRPO, TotalSteps: 4096, Rollout: 1024, Seed: 5, Hidden: []int{16}, NormalizeValues: normalize}, nil)
+		res, err := Train(context.Background(), e, Config{Method: TRPO, TotalSteps: 4096, Rollout: 1024, Seed: 5, Hidden: []int{16}, NormalizeValues: normalize})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -22,7 +22,7 @@ func Rainbow() Config {
 		Prioritized:   true,
 		PriorityAlpha: 0.6,
 		PriorityBeta:  0.4,
-		TargetTau:     0.01,
+		Tau:           0.01,
 		LearningRate:  1e-3,
 	}
 }

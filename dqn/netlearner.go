@@ -438,7 +438,7 @@ func (n *netLearner) learn(batch []transition.Transition, weights []float64, tar
 		w := weights[i]
 		if k == 1 {
 			e := z[a] - ys[i][0]
-			g, _ := HuberGradient(e, lp.huber)
+			g, _ := huberGradient(e, lp.huber)
 			dz[a] = w * g
 			errs[i] = e
 		} else {

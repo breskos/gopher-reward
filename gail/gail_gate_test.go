@@ -26,6 +26,14 @@ import (
 //
 // Version 1 asked for −50 on each of the seeds 1 to 3 and was met; the tuning
 // seed 15 failed under every setting tried (docs/gail.md).
+//
+// Version 3, declared before its run: the setting and the threshold of
+// version 2, on the seeds 111 to 120, after the fix that keeps one Adam
+// optimizer for the discriminator. Version 2 was not met (IQM −66.4): the
+// discriminator made a new optimizer for every step, so every step was a
+// step of the learning rate times the sign of the gradient. On the
+// development seeds 11 to 16 and 21 to 26 the fix took the seeds within 50 of
+// the expert from 8 to 10 of 12. The setting is now the default.
 const gailTolerance = 50
 
 // meanReturn evaluates a policy on the unscaled pendulum.
@@ -50,7 +58,7 @@ func TestGAILMatchesTheExpertOnPendulum(t *testing.T) {
 	policy := func(seed uint64) pg.Config {
 		return pg.Config{Method: pg.TRPO, TotalSteps: 200000, Rollout: 2048, Seed: seed, Hidden: []int{64, 64}}
 	}
-	gaps, err := gate.Run(gate.ConfirmSeeds, func(seed uint64) (float64, error) {
+	gaps, err := gate.Run(gate.NextSeeds, func(seed uint64) (float64, error) {
 		pd, err := envs.NewPendulum(nil)
 		if err != nil {
 			return 0, err
@@ -59,7 +67,7 @@ func TestGAILMatchesTheExpertOnPendulum(t *testing.T) {
 		if err != nil {
 			return 0, err
 		}
-		expert, err := pg.Train(ctx, scaled, policy(seed), nil)
+		expert, err := pg.Train(ctx, scaled, policy(seed))
 		if err != nil {
 			return 0, err
 		}
@@ -79,9 +87,7 @@ func TestGAILMatchesTheExpertOnPendulum(t *testing.T) {
 		if err != nil {
 			return 0, err
 		}
-		res, err := Train(ctx, gEnv, demos, Config{
-			Policy: policy(seed), Hidden: []int{16}, DiscriminatorRate: 1e-3, DiscriminatorSteps: 10, Seed: seed,
-		}, nil)
+		res, err := Train(ctx, gEnv, demos, Config{Policy: policy(seed), Seed: seed})
 		if err != nil {
 			return 0, err
 		}
@@ -95,7 +101,7 @@ func TestGAILMatchesTheExpertOnPendulum(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := gate.Judge(gate.ConfirmSeeds, gaps, gate.Criterion{Name: "GAIL return minus the expert's on the pendulum", Threshold: -gailTolerance})
+	r, err := gate.Judge(gate.NextSeeds, gaps, gate.Criterion{Name: "GAIL return minus the expert's on the pendulum", Threshold: -gailTolerance})
 	if err != nil {
 		t.Fatal(err)
 	}

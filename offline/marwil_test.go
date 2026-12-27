@@ -31,11 +31,11 @@ func TestMARWILConfigChecks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Steps != 5000 || c.Beta != 1 || c.Gamma != 0.99 || c.MaxWeight != 20 || c.NormRate != 0.01 || len(c.Hidden) != 2 {
+	if c.TotalSteps != 5000 || c.Beta != 1 || c.Gamma != 0.99 || c.MaxWeight != 20 || c.NormRate != 0.01 || len(c.Hidden) != 2 {
 		t.Errorf("defaults %+v", c)
 	}
 	for name, bad := range map[string]MARWILConfig{
-		"steps":      {Steps: -1},
+		"steps":      {TotalSteps: -1},
 		"gamma":      {Gamma: 1.5},
 		"beta":       {Beta: -1},
 		"beta inf":   {Beta: math.Inf(1)},
@@ -70,7 +70,7 @@ func TestMARWILChecksItsInput(t *testing.T) {
 	}
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
-	if _, err := MARWIL(cancelled, smallLog(1, 1), disc, MARWILConfig{Steps: 5}); !errors.Is(err, context.Canceled) {
+	if _, err := MARWIL(cancelled, smallLog(1, 1), disc, MARWILConfig{TotalSteps: 5}); !errors.Is(err, context.Canceled) {
 		t.Errorf("cancelled context: %v", err)
 	}
 }
@@ -85,11 +85,11 @@ func TestMARWILPrefersTheBetterAction(t *testing.T) {
 		data = append(data, transition.Transition{State: x, Action: []float64{a}, Reward: a, NextState: x, Done: true, Probability: 0.5})
 	}
 	disc, _ := space.NewDiscrete(2)
-	m, err := MARWIL(context.Background(), data, disc, MARWILConfig{Steps: 400, Hidden: []int{8}, Beta: 2, Seed: 1})
+	m, err := MARWIL(context.Background(), data, disc, MARWILConfig{TotalSteps: 400, Hidden: []int{8}, Beta: 2, Seed: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
-	bc, err := BehaviourCloning(context.Background(), data, disc, BCConfig{Steps: 400, Hidden: []int{8}, Seed: 1})
+	bc, err := BehaviourCloning(context.Background(), data, disc, BCConfig{TotalSteps: 400, Hidden: []int{8}, Seed: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestMARWILOnABoxFollowsTheReward(t *testing.T) {
 		data = append(data, transition.Transition{State: []float64{0}, Action: []float64{a}, Reward: a, NextState: []float64{0}, Done: true, Probability: 1})
 	}
 	box, _ := space.NewBox([]float64{-1}, []float64{1})
-	m, err := MARWIL(context.Background(), data, box, MARWILConfig{Steps: 600, Hidden: []int{8}, Beta: 2, Seed: 2})
+	m, err := MARWIL(context.Background(), data, box, MARWILConfig{TotalSteps: 600, Hidden: []int{8}, Beta: 2, Seed: 2})
 	if err != nil {
 		t.Fatal(err)
 	}

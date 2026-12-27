@@ -22,7 +22,7 @@ cfg := pg.Config{
 		return os.WriteFile("run.checkpoint", last, 0o600)
 	},
 }
-res, err := pg.Train(ctx, e, cfg, nil)
+res, err := pg.Train(ctx, e, cfg)
 ```
 
 After an interruption, read the checkpoint and resume with the same configuration and an environment of the same kind:
@@ -37,10 +37,10 @@ cp, err := pg.ReadCheckpoint(f)
 if err != nil {
 	return err
 }
-res, err := pg.Resume(ctx, e, cfg, cp, nil)
+res, err := pg.Resume(ctx, e, cfg, cp)
 ```
 
-`Resume` and `Train` take the same progress callback. The update index continues where the checkpoint left off.
+`Resume` calls `cfg.Progress` as `Train` does. The update index continues where the checkpoint left off.
 
 ## What a checkpoint holds
 
@@ -75,7 +75,7 @@ The replay log is saved with its positions and its contents, so a resumed run sa
 
 ## Normalization
 
-`pg.Checkpoint` does not contain the statistics of `env.NormalizeObs`. Save them with `ObsStats.Save` next to the checkpoint and give the loaded statistics to the wrapper when you resume. See [normalization](normalization.md).
+`pg.Checkpoint` does not contain the statistics of `env.NormalizeObs`. Save them with `ObsStats.Write` next to the checkpoint and give the loaded statistics to the wrapper when you resume. See [normalization](normalization.md).
 
 ## Gate
 

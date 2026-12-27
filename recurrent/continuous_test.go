@@ -59,7 +59,7 @@ func TestGaussianTrainingStaysFinite(t *testing.T) {
 			t.Fatal("log deviation is not finite")
 		}
 	}
-	mean, err := Evaluate(e, res.Policy, 20, 1001)
+	mean, err := evaluate(e, res.Net, 20, 1001)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestRecurrentGaussianAnswersTheTargetCue(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			mean, err := Evaluate(e, res.Policy, 500, 1001)
+			mean, err := evaluate(e, res.Net, 500, 1001)
 			if err != nil {
 				t.Fatal(err)
 			}

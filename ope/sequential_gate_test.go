@@ -1,6 +1,7 @@
 package ope
 
 import (
+	"context"
 	"math"
 	"math/rand/v2"
 	"testing"
@@ -34,7 +35,7 @@ func TestSequentialEstimatorsOnTheChainGate(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		q, err := FQE(data, targetProbs, FQEConfig{Gamma: chainDisc, Seed: uint64(i)})
+		q, err := FQE(context.Background(), data, targetProbs, FQEConfig{Gamma: chainDisc, Seed: uint64(i)})
 		if err != nil {
 			t.Fatal(err)
 		}

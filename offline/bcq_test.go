@@ -18,11 +18,11 @@ func TestBCQBeatsBehaviourCloningOnRandomPlay(t *testing.T) {
 	}
 	ctx := context.Background()
 	data := randomCartPoleLog(t, 200, 1)
-	res, err := TrainDiscrete(ctx, data, 2, DiscreteConfig{Algorithm: BCQ, Steps: 40000, Seed: 1})
+	res, err := TrainDiscrete(ctx, data, 2, DiscreteConfig{Algorithm: BCQ, TotalSteps: 40000, Seed: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := evalPolicy(t, res.Policy, 50, 1001)
+	got := evalPolicy(t, res.Policy(), 50, 1001)
 	t.Logf("bcq: %.1f", got)
 	if got < 100 {
 		t.Fatalf("bcq reaches %.1f from random play, want at least 100", got)
@@ -46,7 +46,7 @@ func evalPolicy(t *testing.T, pol func([]float64) []float64, episodes int, seed 
 func TestProbsNeedsDiscreteActions(t *testing.T) {
 	box, _ := space.NewBox([]float64{-1}, []float64{1})
 	data := []transition.Transition{{State: []float64{0}, Action: []float64{0.5}, NextState: []float64{0}, Probability: 1}}
-	bc, err := BehaviourCloning(context.Background(), data, box, BCConfig{Steps: 10, Seed: 1})
+	bc, err := BehaviourCloning(context.Background(), data, box, BCConfig{TotalSteps: 10, Seed: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

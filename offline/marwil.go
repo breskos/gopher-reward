@@ -8,6 +8,7 @@ import (
 	"math/rand/v2"
 	"slices"
 
+	"github.com/breskos/gopher-reward/internal/cfgerr"
 	"github.com/breskos/gopher-reward/space"
 	"github.com/breskos/gopher-reward/transition"
 )
@@ -18,8 +19,8 @@ type MARWILConfig struct {
 	// Hidden holds the neurons of each hidden layer of the policy and of the
 	// value network, ReLU. Default {64, 64}.
 	Hidden []int
-	// Steps is the number of gradient steps. Default 5,000.
-	Steps int
+	// TotalSteps is the number of gradient steps. Default 5,000.
+	TotalSteps int
 	// BatchSize is the number of transitions per step. Default 128.
 	BatchSize int
 	// LearningRate is the Adam step size of both networks. Default 1e-3.
@@ -38,13 +39,16 @@ type MARWILConfig struct {
 	MaxWeight float64
 	// Seed drives the initialization and the sampling.
 	Seed uint64
+	// Progress, when not nil, is called every ReportEvery gradient steps and
+	// after the last.
+	Progress func(Iteration)
 }
 
 func (c MARWILConfig) withDefaults() (MARWILConfig, error) {
 	if c.Hidden == nil {
 		c.Hidden = []int{64, 64}
 	}
-	defaultInt(&c.Steps, 5000)
+	defaultInt(&c.TotalSteps, 5000)
 	defaultInt(&c.BatchSize, 128)
 	defaultFloat(&c.LearningRate, 1e-3)
 	defaultFloat(&c.Gamma, 0.99)
@@ -52,8 +56,8 @@ func (c MARWILConfig) withDefaults() (MARWILConfig, error) {
 	defaultFloat(&c.NormRate, 0.01)
 	defaultFloat(&c.MaxWeight, 20)
 	switch {
-	case c.Steps < 1 || c.BatchSize < 1 || !(c.LearningRate > 0):
-		return c, errors.New("offline: MARWIL needs positive Steps, BatchSize and LearningRate; set them to the number of updates, the minibatch size and the step size")
+	case c.TotalSteps < 1 || c.BatchSize < 1 || !(c.LearningRate > 0):
+		return c, errors.New("offline: MARWIL needs positive TotalSteps, BatchSize and LearningRate; set them to the number of updates, the minibatch size and the step size")
 	case !(c.Gamma >= 0 && c.Gamma <= 1):
 		return c, fmt.Errorf("offline: MARWIL Gamma %v outside [0, 1]; use 0.99 for long episodes", c.Gamma)
 	case !(c.Beta > 0) || math.IsInf(c.Beta, 0):
@@ -83,7 +87,7 @@ func (c MARWILConfig) withDefaults() (MARWILConfig, error) {
 func MARWIL(ctx context.Context, data []transition.Transition, as space.Space, cfg MARWILConfig) (*Cloned, error) {
 	cfg, err := cfg.withDefaults()
 	if err != nil {
-		return nil, err
+		return nil, cfgerr.Wrap(ErrConfig, err)
 	}
 	var outputs int
 	var discrete bool
@@ -117,7 +121,7 @@ func MARWIL(ctx context.Context, data []transition.Transition, as space.Space, c
 	polStep, valStep := newStep(bc, rng), newStep(bc, rng)
 	sqAdv := math.NaN() // the moving average of A²; set by the first batch
 	weights := make([]float64, cfg.BatchSize)
-	for range cfg.Steps {
+	for range steps(cfg.TotalSteps, cfg.Progress) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}

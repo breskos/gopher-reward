@@ -1,6 +1,56 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [Unreleased] v0.38.0, one shape for every learner; gate fixes
+
+**Breaking.** The proposals of the [API review](docs/api-review.md) are in,
+without deprecated aliases: there has been no tagged release yet, so callers
+move once. Every learner now trains with `Train(ctx, env, Config)` and
+reports progress through `Config.Progress`; every result gives the policy to
+deploy with `Policy()`; every package marks a rejected configuration with
+`ErrConfig`; streams are `Write`/`Read`, files `Save`/`Load`.
+
+### Migration
+
+| Before | After |
+| --- | --- |
+| `pg.Train(ctx, e, cfg, progress)`, `pg.Resume(ctx, e, cfg, cp, progress)` | `pg.Train(ctx, e, cfg)`, `pg.Resume(ctx, e, cfg, cp)` with `cfg.Progress = progress` |
+| `ars.Train(ctx, pool, cfg, progress)` | `ars.Train(ctx, pool, cfg)` with `cfg.Progress` |
+| `gail.Train(ctx, e, demos, cfg, progress)` | `gail.Train(ctx, e, demos, cfg)` with `cfg.Policy.Progress` |
+| `pg.Greedy(res.Actor)`, `pg.Mean(...)`, `pg.MaskedGreedy(...)`, `pg.MultiGreedy(...)` on a result | `res.Policy()` (the helpers stay for networks of your own) |
+| `dqn.Greedy(res.Q)`, `sac.Deterministic(res)`, `td3.Deterministic(res)`, `async.Greedy(res.Actor)` | `res.Policy()` |
+| `offline` `DiscreteResult.Policy` (a field) | `DiscreteResult.Policy()` |
+| `offline` `ContinuousResult.Policy(obs)` | `ContinuousResult.Act(obs)`, or `Policy()` for `eval.Run` |
+| `recurrent` `Result.Policy`, `DQNResult.Policy` (the network) | `Result.Net`, `DQNResult.Net`; `Policy()` returns an `eval.Stateful` |
+| `recurrent.Evaluate(e, res.Policy, n, seed)` | `eval.RunStateful(ctx, e, res.Policy(), eval.Config{Episodes: n, Seed: seed})` |
+| `ope.Policy` | `ope.Probabilities` |
+| `ope.FQE(data, target, cfg)` | `ope.FQE(ctx, data, target, cfg)` |
+| `bandit.Save(l, w)`, `bandit.Load(r)` | `bandit.Write(w, l)`, `bandit.Read(r)` |
+| `(*agent.Agent).Save(w)`, `agent.Load(r, cfg)` | `Write(w)`, `agent.Read(r, cfg)` |
+| `(*env.ObsStats).Save(w)`, `env.LoadObsStats(r)` | `Write(w)`, `env.ReadObsStats(r)` |
+| `(*transition.Log).Encode(w)`, `transition.Decode(r)` | `Write(w)`, `transition.Read(r)` (`Save` and `Load` with a path are unchanged) |
+| `export.Network`, `export.GRU`, `export.LSTM` | `export.WriteNetwork`, `export.WriteGRU`, `export.WriteLSTM` |
+| `tune.Study.WriteJSON(w)` | `Write(w)` |
+| `dqn.Config.TargetTau` | `dqn.Config.Tau` |
+| `offline` `BCConfig`, `DiscreteConfig`, `ContinuousConfig`, `MARWILConfig` `.Steps` | `.TotalSteps` (results keep `Steps`) |
+| `dqn.Targets`, `dqn.HuberGradient` | unexported; they were internals |
+
+### Added
+- **`Config.Progress`** for `dqn`, `sac`, `td3` (`Episode` after every training episode), `recurrent` (`Iteration` per update of `Train`, `Episode` for `TrainDQN`), `async` (`Iteration` per update, with the lag) and `offline` (`Iteration` every `ReportEvery` = 1,000 gradient steps and at the end).
+- **`Policy()` on every result**: greedy for discrete actions, masked when a mask was set, the mean or deterministic action for a box, one choice per dimension for multi-discrete actions.
+- **`eval.Stateful` and `eval.RunStateful`** for policies with memory.
+- **`ErrConfig`** in `agent`, `ars`, `async`, `bandit`, `dqn`, `gail`, `offline`, `ope`, `pg`, `recurrent`, `rnd`, `sac`, `td3` and `tune`: `errors.Is(err, pkg.ErrConfig)` tells a rejected configuration from a failed run; the message is unchanged.
+- **`rnd.Config.DecaySteps`**: the bonus falls linearly to zero, so that a learner ends on the task's own reward.
+
+### Fixed
+- **`ars`:** a linear policy starts at zero, as in the paper. From random weights some seeds never moved: every perturbation played the same action and the update stayed zero. Cart-pole gate version 3 met on the seeds 111 to 120, every seed 500.
+- **`gail`:** the discriminator keeps one Adam optimizer for the run. A new one at every step made each step a sign step of the learning rate. The defaults are now the gate's setting ({16}, 1e-3, 10 steps). Gate version 3 met at the margin (IQM −33 against −50, exactly 70 %).
+- **`pg`, `dqn`, `sac`, `td3`, `recurrent`, `rnd`:** a nil environment gave a nil-pointer panic; it is now an error.
+- **`export`** errors begin with `export:`, not `onnx:`.
+
+### Gates
+- RND version 2 with `DecaySteps` met at the margin; the asynchronous learner version 2 (throughput with slow steps, and no loss of quality) met. The diagnosis of every gate that was not met, a bug or a gate that asked the wrong thing, is in [docs/gates.md](docs/gates.md#new-versions-after-the-diagnosis-seeds-111-to-120-declared-2026-12-27). CrossQ is still not shown faster than SAC; the effect is about 10 % and the comparison is correct.
+
 ## [Unreleased] v0.28.0 to v0.37.0, gates of the main learners under method 2, read tests
 
 No breaking API changes. New packages `async`, `rnd` and `tune`; new learners and options in `offline`, `sac`, `bandit`, `recurrent`, `pg` and `envs`.

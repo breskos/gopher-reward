@@ -23,8 +23,8 @@ import (
 // Step is the same function as the graph: a GRU step equals the output of the
 // graph on the same weights, up to float32 precision, which ONNX stores the weights in.
 
-// GRU writes the gated recurrent unit as ONNX.
-func GRU(w io.Writer, g *recurrent.GRU) error {
+// WriteGRU writes the gated recurrent unit as ONNX.
+func WriteGRU(w io.Writer, g *recurrent.GRU) error {
 	if g == nil {
 		return fmt.Errorf("export: GRU needs a GRU, got nil; pass the GRU of a trained recurrent policy")
 	}
@@ -55,9 +55,9 @@ func GRU(w io.Writer, g *recurrent.GRU) error {
 	})
 }
 
-// LSTM writes the long short-term memory layer as ONNX. ONNX orders the gates
+// WriteLSTM writes the long short-term memory layer as ONNX. ONNX orders the gates
 // i, o, f, c and the recurrent package's order is i, f, o, g.
-func LSTM(w io.Writer, l *recurrent.LSTM) error {
+func WriteLSTM(w io.Writer, l *recurrent.LSTM) error {
 	if l == nil {
 		return fmt.Errorf("export: LSTM needs an LSTM, got nil; pass the LSTM of a trained recurrent policy")
 	}
@@ -85,12 +85,12 @@ func LSTM(w io.Writer, l *recurrent.LSTM) error {
 
 // SaveGRU writes the GRU as ONNX to the file at path.
 func SaveGRU(path string, g *recurrent.GRU) error {
-	return saveTo(path, func(w io.Writer) error { return GRU(w, g) })
+	return saveTo(path, func(w io.Writer) error { return WriteGRU(w, g) })
 }
 
 // SaveLSTM writes the LSTM as ONNX to the file at path.
 func SaveLSTM(path string, l *recurrent.LSTM) error {
-	return saveTo(path, func(w io.Writer) error { return LSTM(w, l) })
+	return saveTo(path, func(w io.Writer) error { return WriteLSTM(w, l) })
 }
 
 func saveTo(path string, fn func(io.Writer) error) (err error) {

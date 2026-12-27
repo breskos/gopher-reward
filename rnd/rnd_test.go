@@ -182,3 +182,50 @@ func TestDivergingPredictor(t *testing.T) {
 		t.Fatal("the wrapper did not return the predictor's error")
 	}
 }
+
+// With DecaySteps the added bonus falls linearly to zero and stays there.
+func TestDecayStepsEndsTheBonus(t *testing.T) {
+	g, err := envs.NewSparseGrid(5, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := New(2, Config{Seed: 5, DecaySteps: 40})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := Wrap(g, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rng := rand.New(rand.NewPCG(1, 1))
+	if _, err := w.Reset(rng); err != nil {
+		t.Fatal(err)
+	}
+	var early, late float64
+	for i := range 80 {
+		st, err := w.Step([]float64{float64(rng.IntN(4))})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i < 10 {
+			early += st.Reward
+		}
+		if i >= 40 && st.Reward != 0 && st.Reward != 1 {
+			late = st.Reward
+		}
+		if st.Done() {
+			if _, err := w.Reset(rng); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if !(early > 0) {
+		t.Fatalf("the bonus of the first steps is %v, want positive", early)
+	}
+	if late != 0 {
+		t.Fatalf("after DecaySteps a reward carries a bonus: %v", late)
+	}
+	if _, err := New(2, Config{DecaySteps: -1}); err == nil {
+		t.Fatal("a negative DecaySteps was accepted")
+	}
+}

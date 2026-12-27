@@ -69,7 +69,7 @@ func evaluatedRun(cfg Config) (cost, ret, lambda float64, err error) {
 	if err != nil {
 		return 0, 0, 0, err
 	}
-	res, err := Train(context.Background(), e, cfg, nil)
+	res, err := Train(context.Background(), e, cfg)
 	if err != nil {
 		return 0, 0, 0, err
 	}

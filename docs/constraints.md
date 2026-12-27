@@ -25,7 +25,7 @@ res, err := pg.Train(ctx, e, pg.Config{
 	TotalSteps: 150_000,
 	Seed:       1,
 	Constraint: &pg.Constraint{Limit: 10, LearningRate: 0.01, KP: 0.5, Smoothing: 0.9},
-}, nil)
+})
 ```
 
 For SAC the cost is often a price of the action, such as the torque a motor uses:

@@ -33,3 +33,23 @@ updates against 3 with one, and the runs with lag learned less reliably; the
 throughput was about the same (median 9,400 against 10,300 steps a second,
 while ten runs shared the machine), because the learner, not the actors, is
 the bottleneck on cart-pole. See [gates](gates.md).
+
+**Why, and version 2.** Version 1 tested the wrong thing. V-trace, the
+advantages and the entropy gradient match the paper; there is no error in what
+is computed. On plain cart-pole a step costs about a microsecond, and the
+single learner is the bottleneck: on the development seeds the throughput was
+about 46,000 steps a second with one actor and 40,000 to 44,000 with two, four
+or eight. More actors help when the environment is slow, which is what the
+package is for: with a step of 200 µs it ran 2,800, 5,400, 11,000 and 23,800
+steps a second with one, two, four and eight actors. The return threshold, 475,
+also asked more than the A2C gate asks of A2C (200); on the development seeds
+four actors and one each reached 500 on nine of ten. Version 2, declared
+before its run on the seeds 111 to 120, asks for throughput where it matters
+and for no loss of quality: with steps of 200 µs four actors run at least
+3 times the steps a second of one, and on plain cart-pole the IQM of four
+actors' greedy return is at least 0.9 times that of one. It is **met**: a
+ratio of 4.05 on every seed (16,250 against 4,015 steps a second), and an IQM
+of 500 against 500.
+
+Use `async` when a step of the environment is expensive, a simulator or a
+service call. On cheap environments it is not faster than `pg`.

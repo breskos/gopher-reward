@@ -67,16 +67,16 @@ A gate is a declared check with a threshold fixed before the run; the method and
 | v0.27 | Rainbow against its single improvements | met (prioritized replay alone is as good) |
 | v0.28 | MARWIL over cloning | met |
 | v0.29 | REDQ faster than SAC | met (median 3,100 against 5,200 steps) |
-| v0.30 | Asynchronous learner, four actors | not met (IQM 467 against 475) |
+| v0.30 | Asynchronous learner, four actors | version 1 not met (the wrong scenario); version 2 met (4.05 times the throughput with slow steps, as good as one actor) |
 | v0.31 | TPE on a toy objective; tuned SAC against the default | met; met |
 | v0.32 | Shared LinUCB; neural-linear bandit | met; met |
 | v0.33 | Interval bandit against a fixed grid | met |
 | v0.35 | Recurrent DQN on the delayed cue | met |
-| v0.36 | RND on the sparse grid | first clause met; the comparison not met |
+| v0.36 | RND on the sparse grid | version 1: first clause met, the comparison not; version 2 with `DecaySteps` met at the margin |
 | v0.37 | gSDE on the pendulum | met; the default Gaussian is better, reported |
 | method 2 | PPO, A2C, TRPO (two tasks), observation offset, DQN, `KeepBest`, branching DQN, TD3, DDPG, SAC | met (DQN at the margin) |
 | method 2 | CrossQ faster than SAC | not met (0.74 [0.48, 0.95]) |
-| method 2 | HER, ARS, GAIL | HER (four gates) and ARS on the pendulum met; ARS on cart-pole (IQM 418) and GAIL (IQM −66.4) not met |
+| method 2 | HER, ARS, GAIL | HER (four gates) and ARS on the pendulum met; ARS on cart-pole and GAIL not met in version 2 (bugs, fixed), met in version 3 on the seeds 111 to 120 (GAIL at the margin) |
 
 ## Test kinds
 

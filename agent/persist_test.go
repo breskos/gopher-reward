@@ -117,3 +117,36 @@ func TestLoadRejectsMismatchedState(t *testing.T) {
 		t.Error("loaded broken JSON")
 	}
 }
+
+// The counts of Stats survive a write and a read, so a reloaded service's
+// counters go on from where they were.
+func TestSaveLoadKeepsTheStats(t *testing.T) {
+	cfg := Config{Actions: 2, Dim: 1, MinEvents: 100, LogSize: 1000, New: swapping(true), Seed: 3}
+	a := newAgent(t, cfg)
+	feed(t, a, 300)
+	if _, err := a.Retrain(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Rollback(1); err != nil {
+		t.Fatal(err)
+	}
+	want := a.Stats()
+	if want.Decisions != 300 || want.Accepted != 1 || want.Rollbacks != 1 {
+		t.Fatalf("setup counts %+v", want)
+	}
+	var buf bytes.Buffer
+	if err := a.Write(&buf); err != nil {
+		t.Fatal(err)
+	}
+	b, err := Read(&buf, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := b.Stats(); got != want {
+		t.Fatalf("counts %+v after a load, want %+v", got, want)
+	}
+	feed(t, b, 5)
+	if got := b.Stats(); got.Decisions != 305 || got.Rewards != want.Rewards+5 {
+		t.Fatalf("counts %+v after five more decisions", got)
+	}
+}

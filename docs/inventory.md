@@ -9,7 +9,7 @@ Numbers are from one run on darwin/arm64, Go 1.24. Tests counts are the `Test`, 
 | Package | What it does | Tests | Coverage (short) | Guide |
 | --- | --- | ---: | ---: | --- |
 | `reward` (module root) | Reward functions: weighted sums of named terms, penalties, clipping, normalization, potential-based shaping | 18 | 100.0 % | [rewards](rewards.md) |
-| `agent` | Online agent: decisions with probabilities, delayed rewards, drift, guarded policy swap, persistence, counts and metrics export | 41 | 99.3 % | [agents](agents.md), [metrics](metrics.md) |
+| `agent` | Online agent: decisions with probabilities, delayed rewards, drift, guarded policy swap, persistence, counts and metrics export | 43 | 99.3 % | [agents](agents.md), [metrics](metrics.md) |
 | `ars` | Augmented random search; checkpoints | 23 | 99.3 % | [ars](ars.md) |
 | `async` | Asynchronous actors and a learner with V-trace; policy lag and throughput | 8 | 98.7 % | [async](async.md) |
 | `bandit` | Epsilon-greedy, LinUCB, Thompson sampling; shared LinUCB and a neural-linear model over action features; a bandit over an interval with an adaptive partition; saving every learner | 48 | 97.5 % | [bandits](bandits.md) |
@@ -20,7 +20,7 @@ Numbers are from one run on darwin/arm64, Go 1.24. Tests counts are the `Test`, 
 | `eval` | Evaluation of a policy over episodes | 14 | 98.0 % | [evaluation](evaluation.md) |
 | `export` | ONNX export and reading of dense, GRU and LSTM networks | 22 | 95.9 % | [tooling](tooling.md) |
 | `her` | Hindsight experience replay for TD3, SAC and DQN | 15 | 100.0 % | [her](her.md) |
-| `metrics` | Counters, gauges, histograms, function-backed instruments; registry; text exposition handler | 11 | 97.3 % | [metrics](metrics.md) |
+| `metrics` | Counters, gauges, histograms, function-backed instruments; labelled counters and gauges; training gauges; registry; text exposition handler | 17 | 98.4 % | [metrics](metrics.md) |
 | `offline` | Behaviour cloning, MARWIL, CQL, IQL, BCQ, continuous IQL; checkpoints | 30 | 95.6 % | [offline](offline.md) |
 | `ope` | Off-policy evaluation: importance sampling, self-normalized, doubly robust, sequential DR, fitted Q evaluation | 33 | 98.5 % | [ope](ope.md) |
 | `pg` | PPO, A2C, TRPO on discrete, continuous and multi-discrete actions; constrained PPO; action masks on discrete and multi-discrete actions; state-dependent exploration (gSDE); an intrinsic value head (experimental); checkpoints | 100 | 96.1 % | [policy gradients](policy-gradients.md), [constraints](constraints.md), [checkpoints](checkpoints.md) |

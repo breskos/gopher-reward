@@ -38,9 +38,9 @@ Each of these is recorded as it ran; no gate was changed to make it pass. Where 
 
 ## 4. Features
 
-Every version of the roadmap up to v0.37 is built. Gaps in what is built:
+Every version of the roadmap up to v0.38 is built; v0.39 waits for gopher-learn v1.0. Gaps in what is built:
 
-- Metrics: no labels; the training loops report progress through `Config.Progress`, not as registered metrics; the counts of `agent.Stats` start at zero after a load. [metrics](metrics.md)
+- Metrics: no labels on histograms; the training loops report through `Config.Progress`, which `metrics.Training` turns into gauges. [metrics](metrics.md)
 - Constraints: only PPO and SAC; one cost per environment. [constraints](constraints.md)
 - Checkpoints: `async` (not reproducible) and runs with `pg.Config.Intrinsic` have none; normalization statistics are saved separately (`ObsStats.Write`); a resume happens at update boundaries. [checkpoints](checkpoints.md)
 - Rainbow uses quantile returns, not the categorical distribution. [dqn](dqn.md)
@@ -48,7 +48,7 @@ Every version of the roadmap up to v0.37 is built. Gaps in what is built:
 - Recurrent DQN: windows start from a zero state, not a stored one. [temporal](temporal.md#recurrent-dqn)
 - `async`: one machine, discrete actions, runs are not reproducible. [async](async.md)
 - `tune`: tuned configurations for cart-pole and the grid goal. [tune](tune.md)
-- RND adds the bonus to the reward; no second value head for the intrinsic return. [exploration](exploration.md)
+- RND: the intrinsic value head (v0.39) is experimental; on the development seeds it was not better than the added bonus, and no gate claims it. [exploration](exploration.md)
 
 ## 5. For v1.0.0
 

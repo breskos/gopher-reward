@@ -52,6 +52,10 @@ func TestStoredAgentFormatV1(t *testing.T) {
 		t.Fatalf("a stored agent of version 1 no longer reads: %v", err)
 	}
 	s := a.Stats()
+	// The stored file predates the saved counts: its agent counts from zero.
+	if !bytes.Contains(formattest.Read(t, file), []byte(`"stats"`)) && (s.Decisions != 0 || s.Rewards != 0) {
+		t.Fatalf("counts %+v from a state without them", s)
+	}
 	d, err := a.Act([]float64{0.8, 1})
 	if err != nil {
 		t.Fatal(err)

@@ -31,6 +31,29 @@ err := reg.NewGaugeFunc("app_queue_length", "Jobs waiting.", func() float64 { re
 
 The function must be safe for concurrent use; for a counter it must not go down. A nil function is refused.
 
+## Labels
+
+`NewCounterVec` and `NewGaugeVec` (v0.39) register a counter or a gauge with label names; `With` returns the instrument of one combination of label values, created on first use. Keep the instrument when it is used on a hot path, so that the lookup is not repeated:
+
+```go
+served, err := reg.NewCounterVec("app_served_total", "Requests served.", "route", "code")
+ok, err := served.With("/offer", "200")
+ok.Inc()
+```
+
+Each combination is written as one series, `app_served_total{route="/offer",code="200"} 1`, sorted by the label values; a backslash, a quote and a newline in a value are escaped. Label names follow the rules of metric names without colons and may not start with two underscores; a name given twice and a `With` with the wrong number of values are refused.
+
+## Training loops
+
+Every learner reports its progress through the `Progress` callback of its configuration. `metrics.NewTraining(reg, prefix)` (v0.39) registers the gauges `<prefix>_updates`, `<prefix>_steps` and `<prefix>_mean_return`, and `Report` sets them from the callback:
+
+```go
+tm, err := metrics.NewTraining(reg, "shop_ppo")
+cfg.Progress = func(it pg.Iteration) { tm.Report(it.Index, it.Steps, it.MeanReturn) }
+```
+
+A NaN mean return, as in a report without a finished episode, keeps the last one.
+
 ## The agent
 
 `agent.RegisterMetrics(reg, a, prefix)` registers the counts and the state of an agent, read from `Agent.Stats` at each write (`gopher_reward_agent` when the prefix is empty):
@@ -57,7 +80,7 @@ if err := agent.RegisterMetrics(reg, a, "shop_offers"); err != nil {
 http.Handle("/metrics", reg.Handler())
 ```
 
-The counts start at zero when the agent is created or loaded; they are not saved with the agent, as the counters of a restarted service start again. A second registration under the same prefix is refused; two agents in one registry need two prefixes. `ExampleRegisterMetrics` in package `agent` shows the whole output. The counters add no allocation to `Act` and `Reward` (8.9 objects per decision before and after, `TestActAllocationBudget`).
+The counts start at zero when the agent is created. Since v0.39 `Agent.Write` saves them and `agent.Read` restores them, so the counters of a service that reloads its agent go on; an agent read from a state written before v0.39 starts at zero. A second registration under the same prefix is refused; two agents in one registry need two prefixes. `ExampleRegisterMetrics` in package `agent` shows the whole output. The counters add no allocation to `Act` and `Reward` (8.9 objects per decision before and after, `TestActAllocationBudget`).
 
 ## What it writes
 
@@ -84,7 +107,7 @@ A histogram's buckets are cumulative, and the `+Inf` bucket equals the count. Th
 - Counters only go up. `Add` with a negative value is ignored: a decrement is a bug, and a panic would make it worse in a service.
 - A NaN observation is ignored by a histogram; a gauge accepts any value, and NaN and infinities are written as `NaN`, `+Inf` and `-Inf`.
 - Every instrument is safe for concurrent use. The tests run many goroutines that update and render at once, under the race detector, and check that the totals are exact.
-- Labels are not supported. A metric has one series; the name carries the distinction.
+- Counters and gauges can have labels (`NewCounterVec`, `NewGaugeVec`); histograms and the function-backed instruments have one series.
 
 ## Gate
 
@@ -92,5 +115,5 @@ The output parses with the parser in the tests, every family has its help and ty
 
 ## Not included
 
-- Labels, summaries and the protobuf exposition.
-- The training loops (`dqn`, `sac`, `pg` and the others) do not register metrics; the `Progress` field of their configurations and their results carry the numbers, and a service can feed them to a gauge or a counter.
+- Labels on histograms and on the function-backed instruments, summaries and the protobuf exposition.
+- The training loops do not register metrics themselves; `metrics.Training` takes the numbers from their `Progress` callbacks.

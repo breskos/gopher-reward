@@ -20,6 +20,12 @@ All notable changes to this project will be documented in this file.
 - **Action masks on multi-discrete actions** in `pg` (PPO, A2C, TRPO) and in
   branching DQN: one entry per choice of every dimension, each dimension
   restricted on its own; `pg.MaskedMultiGreedy`, `dqn.MaskedBranchGreedy`.
+- **Metrics with labels and for training loops:** `Registry.NewCounterVec`
+  and `NewGaugeVec` with `With(values...)`; `metrics.NewTraining` with the
+  gauges of a training loop, set from a learner's `Progress` callback.
+- **`agent.Stats` survives a load:** `Agent.Write` saves the counts and
+  `agent.Read` restores them; a state written before has none and starts at
+  zero.
 - **Experimental marks** in the documentation of `sac.Config.CrossQ` and
   `Quantiles`, `pg.Config.GSDE` and package `rnd`.
 

@@ -3,8 +3,9 @@
 // format. It is meant for services that run an agent or a training loop and want
 // the numbers in the monitoring they already have.
 //
-// Every instrument is safe for concurrent use. Labels are not supported; a metric
-// has one time series.
+// Every instrument is safe for concurrent use. CounterVec and GaugeVec have
+// labels, one series per combination of label values; the other instruments
+// have one series. Training holds the gauges of a training loop.
 package metrics
 
 import (

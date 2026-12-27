@@ -129,7 +129,7 @@ type Agent struct {
 	// since the start. A retraining after a change uses only those events.
 	sinceDrift int
 	drifted    bool
-	stats      Stats // counts since New or Load; Pending and Version are filled in by Stats
+	stats      Stats // counts since New or Read; Pending and Version are filled in by Stats
 }
 
 // Stats counts what the agent did since it was created or loaded. The counts
@@ -455,7 +455,7 @@ func replay(l bandit.Learner, data []transition.Transition) error {
 }
 
 // policyOf returns the policy a learner serves, with the floor m, as an OPE policy.
-func policyOf(l bandit.Learner, m float64) ope.Policy {
+func policyOf(l bandit.Learner, m float64) ope.Probabilities {
 	return func(x []float64) []float64 {
 		p, err := l.Probabilities(x)
 		if err != nil {

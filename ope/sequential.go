@@ -1,6 +1,7 @@
 package ope
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -78,7 +79,7 @@ type episodeWeights struct {
 
 // seqPrepare checks an episode log and the target policy and returns the
 // episodes with their importance ratios.
-func seqPrepare(data []transition.Transition, target Policy, opt SeqOptions) ([][]transition.Transition, []episodeWeights, error) {
+func seqPrepare(data []transition.Transition, target Probabilities, opt SeqOptions) ([][]transition.Transition, []episodeWeights, error) {
 	if err := opt.validate(); err != nil {
 		return nil, nil, err
 	}
@@ -133,7 +134,7 @@ func seqPrepare(data []transition.Transition, target Policy, opt SeqOptions) ([]
 // the importance ratios up to its step. The reward of a step depends only on the
 // ratios of the steps before it, so the estimate has less variance than weighting
 // whole episodes by one product.
-func PDIS(data []transition.Transition, target Policy, opt SeqOptions) (Estimate, error) {
+func PDIS(data []transition.Transition, target Probabilities, opt SeqOptions) (Estimate, error) {
 	return perDecision(data, target, opt, false)
 }
 
@@ -143,11 +144,11 @@ func PDIS(data []transition.Transition, target Policy, opt SeqOptions) (Estimate
 // of the returns and has less variance than PDIS, at the price of a small bias that
 // shrinks with the number of episodes. The steps before the reward are not
 // weighted separately; this is the episode-level form of the normalization.
-func SelfNormalized(data []transition.Transition, target Policy, opt SeqOptions) (Estimate, error) {
+func SelfNormalized(data []transition.Transition, target Probabilities, opt SeqOptions) (Estimate, error) {
 	return perDecision(data, target, opt, true)
 }
 
-func perDecision(data []transition.Transition, target Policy, opt SeqOptions, normalized bool) (Estimate, error) {
+func perDecision(data []transition.Transition, target Probabilities, opt SeqOptions, normalized bool) (Estimate, error) {
 	episodes, weights, err := seqPrepare(data, target, opt)
 	if err != nil {
 		return Estimate{}, err
@@ -176,7 +177,7 @@ func perDecision(data []transition.Transition, target Policy, opt SeqOptions, no
 // [FQE]); each step corrects the model's error on the logged action by the
 // importance ratio of that step. The estimate is unbiased when the logged
 // probabilities are right, whatever the model is; a good model lowers the variance.
-func SequentialDR(data []transition.Transition, target Policy, q QFunc, opt SeqOptions) (Estimate, error) {
+func SequentialDR(data []transition.Transition, target Probabilities, q QFunc, opt SeqOptions) (Estimate, error) {
 	if q == nil {
 		return Estimate{}, errors.New("ope: SequentialDR needs a Q-function; fit one with FQE, or use PDIS, which needs no model")
 	}
@@ -219,7 +220,7 @@ func SequentialDR(data []transition.Transition, target Policy, q QFunc, opt SeqO
 // over the episodes, of the value of the target policy in the first state of each
 // episode. It needs no importance weights and so no overlap, but it is only as
 // good as the model.
-func DirectMethod(data []transition.Transition, target Policy, q QFunc, opt SeqOptions) (Estimate, error) {
+func DirectMethod(data []transition.Transition, target Probabilities, q QFunc, opt SeqOptions) (Estimate, error) {
 	if q == nil {
 		return Estimate{}, errors.New("ope: DirectMethod needs a Q-function; fit one with FQE")
 	}
@@ -268,8 +269,9 @@ type FQEConfig struct {
 // FQE fits the Q-function of target on the logged episodes: starting from a
 // network, each iteration regresses Q(s, a) on r + γ Σ_a' π(a'|s') Q_prev(s', a')
 // over the log, with the terminal states valued at zero. After enough iterations
-// the function is the value of the target policy on the logged states.
-func FQE(data []transition.Transition, target Policy, cfg FQEConfig) (QFunc, error) {
+// the function is the value of the target policy on the logged states. It stops
+// with the context's error when ctx is cancelled.
+func FQE(ctx context.Context, data []transition.Transition, target Probabilities, cfg FQEConfig) (QFunc, error) {
 	cfg, err := cfg.withDefaults()
 	if err != nil {
 		return nil, err
@@ -308,6 +310,9 @@ func FQE(data []transition.Transition, target Policy, cfg FQEConfig) (QFunc, err
 	step := nn.Step{Optimizer: nn.DefaultAdam(), LearningRate: cfg.LearningRate, Rand: rng}
 	targets := make([]float64, len(data))
 	for it := 0; it < cfg.Iterations; it++ {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		prev := net.Clone()
 		for i, t := range data {
 			if t.Done {

@@ -25,7 +25,7 @@ func TestKeepBestReturnsBestCheckpoint(t *testing.T) {
 		t.Skip("trains for several seconds")
 	}
 	cfg := Config{
-		TotalSteps: 20_000, Double: true, TargetTau: 0.01, Seed: 3,
+		TotalSteps: 20_000, Double: true, Tau: 0.01, Seed: 3,
 		KeepBest: true, CheckEvery: 2_000, CheckEpisodes: 5, CheckEnv: cartPole,
 	}
 	res, err := Train(context.Background(), cartPole(), cfg)
@@ -65,7 +65,7 @@ func TestKeepBestAvoidsCollapse(t *testing.T) {
 		t.Run(fmt.Sprint("seed", seed), func(t *testing.T) {
 			t.Parallel()
 			res, err := Train(context.Background(), cartPole(), Config{
-				TotalSteps: 80_000, Double: true, TargetTau: 0.01, LearningRate: 1e-3, Seed: seed,
+				TotalSteps: 80_000, Double: true, Tau: 0.01, LearningRate: 1e-3, Seed: seed,
 				KeepBest: true, CheckEnv: cartPole,
 			})
 			if err != nil {

@@ -261,7 +261,7 @@ func TestRunCallsBackAfterEachRetraining(t *testing.T) {
 func TestSaveReportsLearnersThatCannotBeSaved(t *testing.T) {
 	a := newAgent(t, Config{Actions: 2, Dim: 1, New: scripted(zeroMaker), Seed: 1})
 	var buf bytes.Buffer
-	if err := a.Save(&buf); err == nil {
+	if err := a.Write(&buf); err == nil {
 		t.Error("saving a learner the format does not know accepted")
 	}
 }
@@ -276,7 +276,7 @@ func mutate(t *testing.T, change func(map[string]any)) error {
 		t.Fatal(err)
 	}
 	var buf bytes.Buffer
-	if err := a.Save(&buf); err != nil {
+	if err := a.Write(&buf); err != nil {
 		t.Fatal(err)
 	}
 	var st map[string]any
@@ -288,15 +288,15 @@ func mutate(t *testing.T, change func(map[string]any)) error {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = Load(bytes.NewReader(raw), cfg)
+	_, err = Read(bytes.NewReader(raw), cfg)
 	return err
 }
 
 func TestLoadRejectsCorruptedState(t *testing.T) {
-	if _, err := Load(strings.NewReader("{"), Config{Actions: 2, Dim: 1}); err == nil {
+	if _, err := Read(strings.NewReader("{"), Config{Actions: 2, Dim: 1}); err == nil {
 		t.Error("truncated state accepted")
 	}
-	if _, err := Load(strings.NewReader(`{"format":1}`), Config{}); err == nil {
+	if _, err := Read(strings.NewReader(`{"format":1}`), Config{}); err == nil {
 		t.Error("configuration that cannot build an agent accepted")
 	}
 	cases := map[string]func(map[string]any){
@@ -320,10 +320,10 @@ func TestLoadRejectsAnotherActionCount(t *testing.T) {
 	cfg := Config{Actions: 2, Dim: 1, New: swapping(false), Seed: 4}
 	a := newAgent(t, cfg)
 	var buf bytes.Buffer
-	if err := a.Save(&buf); err != nil {
+	if err := a.Write(&buf); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Load(&buf, Config{Actions: 3, Dim: 1, New: swapping(false), Seed: 4}); err == nil {
+	if _, err := Read(&buf, Config{Actions: 3, Dim: 1, New: swapping(false), Seed: 4}); err == nil {
 		t.Error("state of two actions loaded into three")
 	}
 }

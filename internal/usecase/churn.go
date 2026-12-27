@@ -156,7 +156,7 @@ func EvaluateChurn(data []transition.Transition, seed uint64) ([]ChurnTrial, err
 	}
 	var out []ChurnTrial
 	for name, pol := range ChurnPolicies() {
-		target := ope.Policy(pol)
+		target := ope.Probabilities(pol)
 		opt := ope.Options{Bootstrap: 300, Seed: seed}
 		ips, err := ope.IPS(data, target, opt)
 		if err != nil {

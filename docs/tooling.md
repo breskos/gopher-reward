@@ -59,7 +59,7 @@ Algorithm and environment must match: DQN needs a discrete action space, the con
 
 A runnable round trip is in [examples/export](../examples/export): it trains a PPO actor, saves it as ONNX, loads it again and compares the outputs.
 
-`export.Network` and `export.SaveNetwork` write a network as ONNX for serving in other runtimes. They wrap gopher-learn's writer for dense networks; dropout is left out.
+`export.WriteNetwork` and `export.SaveNetwork` write a network as ONNX for serving in other runtimes. They wrap gopher-learn's writer for dense networks; dropout is left out.
 
 What the outputs mean depends on the algorithm:
 
@@ -71,7 +71,7 @@ The export is checked for determinism (the same network gives the same bytes). T
 
 ### Reading ONNX back
 
-`export.ReadNetwork` and `export.LoadNetwork` read a network written by `export.Network` back into a gopher-learn `nn.Network`, with a small protobuf decoder in the package (no dependency). They accept the dense networks the writer produces: Gemm layers, with optional layer normalization and an activation, the output named `output`, and the labels of a classifier. Any other operator is an error. The weights are float32 in the format, so a read network predicts the same outputs to about 1e-6.
+`export.ReadNetwork` and `export.LoadNetwork` read a network written by `export.WriteNetwork` back into a gopher-learn `nn.Network`, with a small protobuf decoder in the package (no dependency). They accept the dense networks the writer produces: Gemm layers, with optional layer normalization and an activation, the output named `output`, and the labels of a classifier. Any other operator is an error. The weights are float32 in the format, so a read network predicts the same outputs to about 1e-6.
 
 ```go
 n, err := export.LoadNetwork("net.onnx")

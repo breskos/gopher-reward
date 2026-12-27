@@ -39,7 +39,7 @@ func writePolicy(t *testing.T, dir string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := bandit.Save(l, f); err != nil {
+	if err := bandit.Write(f, l); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.Close(); err != nil {

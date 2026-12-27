@@ -126,19 +126,19 @@ func readRecurrent(r io.Reader, op string) (recurrentFile, error) {
 		return recurrentFile{}, fmt.Errorf("export: the model has no %s operator; read a GRU with export.ReadGRU and an LSTM with export.ReadLSTM", op)
 	}
 	if head == nil || len(head.inputs) != 3 {
-		return recurrentFile{}, errors.New("export: the model has no output head; the file was not written by export.GRU or export.LSTM")
+		return recurrentFile{}, errors.New("export: the model has no output head; the file was not written by export.WriteGRU or export.WriteLSTM")
 	}
 	if a, ok := rec.attrs["linear_before_reset"]; ok && a.i != 0 {
-		return recurrentFile{}, errors.New("export: GRU with linear_before_reset is not supported; the reader reads GRUs written by export.GRU, which leaves it at 0")
+		return recurrentFile{}, errors.New("export: GRU with linear_before_reset is not supported; the reader reads GRUs written by export.WriteGRU, which leaves it at 0")
 	}
 	hid, ok := rec.attrs["hidden_size"]
 	if !ok || hid.i < 1 {
-		return recurrentFile{}, errors.New("export: the recurrent operator has no hidden_size; the file was not written by export.GRU or export.LSTM")
+		return recurrentFile{}, errors.New("export: the recurrent operator has no hidden_size; the file was not written by export.WriteGRU or export.WriteLSTM")
 	}
 	get := func(name string) ([]float64, error) {
 		t, ok := inits[name]
 		if !ok {
-			return nil, fmt.Errorf("export: initializer %q is missing; the file is corrupt or was not written by export.GRU or export.LSTM", name)
+			return nil, fmt.Errorf("export: initializer %q is missing; the file is corrupt or was not written by export.WriteGRU or export.WriteLSTM", name)
 		}
 		return t.floats, nil
 	}
@@ -161,7 +161,7 @@ func readRecurrent(r io.Reader, op string) (recurrentFile, error) {
 	}
 	wt, ok := inits[head.inputs[1]]
 	if !ok || len(wt.dims) != 2 {
-		return out, errors.New("export: the output weights must be a matrix; the file was not written by export.GRU or export.LSTM")
+		return out, errors.New("export: the output weights must be a matrix; the file was not written by export.WriteGRU or export.WriteLSTM")
 	}
 	out.out = int(wt.dims[0])
 	if out.hidden < 1 || len(out.W) == 0 || len(out.W)%(gatesOf(op)*out.hidden) != 0 {

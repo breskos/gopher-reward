@@ -39,7 +39,7 @@ func TestEstimatorsRecoverTrueValues(t *testing.T) {
 	tr := truths(t)
 	cases := []struct {
 		name   string
-		target Policy
+		target Probabilities
 		value  float64
 	}{
 		{"best", bestPolicy, tr.best},

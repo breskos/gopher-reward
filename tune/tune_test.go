@@ -228,7 +228,7 @@ func TestWriteJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	var buf bytes.Buffer
-	if err := st.WriteJSON(&buf); err != nil {
+	if err := st.Write(&buf); err != nil {
 		t.Fatal(err)
 	}
 	var back struct {
@@ -246,7 +246,7 @@ func TestWriteJSON(t *testing.T) {
 	if len(back.Trials) != 12 || back.Best.Value != st.Best.Value || back.Trials[0].Params["Kind"] == nil {
 		t.Fatalf("round trip %+v", back)
 	}
-	if err := st.WriteJSON(failWriter{}); err == nil {
+	if err := st.Write(failWriter{}); err == nil {
 		t.Error("a write error was not returned")
 	}
 }

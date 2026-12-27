@@ -82,7 +82,7 @@ func loadOrNew(path string, cfg agent.Config) (*agent.Agent, error) {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }() // read-only file
-	a, err := agent.Load(f, cfg)
+	a, err := agent.Read(f, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
@@ -97,7 +97,7 @@ func saveState(path string, a *agent.Agent) error {
 	if err != nil {
 		return err
 	}
-	if err := a.Save(f); err != nil {
+	if err := a.Write(f); err != nil {
 		_ = f.Close()
 		_ = os.Remove(tmp)
 		return err

@@ -28,10 +28,10 @@ func tinyNetwork(t *testing.T) *nn.Network {
 func TestExportIsDeterministic(t *testing.T) {
 	n := tinyNetwork(t)
 	var a, b bytes.Buffer
-	if err := Network(&a, n); err != nil {
+	if err := WriteNetwork(&a, n); err != nil {
 		t.Fatal(err)
 	}
-	if err := Network(&b, n); err != nil {
+	if err := WriteNetwork(&b, n); err != nil {
 		t.Fatal(err)
 	}
 	if a.Len() == 0 || !bytes.Equal(a.Bytes(), b.Bytes()) {

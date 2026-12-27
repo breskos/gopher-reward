@@ -25,8 +25,8 @@ type ContinuousConfig struct {
 	LearningRate float64
 	// BatchSize is the number of transitions per step. Default 256.
 	BatchSize int
-	// Steps is the number of gradient steps. Default 50,000.
-	Steps int
+	// TotalSteps is the number of gradient steps. Default 50,000.
+	TotalSteps int
 	// Expectile is the expectile of the value function, in (0.5, 1). Default 0.7.
 	Expectile float64
 	// Temperature is the inverse temperature of the advantage weights. Default 3.
@@ -102,7 +102,7 @@ func TrainContinuousIQL(ctx context.Context, data []transition.Transition, box s
 	stepQ := [2]nn.Step{stepOfCont(cfg, rng), stepOfCont(cfg, rng)}
 	stepV, stepPi := stepOfCont(cfg, rng), stepOfCont(cfg, rng)
 
-	for range cfg.Steps {
+	for range cfg.TotalSteps {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -185,7 +185,7 @@ func TrainContinuousIQL(ctx context.Context, data []transition.Transition, box s
 			return nil, fmt.Errorf("offline: iql actor: %w", err)
 		}
 	}
-	return &ContinuousResult{Actor: actor, Center: center, Scale: scale, Steps: cfg.Steps}, nil
+	return &ContinuousResult{Actor: actor, Center: center, Scale: scale, Steps: cfg.TotalSteps}, nil
 }
 
 // qOf returns the critic's value of the input x.
@@ -207,11 +207,11 @@ func (c ContinuousConfig) withDefaults() (ContinuousConfig, error) {
 	defaultFloat(&c.Tau, 0.005)
 	defaultFloat(&c.LearningRate, 3e-4)
 	defaultInt(&c.BatchSize, 256)
-	defaultInt(&c.Steps, 50_000)
+	defaultInt(&c.TotalSteps, 50_000)
 	defaultFloat(&c.Expectile, 0.7)
 	defaultFloat(&c.Temperature, 3)
-	if !(c.Gamma > 0 && c.Gamma <= 1) || !(c.Tau > 0 && c.Tau <= 1) || !(c.LearningRate > 0) || c.BatchSize < 1 || c.Steps < 1 {
-		return c, errors.New("offline: Gamma must be in (0, 1], Tau in (0, 1], and LearningRate, BatchSize and Steps positive")
+	if !(c.Gamma > 0 && c.Gamma <= 1) || !(c.Tau > 0 && c.Tau <= 1) || !(c.LearningRate > 0) || c.BatchSize < 1 || c.TotalSteps < 1 {
+		return c, errors.New("offline: Gamma must be in (0, 1], Tau in (0, 1], and LearningRate, BatchSize and TotalSteps positive")
 	}
 	if !(c.Expectile > 0.5 && c.Expectile < 1) || c.Temperature < 0 {
 		return c, errors.New("offline: Expectile must be in (0.5, 1), 0.7 is the usual value, and Temperature must not be negative")

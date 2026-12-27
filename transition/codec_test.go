@@ -25,10 +25,10 @@ func filled(t *testing.T) *Log {
 func TestEncodeDecodeRoundTrip(t *testing.T) {
 	l := filled(t)
 	var buf bytes.Buffer
-	if err := l.Encode(&buf); err != nil {
+	if err := l.Write(&buf); err != nil {
 		t.Fatal(err)
 	}
-	back, err := Decode(&buf)
+	back, err := Read(&buf)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestLoadMissingFile(t *testing.T) {
 func TestDecodeRejectsInvalidLogs(t *testing.T) {
 	valid := `{"version":1,"capacity":2,"state_dim":1,"action_dim":1,"transitions":[` +
 		`{"state":[1],"action":[0],"reward":1,"next_state":[2],"done":false,"probability":0.5}]}`
-	if _, err := Decode(strings.NewReader(valid)); err != nil {
+	if _, err := Read(strings.NewReader(valid)); err != nil {
 		t.Fatalf("valid log rejected: %v", err)
 	}
 	cases := map[string]string{
@@ -96,19 +96,19 @@ func TestDecodeRejectsInvalidLogs(t *testing.T) {
 	for name, in := range cases {
 		if name == "null transitions" {
 			// A log without transitions is valid when the dimensions are unknown.
-			if _, err := Decode(strings.NewReader(in)); err != nil {
+			if _, err := Read(strings.NewReader(in)); err != nil {
 				t.Errorf("%s: %v", name, err)
 			}
 			continue
 		}
-		if _, err := Decode(strings.NewReader(in)); err == nil {
+		if _, err := Read(strings.NewReader(in)); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
 }
 
 func TestEncodeFailsOnBrokenWriter(t *testing.T) {
-	if err := filled(t).Encode(failWriter{}); err == nil {
+	if err := filled(t).Write(failWriter{}); err == nil {
 		t.Fatal("Encode into a failing writer returned no error")
 	}
 }

@@ -50,7 +50,7 @@ An episode is a run of logged transitions that ends at a transition with `Done` 
 `SeqOptions` holds the discount `Gamma` (zero means 1), a clip for the per-step ratios and the bootstrap over episodes. `FQE` takes an `FQEConfig` with the network size, the number of fitted iterations and the optimizer settings. A Q-function returns an error when it is given a state of the wrong size, and the estimators return that error.
 
 ```go
-q, err := ope.FQE(log, target, ope.FQEConfig{Gamma: 0.99, Seed: 1})
+q, err := ope.FQE(ctx, log, target, ope.FQEConfig{Gamma: 0.99, Seed: 1})
 if err != nil {
 	return err
 }

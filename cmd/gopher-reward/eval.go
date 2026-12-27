@@ -85,7 +85,7 @@ func loadPolicy(path string) (bandit.Learner, error) {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }() // read-only file
-	l, err := bandit.Load(f)
+	l, err := bandit.Read(f)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}

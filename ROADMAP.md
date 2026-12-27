@@ -301,7 +301,7 @@ Goal: a long training run survives an interruption and continues as if it had no
 - **Done in this version, dqn, sac, td3:** `dqn.Resume`, `sac.Resume` and `td3.Resume` with `CheckpointEvery`/`OnCheckpoint`; the replay log is saved with its positions, the learners with their noise and targets, the temperature with its optimizer state. Gate: a resume from any checkpoint gives the same steps, updates, returns and network outputs as the uninterrupted run, bit for bit (dqn: five variants and KeepBest; sac: two critics, fixed temperature, quantile critics, CrossQ; td3: twin critics, DDPG, relabel). Mutation checks confirmed that the tests fail when the priorities, the temperature step count or the policy update count are not restored.
 - **Coverage, met:** every package is at 95 % or more in short mode (`sac` 95.8 %, `dqn` 95.1 %, `td3` 97.0 %, `pg` 95.7 %). Without an environment snapshot a resume starts a new episode; the tests show this path.
 - **Done later:** checkpoints of branching DQN (`dqn.ResumeBranching`) and of PPO, A2C and TRPO on multi-discrete actions, with the same resume test.
-- **Not included:** resuming in the middle of a rollout; the normalization statistics (save them with `ObsStats.Save`).
+- **Not included:** resuming in the middle of a rollout; the normalization statistics (save them with `ObsStats.Write`).
 
 ## v0.25.0 — Constrained reinforcement learning
 

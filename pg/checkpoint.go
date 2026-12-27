@@ -28,7 +28,7 @@ const checkpointVersion = 1
 //
 // A checkpoint is complete: it holds copies of the networks and the optimizer
 // states as they were when it was taken. The normalization statistics of
-// [env.NormalizeObs] are not part of it; save them with [env.ObsStats.Save] and
+// [env.NormalizeObs] are not part of it; save them with [env.ObsStats.Write] and
 // give the restored statistics to the wrapper when resuming.
 type Checkpoint struct {
 	method        Method

@@ -15,8 +15,8 @@ import (
 type BCConfig struct {
 	// Hidden holds the neurons of each hidden layer, ReLU. Default {64, 64}.
 	Hidden []int
-	// Steps is the number of gradient steps. Default 5,000.
-	Steps int
+	// TotalSteps is the number of gradient steps. Default 5,000.
+	TotalSteps int
 	// BatchSize is the number of transitions per step. Default 128.
 	BatchSize int
 	// LearningRate is the Adam step size. Default 1e-3.
@@ -40,16 +40,16 @@ type Cloned struct {
 // (discrete: cross-entropy) or least squares (Box). It is the baseline of the
 // offline algorithms: a learned value has to beat it on the same log.
 func BehaviourCloning(ctx context.Context, data []transition.Transition, as space.Space, cfg BCConfig) (*Cloned, error) {
-	if cfg.Steps == 0 {
-		cfg.Steps = 5000
+	if cfg.TotalSteps == 0 {
+		cfg.TotalSteps = 5000
 	}
 	if cfg.Hidden == nil {
 		cfg.Hidden = []int{64, 64}
 	}
 	defaultInt(&cfg.BatchSize, 128)
 	defaultFloat(&cfg.LearningRate, 1e-3)
-	if cfg.Steps < 1 || cfg.BatchSize < 1 || !(cfg.LearningRate > 0) {
-		return nil, errors.New("offline: Steps, BatchSize and LearningRate must be positive; set them to the number of updates, the minibatch size and the step size")
+	if cfg.TotalSteps < 1 || cfg.BatchSize < 1 || !(cfg.LearningRate > 0) {
+		return nil, errors.New("offline: TotalSteps, BatchSize and LearningRate must be positive; set them to the number of updates, the minibatch size and the step size")
 	}
 	rng := rand.New(rand.NewPCG(cfg.Seed, 11))
 	switch s := as.(type) {
@@ -63,7 +63,7 @@ func BehaviourCloning(ctx context.Context, data []transition.Transition, as spac
 			return nil, err
 		}
 		step := newStep(cfg, rng)
-		for range cfg.Steps {
+		for range cfg.TotalSteps {
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
@@ -98,7 +98,7 @@ func BehaviourCloning(ctx context.Context, data []transition.Transition, as spac
 			return nil, err
 		}
 		step := newStep(cfg, rng)
-		for range cfg.Steps {
+		for range cfg.TotalSteps {
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}

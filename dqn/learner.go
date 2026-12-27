@@ -134,14 +134,14 @@ func (p *plainLearner) learn(batch []transition.Transition, weights []float64, t
 			}
 			mask.Apply(qNextTarget, nextMask)
 		}
-		targets[i] = Targets(tr.Reward, tr.Done, lp.gamma, qNextOnline, qNextTarget, lp.double)
+		targets[i] = tdTarget(tr.Reward, tr.Done, lp.gamma, qNextOnline, qNextTarget, lp.double)
 	}
 
 	errs := make([]float64, n)
 	grad := func(k int, y, dz []float64) float64 {
 		e := y[acts[k]] - targets[k]
 		errs[k] = e
-		g, loss := HuberGradient(e, lp.huber)
+		g, loss := huberGradient(e, lp.huber)
 		// Only the Q-value of the action taken has an error; the others get no gradient.
 		dz[acts[k]] = weights[k] * g
 		return weights[k] * loss

@@ -88,7 +88,7 @@ func TestRainbowGate(t *testing.T) {
 // singleVariants are the configurations with one improvement of the preset
 // each, on the preset's network, target update and learning rate.
 func singleVariants() map[string]Config {
-	base := Config{Hidden: []int{64, 64}, TargetTau: 0.01, LearningRate: 1e-3}
+	base := Config{Hidden: []int{64, 64}, Tau: 0.01, LearningRate: 1e-3}
 	with := func(f func(*Config)) Config {
 		c := base
 		f(&c)

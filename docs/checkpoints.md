@@ -75,7 +75,7 @@ The replay log is saved with its positions and its contents, so a resumed run sa
 
 ## Normalization
 
-`pg.Checkpoint` does not contain the statistics of `env.NormalizeObs`. Save them with `ObsStats.Save` next to the checkpoint and give the loaded statistics to the wrapper when you resume. See [normalization](normalization.md).
+`pg.Checkpoint` does not contain the statistics of `env.NormalizeObs`. Save them with `ObsStats.Write` next to the checkpoint and give the loaded statistics to the wrapper when you resume. See [normalization](normalization.md).
 
 ## Gate
 

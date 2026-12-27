@@ -44,10 +44,10 @@ func trainedLearners(t *testing.T) map[string]Learner {
 func TestSaveLoadContinuesExactly(t *testing.T) {
 	for name, l := range trainedLearners(t) {
 		var buf bytes.Buffer
-		if err := Save(l, &buf); err != nil {
+		if err := Write(&buf, l); err != nil {
 			t.Fatalf("%s: save: %v", name, err)
 		}
-		loaded, err := Load(&buf)
+		loaded, err := Read(&buf)
 		if err != nil {
 			t.Fatalf("%s: load: %v", name, err)
 		}
@@ -85,7 +85,7 @@ func TestSaveLoadContinuesExactly(t *testing.T) {
 
 func TestSaveRejectsForeignLearner(t *testing.T) {
 	var buf bytes.Buffer
-	if err := Save(unknown{}, &buf); err == nil {
+	if err := Write(&buf, unknown{}); err == nil {
 		t.Fatal("saved a learner of another type")
 	}
 }
@@ -93,7 +93,7 @@ func TestSaveRejectsForeignLearner(t *testing.T) {
 func TestLoadRejectsCorruptState(t *testing.T) {
 	eg, _ := NewEpsilonGreedy(Config{Actions: 2, Dim: 1, Seed: 1}, 0.1)
 	var buf bytes.Buffer
-	if err := Save(eg, &buf); err != nil {
+	if err := Write(&buf, eg); err != nil {
 		t.Fatal(err)
 	}
 	good := buf.String()
@@ -115,7 +115,7 @@ func TestLoadRejectsCorruptState(t *testing.T) {
 		"bad random seed": mutate(func(m map[string]any) { m["rng"] = []byte{1, 2} }),
 	}
 	for name, s := range cases {
-		if _, err := Load(strings.NewReader(s)); err == nil {
+		if _, err := Read(strings.NewReader(s)); err == nil {
 			t.Errorf("%s: loaded", name)
 		}
 	}

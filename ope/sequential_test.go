@@ -1,6 +1,7 @@
 package ope
 
 import (
+	"context"
 	"errors"
 	"math"
 	"math/rand/v2"
@@ -204,7 +205,7 @@ func TestSeqPrepareRejectsBadInput(t *testing.T) {
 	cases := []struct {
 		name   string
 		data   []transition.Transition
-		target Policy
+		target Probabilities
 		want   string
 	}{
 		{"no data", nil, targetProbs, "no finished episode"},
@@ -395,32 +396,32 @@ func TestFQEConfigIsValidated(t *testing.T) {
 		"rate":       {LearningRate: math.Inf(1)},
 	}
 	for name, cfg := range cases {
-		if _, err := FQE(data, targetProbs, cfg); err == nil {
+		if _, err := FQE(context.Background(), data, targetProbs, cfg); err == nil {
 			t.Errorf("%s accepted", name)
 		}
 	}
-	if _, err := FQE(nil, targetProbs, FQEConfig{}); err == nil {
+	if _, err := FQE(context.Background(), nil, targetProbs, FQEConfig{}); err == nil {
 		t.Error("FQE without data accepted")
 	}
-	if _, err := FQE(data, nil, FQEConfig{}); err == nil {
+	if _, err := FQE(context.Background(), data, nil, FQEConfig{}); err == nil {
 		t.Error("FQE without a target accepted")
 	}
-	if _, err := FQE(data, func(x []float64) []float64 { return nil }, FQEConfig{}); err == nil {
+	if _, err := FQE(context.Background(), data, func(x []float64) []float64 { return nil }, FQEConfig{}); err == nil {
 		t.Error("FQE with an empty target accepted")
 	}
 	mixed := append([]transition.Transition(nil), data...)
 	mixed[1].State = []float64{1}
-	if _, err := FQE(mixed, targetProbs, FQEConfig{}); err == nil || !strings.Contains(err.Error(), "same size") {
+	if _, err := FQE(context.Background(), mixed, targetProbs, FQEConfig{}); err == nil || !strings.Contains(err.Error(), "same size") {
 		t.Errorf("FQE with mixed state sizes: %v", err)
 	}
 	mixed = append([]transition.Transition(nil), data...)
 	mixed[0].Action = []float64{9}
-	if _, err := FQE(mixed, targetProbs, FQEConfig{}); err == nil {
+	if _, err := FQE(context.Background(), mixed, targetProbs, FQEConfig{}); err == nil {
 		t.Error("FQE with an action out of range accepted")
 	}
 	nan := append([]transition.Transition(nil), data...)
 	nan[0].Reward = math.NaN()
-	if _, err := FQE(nan, targetProbs, FQEConfig{}); err == nil {
+	if _, err := FQE(context.Background(), nan, targetProbs, FQEConfig{}); err == nil {
 		t.Error("FQE with a NaN reward accepted")
 	}
 }
@@ -428,7 +429,7 @@ func TestFQEConfigIsValidated(t *testing.T) {
 func TestFQEFitsTheExactValueOfTheChain(t *testing.T) {
 	m := newChainModel()
 	data := simulate(rand.New(rand.NewPCG(11, 11)), 300, chainFlip)
-	q, err := FQE(data, targetProbs, FQEConfig{Gamma: chainDisc, Seed: 1})
+	q, err := FQE(context.Background(), data, targetProbs, FQEConfig{Gamma: chainDisc, Seed: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -439,7 +440,7 @@ func TestFQEFitsTheExactValueOfTheChain(t *testing.T) {
 	if rel := math.Abs(got.Value-m.trueValue()) / m.trueValue(); rel > 0.1 {
 		t.Fatalf("FQE value %v, exact %v: relative error %.3f", got.Value, m.trueValue(), rel)
 	}
-	again, _ := FQE(data, targetProbs, FQEConfig{Gamma: chainDisc, Seed: 1})
+	again, _ := FQE(context.Background(), data, targetProbs, FQEConfig{Gamma: chainDisc, Seed: 1})
 	a, _ := q([]float64{1, 0, 0, 0, 0})
 	b, _ := again([]float64{1, 0, 0, 0, 0})
 	if a[0] != b[0] || a[1] != b[1] {
@@ -449,7 +450,7 @@ func TestFQEFitsTheExactValueOfTheChain(t *testing.T) {
 
 func TestFQEPredictionErrorIsReturned(t *testing.T) {
 	data := simulate(rand.New(rand.NewPCG(12, 12)), 20, 0)
-	q, err := FQE(data, targetProbs, FQEConfig{Iterations: 1, Epochs: 1})
+	q, err := FQE(context.Background(), data, targetProbs, FQEConfig{Iterations: 1, Epochs: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -483,5 +484,14 @@ func TestMaxWeightClipsThePerStepRatios(t *testing.T) {
 	}
 	if clipped.Value == unclipped.Value {
 		t.Fatal("a bound below the largest ratio left the estimate unchanged")
+	}
+}
+
+func TestFQEStopsOnCancel(t *testing.T) {
+	data := simulate(rand.New(rand.NewPCG(7, 7)), 20, 0)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := FQE(ctx, data, targetProbs, FQEConfig{}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("got %v, want context.Canceled", err)
 	}
 }

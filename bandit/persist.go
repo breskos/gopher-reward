@@ -22,12 +22,12 @@ type envelope struct {
 	RNG []byte `json:"rng"`
 }
 
-// Save writes the state of an EpsilonGreedy, LinUCB or Thompson learner as
-// JSON. A learner loaded with Load continues exactly as the saved one.
-func Save(l Learner, w io.Writer) error {
+// Write writes the state of an EpsilonGreedy, LinUCB or Thompson learner as
+// JSON. A learner read with Read continues exactly as the saved one.
+func Write(w io.Writer, l Learner) error {
 	b := baseOf(l)
 	if b == nil {
-		return fmt.Errorf("bandit: cannot save a learner of type %T; Save supports *EpsilonGreedy, *LinUCB and *Thompson", l)
+		return fmt.Errorf("bandit: cannot write a learner of type %T; Write supports *EpsilonGreedy, *LinUCB and *Thompson", l)
 	}
 	env := envelope{Actions: b.actions, Dim: b.dim, Models: make([]linalg.State, len(b.models))}
 	switch v := l.(type) {
@@ -47,12 +47,12 @@ func Save(l Learner, w io.Writer) error {
 	return json.NewEncoder(w).Encode(env)
 }
 
-// Load reads a learner written by Save. It checks the shapes of the stored
+// Read reads a learner written by Write. It checks the shapes of the stored
 // models and the parameter, and returns an error for a corrupt or unknown state.
-func Load(r io.Reader) (Learner, error) {
+func Read(r io.Reader) (Learner, error) {
 	var env envelope
 	if err := json.NewDecoder(r).Decode(&env); err != nil {
-		return nil, fmt.Errorf("bandit: load: %w", err)
+		return nil, fmt.Errorf("bandit: read: %w", err)
 	}
 	src := rand.NewPCG(0, 0)
 	if err := src.UnmarshalBinary(env.RNG); err != nil {
@@ -69,22 +69,22 @@ func Load(r io.Reader) (Learner, error) {
 	case "thompson":
 		l, err = NewThompson(cfg, env.Param)
 	default:
-		return nil, fmt.Errorf("bandit: load: unknown learner kind %q; the file was not written by bandit.Save", env.Kind)
+		return nil, fmt.Errorf("bandit: read: unknown learner kind %q; the file was not written by bandit.Write", env.Kind)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("bandit: load: %w", err)
+		return nil, fmt.Errorf("bandit: read: %w", err)
 	}
 	b := baseOf(l)
 	if len(env.Models) != b.actions {
-		return nil, fmt.Errorf("bandit: load: %d models for %d actions; the file is corrupt or was not written by bandit.Save", len(env.Models), b.actions)
+		return nil, fmt.Errorf("bandit: read: %d models for %d actions; the file is corrupt or was not written by bandit.Write", len(env.Models), b.actions)
 	}
 	for k, s := range env.Models {
 		m, err := linalg.RestoreRidge(s)
 		if err != nil {
-			return nil, fmt.Errorf("bandit: load: model %d: %w", k, err)
+			return nil, fmt.Errorf("bandit: read: model %d: %w", k, err)
 		}
 		if m.Dim() != b.dim {
-			return nil, fmt.Errorf("bandit: load: model %d has %d features, want %d; the file is corrupt or was not written by bandit.Save", k, m.Dim(), b.dim)
+			return nil, fmt.Errorf("bandit: read: model %d has %d features, want %d; the file is corrupt or was not written by bandit.Write", k, m.Dim(), b.dim)
 		}
 		b.models[k] = m
 	}

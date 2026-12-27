@@ -32,7 +32,7 @@ if err := stats.Save(&buf); err != nil {
 Serving loads the statistics, freezes them, and wraps the same kind of environment:
 
 ```go
-stats, err := env.LoadObsStats(file)
+stats, err := env.ReadObsStats(file)
 if err != nil {
 	return err
 }

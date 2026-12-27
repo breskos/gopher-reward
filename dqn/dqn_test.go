@@ -11,11 +11,11 @@ import (
 
 func TestTargetsSquaredAndTerminal(t *testing.T) {
 	// A terminated episode has no next value.
-	if got := Targets(2, true, 0.9, []float64{0, 9}, []float64{0, 9}, false); got != 2 {
+	if got := tdTarget(2, true, 0.9, []float64{0, 9}, []float64{0, 9}, false); got != 2 {
 		t.Errorf("terminal target = %v, want the reward 2", got)
 	}
 	// Without the double estimate the target network chooses the maximum.
-	got := Targets(1, false, 0.5, []float64{9, 0}, []float64{1, 4}, false)
+	got := tdTarget(1, false, 0.5, []float64{9, 0}, []float64{1, 4}, false)
 	if math.Abs(got-(1+0.5*4)) > 1e-12 {
 		t.Errorf("target = %v, want 3", got)
 	}
@@ -27,32 +27,32 @@ func TestTargetsSquaredAndTerminal(t *testing.T) {
 func TestTargetsDoubleSeparatesChoiceAndEvaluation(t *testing.T) {
 	online := []float64{3, 2}
 	target := []float64{1, 4}
-	got := Targets(0, false, 1, online, target, true)
+	got := tdTarget(0, false, 1, online, target, true)
 	if got != 1 {
 		t.Errorf("double target = %v, want the target network's value of the online choice, 1", got)
 	}
-	if plain := Targets(0, false, 1, online, target, false); plain != 4 {
+	if plain := tdTarget(0, false, 1, online, target, false); plain != 4 {
 		t.Errorf("plain target = %v, want the maximum of the target network, 4", plain)
 	}
 }
 
 func TestHuberGradientRegions(t *testing.T) {
 	// Inside the threshold the loss is the squared error.
-	g, l := HuberGradient(0.5, 1)
+	g, l := huberGradient(0.5, 1)
 	if g != 0.5 || math.Abs(l-0.125) > 1e-12 {
 		t.Errorf("inside: grad %v loss %v", g, l)
 	}
 	// Beyond it the gradient stays at the threshold and the loss grows linearly.
-	g, l = HuberGradient(3, 1)
+	g, l = huberGradient(3, 1)
 	if g != 1 || math.Abs(l-(1*(3-0.5))) > 1e-12 {
 		t.Errorf("beyond: grad %v loss %v", g, l)
 	}
-	g, _ = HuberGradient(-3, 1)
+	g, _ = huberGradient(-3, 1)
 	if g != -1 {
 		t.Errorf("negative beyond: grad %v, want -1", g)
 	}
 	// Threshold zero is the squared error.
-	g, l = HuberGradient(3, 0)
+	g, l = huberGradient(3, 0)
 	if g != 3 || math.Abs(l-4.5) > 1e-12 {
 		t.Errorf("squared: grad %v loss %v", g, l)
 	}
@@ -63,9 +63,9 @@ func TestHuberGradientRegions(t *testing.T) {
 func TestHuberGradientMatchesLoss(t *testing.T) {
 	const h = 1e-6
 	for _, e := range []float64{-2.5, -0.3, 0.2, 0.9, 1.7} {
-		g, _ := HuberGradient(e, 1)
-		_, up := HuberGradient(e+h, 1)
-		_, down := HuberGradient(e-h, 1)
+		g, _ := huberGradient(e, 1)
+		_, up := huberGradient(e+h, 1)
+		_, down := huberGradient(e-h, 1)
 		if num := (up - down) / (2 * h); math.Abs(g-num) > 1e-6 {
 			t.Errorf("error %v: gradient %v, numeric %v", e, g, num)
 		}
@@ -87,7 +87,7 @@ func TestConfigDefaultsAndChecks(t *testing.T) {
 		"no steps":      {},
 		"gamma zero ok": {TotalSteps: 1, Gamma: 1.5},
 		"buffer small":  {TotalSteps: 1, BufferSize: 10, BatchSize: 64},
-		"tau above 1":   {TotalSteps: 1, TargetTau: 2},
+		"tau above 1":   {TotalSteps: 1, Tau: 2},
 		"epsilon above": {TotalSteps: 1, EpsilonStart: 1.5},
 	}
 	for name, cfg := range bad {

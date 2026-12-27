@@ -14,7 +14,7 @@ import (
 // runs, and two runs with one seed agree. Learning is checked by the Rainbow gate.
 func TestRainbowShortRun(t *testing.T) {
 	cfg := Rainbow()
-	if !cfg.Double || !cfg.Dueling || !cfg.Noisy || !cfg.Prioritized || cfg.NSteps != 3 || cfg.Quantiles != 51 || cfg.TargetTau != 0.01 {
+	if !cfg.Double || !cfg.Dueling || !cfg.Noisy || !cfg.Prioritized || cfg.NSteps != 3 || cfg.Quantiles != 51 || cfg.Tau != 0.01 {
 		t.Fatalf("Rainbow() is %+v", cfg)
 	}
 	cfg.TotalSteps, cfg.Warmup, cfg.BatchSize, cfg.Hidden, cfg.Seed = 600, 100, 16, []int{16}, 2

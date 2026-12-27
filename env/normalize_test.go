@@ -214,10 +214,10 @@ func TestSaveAndLoadKeepTheStatistics(t *testing.T) {
 	_ = s.Add([]float64{1, -2})
 	_ = s.Add([]float64{3, 4})
 	var buf bytes.Buffer
-	if err := s.Save(&buf); err != nil {
+	if err := s.Write(&buf); err != nil {
 		t.Fatal(err)
 	}
-	back, err := LoadObsStats(&buf)
+	back, err := ReadObsStats(&buf)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,7 +240,7 @@ func TestLoadRejectsBadStatistics(t *testing.T) {
 		"negative m2":    `{"version":1,"count":1,"mean":[0],"m2":[-1]}`,
 	}
 	for name, in := range cases {
-		if _, err := LoadObsStats(strings.NewReader(in)); err == nil {
+		if _, err := ReadObsStats(strings.NewReader(in)); err == nil {
 			t.Errorf("%s accepted", name)
 		}
 	}

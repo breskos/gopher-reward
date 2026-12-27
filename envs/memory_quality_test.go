@@ -27,7 +27,7 @@ func TestStackedDQNNeedsAStackAsLongAsTheDelay(t *testing.T) {
 			}
 			return s
 		}
-		res, err := dqn.Train(context.Background(), mk(), dqn.Config{TotalSteps: 30000, Seed: 1, Double: true, TargetTau: 0.01, LearningRate: 1e-3, Hidden: []int{32, 32}})
+		res, err := dqn.Train(context.Background(), mk(), dqn.Config{TotalSteps: 30000, Seed: 1, Double: true, Tau: 0.01, LearningRate: 1e-3, Hidden: []int{32, 32}})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -10,7 +10,7 @@ stacked, err := env.Stack(e, 4) // the last four observations
 if err != nil {
 	log.Fatal(err)
 }
-res, err := dqn.Train(ctx, stacked, dqn.Config{TotalSteps: 80_000, Double: true, TargetTau: 0.01, LearningRate: 1e-3, Seed: 1})
+res, err := dqn.Train(ctx, stacked, dqn.Config{TotalSteps: 80_000, Double: true, Tau: 0.01, LearningRate: 1e-3, Seed: 1})
 ```
 
 ## Behaviour

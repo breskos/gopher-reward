@@ -69,7 +69,7 @@ func TestOffPolicyEstimateAgreesWithTheTruth(t *testing.T) {
 	ctx := context.Background()
 	e := banditEnv(t)
 	train := banditLog(t, e, nil, 0, 3000, 1)
-	res, err := TrainDiscrete(ctx, train, 2, DiscreteConfig{Algorithm: CQL, Steps: 5000, Seed: 1, Hidden: []int{32}})
+	res, err := TrainDiscrete(ctx, train, 2, DiscreteConfig{Algorithm: CQL, TotalSteps: 5000, Seed: 1, Hidden: []int{32}})
 	if err != nil {
 		t.Fatal(err)
 	}

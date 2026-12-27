@@ -11,10 +11,10 @@ import (
 	"github.com/breskos/gopher-reward/transition"
 )
 
-// Policy returns the probability of every action in the context x. The
+// Probabilities returns the probability of every action in the context x. The
 // probabilities are non-negative and sum to one. [github.com/breskos/gopher-reward/bandit.Learner.Probabilities]
 // has this form.
-type Policy func(x []float64) []float64
+type Probabilities func(x []float64) []float64
 
 // RewardModel predicts the reward of action in the context x. It is used by DR.
 type RewardModel func(x []float64, action int) float64
@@ -59,7 +59,7 @@ type record struct {
 
 // IPS estimates the value of target by inverse propensity scoring:
 // the mean of π(a|x)·r/μ(a|x).
-func IPS(data []transition.Transition, target Policy, opt Options) (Estimate, error) {
+func IPS(data []transition.Transition, target Probabilities, opt Options) (Estimate, error) {
 	recs, err := prepare(data, target, opt, nil, false)
 	if err != nil {
 		return Estimate{}, err
@@ -69,7 +69,7 @@ func IPS(data []transition.Transition, target Policy, opt Options) (Estimate, er
 
 // SNIPS estimates the value of target by self-normalized inverse propensity
 // scoring: Σw·r / Σw.
-func SNIPS(data []transition.Transition, target Policy, opt Options) (Estimate, error) {
+func SNIPS(data []transition.Transition, target Probabilities, opt Options) (Estimate, error) {
 	recs, err := prepare(data, target, opt, nil, true)
 	if err != nil {
 		return Estimate{}, err
@@ -80,7 +80,7 @@ func SNIPS(data []transition.Transition, target Policy, opt Options) (Estimate, 
 // DR estimates the value of target by the doubly robust estimator: the reward
 // model's expectation under the target policy, plus the importance-weighted
 // correction of its error on the logged action.
-func DR(data []transition.Transition, target Policy, model RewardModel, opt Options) (Estimate, error) {
+func DR(data []transition.Transition, target Probabilities, model RewardModel, opt Options) (Estimate, error) {
 	if model == nil {
 		return Estimate{}, errors.New("ope: DR needs a reward model; fit one on the logged data with FitRewardModel, or use IPS or SNIPS, which need no model")
 	}
@@ -135,7 +135,7 @@ func FitRewardModel(data []transition.Transition, actions int, lambda float64) (
 
 // prepare checks the data and computes the per-record numerator and
 // denominator. The importance weights are clipped at opt.MaxWeight.
-func prepare(data []transition.Transition, target Policy, opt Options, model RewardModel, normalized bool) ([]record, error) {
+func prepare(data []transition.Transition, target Probabilities, opt Options, model RewardModel, normalized bool) ([]record, error) {
 	if len(data) == 0 {
 		return nil, errors.New("ope: no data; pass at least one logged transition")
 	}

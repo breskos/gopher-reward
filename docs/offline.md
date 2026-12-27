@@ -23,7 +23,7 @@ A runnable version, with behaviour cloning, CQL and IQL on a log of random play,
 ```go
 data := ...                                  // []transition.Transition from your log
 res, err := offline.TrainDiscrete(ctx, data, 2, offline.DiscreteConfig{
-    Algorithm: offline.CQL, Steps: 20_000, Seed: 1,
+    Algorithm: offline.CQL, TotalSteps: 20_000, Seed: 1,
 })
 action := res.Policy(obs)[0]                 // the chosen action, as a one-element slice
 ```

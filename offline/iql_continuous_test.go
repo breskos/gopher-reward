@@ -59,7 +59,7 @@ func TestContinuousIQLSwingsUpPendulumFromALog(t *testing.T) {
 	}
 	data := noisyPendulumLog(t, td3.Deterministic(online), 0.3, 40, 7)
 	box, _ := space.NewBox([]float64{-2}, []float64{2})
-	res, err := TrainContinuousIQL(ctx, data, box, ContinuousConfig{Steps: 30000, Seed: 2})
+	res, err := TrainContinuousIQL(ctx, data, box, ContinuousConfig{TotalSteps: 30000, Seed: 2})
 	if err != nil {
 		t.Fatal(err)
 	}

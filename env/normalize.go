@@ -143,16 +143,16 @@ type obsStatsJSON struct {
 	M2      []float64 `json:"m2"`
 }
 
-// Save writes the statistics as versioned JSON. A frozen state is not saved; the
+// Write writes the statistics as versioned JSON. A frozen state is not saved; the
 // loader decides whether to freeze.
-func (s *ObsStats) Save(w io.Writer) error {
+func (s *ObsStats) Write(w io.Writer) error {
 	enc := json.NewEncoder(w)
 	return enc.Encode(obsStatsJSON{Version: 1, Count: s.count, Mean: s.mean, M2: s.m2})
 }
 
-// LoadObsStats reads statistics written by [ObsStats.Save]. It checks the version,
+// ReadObsStats reads statistics written by [ObsStats.Write]. It checks the version,
 // the sizes and that every value is finite, and returns an error for anything else.
-func LoadObsStats(r io.Reader) (*ObsStats, error) {
+func ReadObsStats(r io.Reader) (*ObsStats, error) {
 	var v obsStatsJSON
 	dec := json.NewDecoder(r)
 	dec.DisallowUnknownFields()

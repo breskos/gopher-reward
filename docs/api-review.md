@@ -17,7 +17,7 @@ Nothing in this list is changed yet. The changes are proposals for the last 0.x 
 
 ### 1. Types of gopher-learn in the public API (decide before 1.0)
 
-`*nn.Network` from gopher-learn appears in 25 exported places of seven packages: `pg.Result.Actor`, `dqn.Result.Q`, `pg.Greedy(actor *nn.Network)`, `export.Network`, and others. gopher-learn is at v0.15. A breaking change there would be a breaking change of gopher-reward 1.x, which semantic versioning does not allow.
+`*nn.Network` from gopher-learn appears in 25 exported places of seven packages: `pg.Result.Actor`, `dqn.Result.Q`, `pg.Greedy(actor *nn.Network)`, `export.WriteNetwork`, and others. gopher-learn is at v0.15. A breaking change there would be a breaking change of gopher-reward 1.x, which semantic versioning does not allow.
 
 Proposal, one of:
 - **a.** Tag gopher-learn v1.0 first, with at least `nn.Network` and the optimizer state stable. This is the smaller change and keeps the API as it is.
@@ -61,7 +61,7 @@ Proposal: rename `ope.Policy` to `ope.Probabilities` (and its parameters `target
 | `transition.Save(path, l)`, `transition.Load(path)` | a file path |
 | `(*transition.Log).Encode(w)`, `transition.Decode(r)` | a writer, a reader |
 | `export.SaveNetwork(path, n)`, `export.LoadNetwork(path)` | a file path |
-| `export.Network(w, n)`, `export.ReadNetwork(r)` | a writer, a reader |
+| `export.WriteNetwork(w, n)`, `export.ReadNetwork(r)` | a writer, a reader |
 | `(*Checkpoint).Write(w)`, `ReadCheckpoint(r)` | a writer, a reader |
 | `space.Box.Encode(x)` | a value, returns the network input |
 
@@ -71,7 +71,7 @@ Proposal, one rule for the whole module: **`Write(w)` / `Read…(r)` for an `io.
 - `(*agent.Agent).Write(w)`, `agent.Read(r, cfg)`;
 - `(*env.ObsStats).Write(w)`, `env.ReadObsStats(r)`;
 - `(*transition.Log).Write(w)`, `transition.Read(r)`;
-- `export.WriteNetwork(w, n)`, `export.WriteGRU`, `export.WriteLSTM` (the current `export.Network`, `export.GRU` and `export.LSTM` read like constructors).
+- `export.WriteNetwork(w, n)`, `export.WriteGRU`, `export.WriteLSTM` (the current `export.WriteNetwork`, `export.WriteGRU` and `export.WriteLSTM` read like constructors).
 
 The checkpoints already follow the rule. `space.…Encode` keeps its name: it encodes a value as network input, not a file. The old names stay as deprecated wrappers for one version.
 

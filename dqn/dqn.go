@@ -77,12 +77,12 @@ type Config struct {
 	// Warmup is the number of steps before the first update. Default 1000.
 	Warmup int
 	// TargetEvery copies the online network into the target network every
-	// this many updates. Default 500. Ignored when TargetTau is set.
+	// this many updates. Default 500. Ignored when Tau is set.
 	TargetEvery int
-	// TargetTau, when set, moves the target network a share TargetTau towards
+	// Tau, when set, moves the target network a share Tau towards
 	// the online network after every update instead of copying it. Typical
 	// values are 0.005 to 0.01.
-	TargetTau float64
+	Tau float64
 	// Double selects the double estimate of the target (Double DQN).
 	Double bool
 	// Huber is the threshold of the Huber loss on the TD error. Zero and negative
@@ -379,8 +379,8 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 			return finish(err)
 		}
 		res.Updates++
-		if cfg.TargetTau > 0 {
-			if err := target.blend(q, cfg.TargetTau); err != nil {
+		if cfg.Tau > 0 {
+			if err := target.blend(q, cfg.Tau); err != nil {
 				return finish(err)
 			}
 		} else if res.Updates%cfg.TargetEvery == 0 {
@@ -608,8 +608,8 @@ func (c Config) withDefaults() (Config, error) {
 	if c.TargetEvery == 0 {
 		c.TargetEvery = 500
 	}
-	if c.TargetTau < 0 || c.TargetTau > 1 {
-		return c, errors.New("dqn: TargetTau must be in [0, 1]")
+	if c.Tau < 0 || c.Tau > 1 {
+		return c, errors.New("dqn: Tau must be in [0, 1]")
 	}
 	if c.Huber < 0 {
 		c.Huber = 0

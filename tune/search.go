@@ -116,8 +116,8 @@ type Study struct {
 	Best Result `json:"best"`
 }
 
-// WriteJSON writes the study as indented JSON.
-func (s *Study) WriteJSON(w io.Writer) error {
+// Write writes the study as indented JSON.
+func (s *Study) Write(w io.Writer) error {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	if err := enc.Encode(s); err != nil {

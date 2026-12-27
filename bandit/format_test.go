@@ -40,12 +40,12 @@ func TestStoredLearnersFormatV1(t *testing.T) {
 					}
 				}
 				var buf bytes.Buffer
-				if err := Save(l, &buf); err != nil {
+				if err := Write(&buf, l); err != nil {
 					t.Fatal(err)
 				}
 				formattest.Write(t, file, buf.Bytes())
 			}
-			loaded, err := Load(bytes.NewReader(formattest.Read(t, file)))
+			loaded, err := Read(bytes.NewReader(formattest.Read(t, file)))
 			if err != nil {
 				t.Fatalf("a stored learner of version 1 no longer reads: %v", err)
 			}

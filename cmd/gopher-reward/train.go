@@ -62,7 +62,7 @@ func trainCommand(args []string, stdout, stderr io.Writer) error {
 	case "dqn":
 		n := orDefault(*steps, 80_000)
 		res, err := dqn.Train(ctx, e, dqn.Config{
-			TotalSteps: n, Double: true, TargetTau: 0.01, LearningRate: 1e-3, Seed: *seed,
+			TotalSteps: n, Double: true, Tau: 0.01, LearningRate: 1e-3, Seed: *seed,
 		})
 		if err != nil {
 			return fmt.Errorf("dqn: %w", err)

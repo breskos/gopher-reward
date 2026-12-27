@@ -92,10 +92,10 @@ func TestSaveOverwritesExistingFile(t *testing.T) {
 func TestEncodeEmptyLogRoundTrip(t *testing.T) {
 	l, _ := NewLog(8)
 	var buf bytes.Buffer
-	if err := l.Encode(&buf); err != nil {
+	if err := l.Write(&buf); err != nil {
 		t.Fatal(err)
 	}
-	back, err := Decode(&buf)
+	back, err := Read(&buf)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestDecodeChecksEveryTransitionLength(t *testing.T) {
 	in := `{"version":1,"capacity":3,"state_dim":1,"action_dim":1,"transitions":[` +
 		`{"state":[1],"action":[0],"next_state":[1],"probability":1},` +
 		`{"state":[1,2],"action":[0],"next_state":[1,2],"probability":1}]}`
-	if _, err := Decode(bytesReader(in)); err == nil {
+	if _, err := Read(bytesReader(in)); err == nil {
 		t.Fatal("transition of another width accepted")
 	}
 }

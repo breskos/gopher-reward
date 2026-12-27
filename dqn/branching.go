@@ -186,8 +186,8 @@ func runBranching(ctx context.Context, e env.Env, cfg Config, from *BranchCheckp
 			return res, err
 		}
 		res.Updates++
-		if cfg.TargetTau > 0 {
-			if err := target.Blend(q, cfg.TargetTau); err != nil {
+		if cfg.Tau > 0 {
+			if err := target.Blend(q, cfg.Tau); err != nil {
 				return res, err
 			}
 		} else if res.Steps%cfg.TargetEvery == 0 {

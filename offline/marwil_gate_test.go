@@ -35,11 +35,11 @@ func TestMARWILGate(t *testing.T) {
 			return 0, err
 		}
 		ctx := context.Background()
-		bc, err := BehaviourCloning(ctx, data, sp, BCConfig{Steps: 4000, Seed: seed})
+		bc, err := BehaviourCloning(ctx, data, sp, BCConfig{TotalSteps: 4000, Seed: seed})
 		if err != nil {
 			return 0, err
 		}
-		m, err := MARWIL(ctx, data, sp, MARWILConfig{Steps: 4000, Seed: seed})
+		m, err := MARWIL(ctx, data, sp, MARWILConfig{TotalSteps: 4000, Seed: seed})
 		if err != nil {
 			return 0, err
 		}

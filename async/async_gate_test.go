@@ -115,11 +115,3 @@ func TestAsyncGate(t *testing.T) {
 		t.Errorf("four actors learn worse than one: IQM %.1f against 0.9 × %.1f", iqmFour, iqmOne)
 	}
 }
-
-func maxOf(v []float64) float64 {
-	m := v[0]
-	for _, x := range v {
-		m = max(m, x)
-	}
-	return m
-}

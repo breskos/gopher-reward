@@ -86,6 +86,7 @@ type Interval struct {
 	cfg    IntervalConfig
 	leaves []*leaf
 	t      int
+	src    *rand.PCG
 	rng    *rand.Rand
 }
 
@@ -111,7 +112,8 @@ func NewInterval(cfg IntervalConfig) (*Interval, error) {
 	if err != nil {
 		return nil, cfgerr.Wrap(ErrConfig, err)
 	}
-	b := &Interval{cfg: cfg, rng: rand.New(rand.NewPCG(cfg.Seed, 0x1e4f))}
+	src := rand.NewPCG(cfg.Seed, 0x1e4f)
+	b := &Interval{cfg: cfg, src: src, rng: rand.New(src)}
 	w := (cfg.High - cfg.Low) / float64(cfg.Leaves)
 	for i := range cfg.Leaves {
 		hi := cfg.Low + float64(i+1)*w

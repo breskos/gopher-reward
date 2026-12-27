@@ -213,6 +213,7 @@ type NeuralLinear struct {
 	body    *nn.Network // net without its output layer
 	head    *linalg.Ridge
 	step    nn.Step
+	src     *rand.PCG
 	rng     *rand.Rand
 	xs      [][]float64
 	ys      []float64
@@ -227,7 +228,8 @@ func NewNeuralLinear(cfg NeuralConfig) (*NeuralLinear, error) {
 	if err != nil {
 		return nil, cfgerr.Wrap(ErrConfig, err)
 	}
-	rng := rand.New(rand.NewPCG(cfg.Seed, 0x4e4c))
+	src := rand.NewPCG(cfg.Seed, 0x4e4c)
+	rng := rand.New(src)
 	net, err := nn.New(nn.Config{
 		Inputs: cfg.Dim, Hidden: cfg.Hidden, Outputs: 1,
 		HiddenActivation: nn.Tanh, OutputActivation: nn.Linear, Rand: rng,
@@ -236,7 +238,7 @@ func NewNeuralLinear(cfg NeuralConfig) (*NeuralLinear, error) {
 		return nil, fmt.Errorf("bandit: %w", err)
 	}
 	n := &NeuralLinear{
-		cfg: cfg, net: net, rng: rng, scale: 1,
+		cfg: cfg, net: net, src: src, rng: rng, scale: 1,
 		body: &nn.Network{Layers: net.Layers[:len(net.Layers)-1]},
 		step: nn.Step{Optimizer: nn.DefaultAdam(), LearningRate: cfg.LearningRate, Rand: rng},
 	}

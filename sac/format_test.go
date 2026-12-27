@@ -12,7 +12,7 @@ import (
 )
 
 // The stored checkpoints of format version 1 (see internal/formattest): a plain
-// run, one with a quantile ensemble and one with a constraint. Each test reads the
+// run, one with a quantile ensemble, one with REDQ and one with a constraint. Each test reads the
 // file, resumes it without further steps, compares the deterministic actions on
 // fixed observations with the stored ones, and resumes it to the end of the run.
 func checkStoredSAC(t *testing.T, name string, mk func() (env.Env, error), cfg Config) {
@@ -78,6 +78,13 @@ func TestStoredCheckpointFormatV1WithEnsemble(t *testing.T) {
 	cfg := smallSAC(4)
 	cfg.Critics, cfg.Quantiles, cfg.Drop = 3, 5, 1
 	checkStoredSAC(t, "checkpoint-v1-ensemble", mk, cfg)
+}
+
+func TestStoredCheckpointFormatV1WithREDQ(t *testing.T) {
+	mk := func() (env.Env, error) { return envs.NewPendulum(nil) }
+	cfg := smallSAC(6)
+	cfg.REDQ, cfg.Critics, cfg.Subset = true, 4, 2
+	checkStoredSAC(t, "checkpoint-v1-redq", mk, cfg)
 }
 
 func TestStoredCheckpointFormatV1WithConstraint(t *testing.T) {

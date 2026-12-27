@@ -26,12 +26,11 @@ Each of these is recorded as it ran; no gate was changed to make it pass. Where 
 | gSDE against the default Gaussian (v0.37) | the gate (−200) is met; the default is better on the pendulum (probability that gSDE is better 0.12) | accept as reported; gSDE is an option, not the default | [exploration](exploration.md) |
 | ARS on cart-pole | v3 met on the seeds 111 to 120: every seed 500. v2 failed through a bug: a linear policy started from random weights, where on some seeds no perturbation changed an action; it now starts at zero, as in the paper | none | [ars](ars.md) |
 | DQN on cart-pole | met at the margin: IQM 381 against 200, exactly 70 % of the seeds; three seeds stay near 100; with `KeepBest` every seed reaches 500 | accept, and recommend `KeepBest` in the guide | [dqn](dqn.md) |
-| Normalization, scaled inputs, first clause | the premise was wrong: PPO solves the scaled cart-pole without normalization; the shifted-input gate is met | accept as recorded | [normalization](normalization.md) |
 
 ## 3. Methodology
 
-- **Gates under method 2.** Every gate of the main learners (PPO, A2C, TRPO, DQN, SAC, TD3, DDPG) and of ARS, HER, CrossQ and the observation offset ran on the ten confirmation seeds (all main learners met; ARS on cart-pole after a fix in its version 3, CrossQ not), and every new gate of v0.28 to v0.37 was declared under method 2. The method-1 gates that remain are the sequential estimators of `ope` (50 logs, not seeds) and the scaling clause of the normalization gate. [gates](gates.md)
-- **One machine.** All gates ran on darwin/arm64. The workflow `Gates` can run one on linux/amd64 by hand once Actions work again; there is no schedule.
+- **Gates under method 2.** Every gate of the main learners (PPO, A2C, TRPO, DQN, SAC, TD3, DDPG) and of ARS, HER, CrossQ and the observation offset ran on the ten confirmation seeds (all main learners met; ARS on cart-pole after a fix in its version 3, CrossQ not), and every new gate of v0.28 to v0.37 was declared under method 2. No method-1 gate remains: the sequential estimators of `ope` and the normalization gate ran their version 2 under method 2, both met. [gates](gates.md)
+- **Two platforms for the main learners.** Their gates ran on darwin/arm64 and on linux/amd64 (all met on both); the other gates on darwin/arm64 only. The workflow `Gates` runs one by hand; there is no schedule.
 - **Across platforms.** Runs repeat bit for bit on one platform; across architectures fused multiply-add can change the last bits. No test compares two architectures yet. [environments](environments.md#reproducibility-across-platforms)
 - **Mutation checks** are done by hand and recorded in the guides; there is no mutation-testing tool in the CI.
 - **Fuzzing** covers the transition-log reader only; the checkpoint readers have corruption tests instead.

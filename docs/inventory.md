@@ -53,8 +53,8 @@ A gate is a declared check with a threshold fixed before the run; the method and
 
 | Version | Gate | Status |
 | --- | --- | --- |
-| v0.22 | OPE: the chain gate | met |
-| v0.23 | Normalization: scaling gate, first clause | not met (the premise was wrong; documented) |
+| v0.22 | OPE: the chain gate | met; version 2 met under method 2 (PDIS at the margin) |
+| v0.23 | Normalization: scaling gate | version 1 first clause not met (the premise was wrong); version 2 with unequal scales met (method 2) |
 | v0.23 | Normalization: shifted-input gate | met |
 | v0.24 | Checkpoints: exact resume for pg, dqn (also branching), sac, td3 | met |
 | v0.25 | Constrained PPO, v3 (final policy, seeds 111 to 120) | met |

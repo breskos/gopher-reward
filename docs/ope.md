@@ -76,6 +76,8 @@ On a tabular chain with a known value, over 50 independent logs of 100 episodes 
 
 The gate asks for a difference below 0.05 for the first three and below 5 % for the FQE estimate, and for PDIS to stay within three standard errors. All hold.
 
+Version 2 of the gate, under method 2 ([gates](gates.md)), repeats this on ten seeds (101 to 110), each with its own 50 logs, and judges each clause by the IQM and a share of 70 % of the seeds. All clauses are met. PDIS, the estimator with the largest variance, meets its 0.05 only at the margin (IQM 0.032, seven of ten seeds); self-normalized IS (0.004), sequential DR (0.003) and the FQE estimate (0.001) meet it on every seed.
+
 ### Not included
 
 - A sequential guardrail in `agent`. The agent records one decision per event, so its guardrail stays one-step. The sequential estimators judge candidate policies on logged episodes offline.

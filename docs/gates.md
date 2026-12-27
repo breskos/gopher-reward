@@ -118,6 +118,30 @@ that computes something wrong:
 | RND on the 20 × 20 sparse grid | `rnd` `TestRNDGate` | 2 | goal reached IQM ≥ 0.5; the bonus finds the goal sooner, lower end > 0.5 | **met, at the margin**: 7 of 10 seeds reach the goal (without the bonus 5); probability of finding it sooner 0.80 [0.52, 1.00], with the bonus found on every seed, without on six |
 | Asynchronous learner | `async` `TestAsyncGate` | 2 | with 200 µs steps four actors ≥ 3 × the steps a second of one; greedy return IQM of four ≥ 0.9 × that of one | **met**: ratio IQM 4.05, every seed (16,250 against 4,015 steps a second); returns IQM 500 against 500, probability that four do better 0.55 [0.40, 0.70], reported |
 
+### The two method-1 gates under method 2 (seeds 101 to 110, declared 2026-12-27)
+
+| Gate | Test | Version | Threshold | Result |
+| --- | --- | --- | --- | --- |
+| Sequential estimators on the chain | `ope` `TestSequentialEstimatorsOnTheChainGate` | 2 | per seed the mean of 50 logs of 100 episodes; distance from the true value (0.619) at most 0.05 for PDIS, self-normalized IS and sequential DR, at most 5 % for the FQE direct estimate; PDIS within 3 standard errors | **met**; PDIS at the margin: distance IQM 0.032 [0.012, 0.058], exactly 70 % (103, 109, 110 miss); self-normalized IS 0.004, sequential DR 0.003, FQE 0.001, every seed; PDIS in standard errors IQM 1.0, 90 % |
+| Observation normalization, unequal scales | `pg` `TestObservationNormalizationGate` | 2 | cart-pole with the cart's position and velocity times 1000 and the pole's angle and angular velocity times 0.001; without normalization return IQM ≤ 490; with it (frozen) at least 0.9 of the unscaled run | **met**: without normalization IQM 40.8 [39.7, 41.8], every seed; with it 1.00 of the unscaled run, every seed |
+
+Version 1 of the normalization gate scaled every input by 1000; PPO solved that without normalization, so its premise was wrong. Version 2 was explored on the development seeds 21 to 24 (about 40 without normalization, 500 with it) and declared before its run. PDIS is the estimator with the largest variance: on single sets of 50 logs it misses 0.05 on three seeds of ten, its self-normalized and doubly robust versions do not.
+
+### The main learners on linux/amd64 (2026-12-27)
+
+The same gates, unchanged, on a GitHub-hosted runner (Ubuntu, linux/amd64), started by hand with the workflow `Gates`. Runs repeat bit for bit on one platform, not across platforms (fused multiply-add changes the last bits), so the seeds land differently; the claims hold on both.
+
+| Gate | darwin/arm64 | linux/amd64 |
+| --- | --- | --- |
+| PPO on cart-pole | met, IQM 500, every seed | **met**, IQM 500, every seed |
+| A2C on cart-pole | met, IQM 439, every seed | **met**, IQM 432 [340, 490], 90 % (109 = 165 misses) |
+| TRPO on cart-pole | met, IQM 500 | **met**, IQM 500, every seed |
+| TRPO on the scaled pendulum | met, IQM −158 | **met**, IQM −156 [−162, −155], every seed |
+| DQN on cart-pole | met at the margin, IQM 381, 70 % | **met**, IQM 336 [203, 461], 80 % (101 = 109, 109 = 115 miss) |
+| SAC on the pendulum | met, IQM −157, every seed | **met**, IQM −157 [−158, −156], every seed |
+| TD3 on the pendulum | met, IQM −162, 90 % (107 misses) | **met**, IQM −163 [−206, −161], 90 % (104 = −409 misses) |
+| DDPG on the pendulum | met, IQM −157, every seed | **met**, IQM −158 [−159, −157], every seed |
+
 ### Gates of v0.25 to v0.27, method 2
 
 These ran when they were declared and were run once more on 2026-12-27, after v0.28 to v0.37 had changed `pg`, `sac` and `dqn`. Every rerun gave the same scores, seed for seed: the new options are off by default and leave the random draws of the old configurations unchanged.
@@ -142,8 +166,8 @@ A threshold on each of a few seeds. The learner gates among them were replaced b
 | Constrained SAC, pendulum speed cost, version 1 | — | 1–3 | met, but the limit did not bind |
 | Constrained SAC, speed cost, binding limit 4 | — | 7–9 | not met: 7.8, 8.9, 9.0 |
 | Branching DQN on the dials | `dqn` `TestBranchingGate` | 1–3 | met: 9.65, 9.71, 9.62 (8.5 required) |
-| Sequential off-policy estimators on a chain | `ope` `TestSequentialEstimatorsOnTheChainGate` | 50 logs | met |
-| Observation normalization, scaled inputs | `pg` `TestObservationNormalizationGate` | 1–3 | first clause not met (PPO solves the scaled task without normalization; the premise was wrong), second clause met |
+| Sequential off-policy estimators on a chain | `ope` `TestSequentialEstimatorsOnTheChainGate` | 50 logs | met; version 2 under method 2 met (above) |
+| Observation normalization, scaled inputs | `pg` `TestObservationNormalizationGate` | 1–3 | first clause not met (PPO solves the scaled task without normalization; the premise was wrong), second clause met; version 2 with unequal scales met under method 2 (above) |
 | Observation normalization, shifted inputs | `pg` `TestObservationOffsetGate` | 1–3 | met |
 | ARS on cart-pole and the pendulum | `ars` `TestARSSolvesCartPole`, `TestARSSolvesPendulum` | 1–3; 61–65 | met (the pendulum after four failed seed sets, recorded in [ARS](ars.md)) |
 | TRPO on cart-pole and the scaled pendulum | `pg` `TestTRPOSolvesCartPole`, `TestTRPOSolvesPendulum` | 1–3 | met; on the unscaled pendulum three of five fresh seeds miss −200 |
@@ -156,5 +180,5 @@ Older quality tests (`TestPPOSolvesCartPole`, `TestSACSwingsUpPendulum`, `TestTD
 ## Open
 
 - Not met under method 2: CrossQ faster than SAC (0.74 [0.48, 0.95]). The comparison is correct and the effect small (about 10 %); it is not rerun, since a rerun with more seeds would be a new gate chosen after seeing the result. ARS, GAIL, RND and the asynchronous learner were not met in their earlier versions and met in new versions on the seeds 111 to 120, after the fixes above; GAIL and RND at the margin. GAIL was removed in v0.39 (without a gradient penalty on the discriminator, which needs second derivatives that gopher-learn will not provide, the imitator stayed unstable across seeds: version 3 of its gate met only at the margin, with three of ten seeds far from the expert); its rows stay here as the record. [open items](open-items.md#2-decisions-on-gates-that-are-not-met-or-met-only-at-the-margin)
-- Still under method 1: the sequential estimators of `ope` (50 logs) and the scaling clause of the normalization gate (its premise was wrong).
-- The gates ran on one machine (darwin/arm64). The workflow `Gates` runs one by hand on GitHub; there is no schedule, and the gates have not been run on linux/amd64.
+- Every gate is under method 2: the sequential estimators of `ope` and the normalization gate ran their version 2 on 2026-12-27, both met (PDIS at the margin).
+- The gates of the main learners ran on darwin/arm64 and on linux/amd64 (all met on both). The other gates ran on darwin/arm64 only. The workflow `Gates` runs one by hand on GitHub; there is no schedule.

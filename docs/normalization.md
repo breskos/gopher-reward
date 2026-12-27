@@ -91,6 +91,12 @@ The first clause pointed to a harder case: the inputs are shifted, not only scal
 
 This measurement led to the second gate above, which was declared before its own run.
 
+### Version 2 of the scaling gate: unequal scales (method 2)
+
+Scaling every input by the same factor did not need normalization. Scaling them unequally does: on the development seeds 21 to 24, with the cart's position and velocity times 1000 and the pole's angle and angular velocity times 0.001, PPO reached about 40 without normalization and 500 with it. Version 2 of `TestObservationNormalizationGate` was declared on that setting before its run, under method 2 ([gates](gates.md)): on the seeds 101 to 110, without normalization the return IQM is at most 490, with it (frozen) at least 0.9 of the unscaled run.
+
+Both clauses are met: without normalization IQM 40.8 [39.7, 41.8], every seed; with it the return of the unscaled run on every seed (ratio 1.00).
+
 ## Not included
 
 - Normalization of rewards by running statistics. `reward.NewNormalizer` (v0.1) does that already.

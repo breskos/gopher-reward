@@ -41,9 +41,16 @@ A runnable version, PPO with a mask on a bandit whose best arm is forbidden, is 
   the actor loss and the entropy used for the temperature are all over the allowed
   actions. The actor's gradient is `q_k(f_k − J)` with `f = α log q − Q` and
   `J = Σ q f`, restricted to the allowed actions.
+- **Multi-discrete PPO, A2C and TRPO** (`pg`, v0.39): the mask has one entry per
+  choice of every dimension, laid out as the action's logits; every dimension is
+  restricted on its own, in the sampling, the log-probability, the entropy, the
+  gradient and the KL divergence of TRPO. `pg.MaskedMultiGreedy` evaluates the actor.
+- **Branching DQN** (`dqn.TrainBranching`, v0.39): the same layout; the greedy choice,
+  the exploration and the best value of each block of the next state keep to it.
+  `dqn.MaskedBranchGreedy` evaluates the network.
 
-The shared code is in `internal/mask`: `Check`, `Renormalize`, `Apply`, `Greedy` and
-`Random`.
+The shared code is in `internal/mask`: `Check`, `CheckBlocks`, `Renormalize`, `Apply`,
+`Greedy` and `Random`.
 
 ## Checks
 
@@ -59,6 +66,8 @@ algorithm is tested on a three-armed bandit (rewards from the arm probabilities 
 | Penalty of −1 on the forbidden arm, no mask: PPO, DQN, discrete SAC | greedy picks arm 1 in each case: the penalties alone teach the avoidance |
 | Policy gradient of the masked SAC actor loss against finite differences | agrees to 1e-5, forbidden logits zero |
 | PPO loss gradient, masked and unmasked, against finite differences | agrees to 1e-5, forbidden logits zero |
+| Multi-discrete gradient of A2C, PPO and TRPO with a mask, against finite differences | agrees to 1e-6, forbidden logits zero; a forbidden logit does not change the KL divergence |
+| PPO, A2C and TRPO on the dials with one wrong setting of each dial forbidden | 0 forbidden choices in 8,000 steps each, greedy return at least 9 of 10; without the mask in the sampling about 3,800 forbidden choices |
 
 ## Limits
 

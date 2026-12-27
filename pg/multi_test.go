@@ -232,7 +232,11 @@ func TestMultiDiscreteRefusals(t *testing.T) {
 	cfg := smallConfig(PPO, 4)
 	cfg.ActionMask = func([]float64) []bool { return []bool{true, true, true} }
 	if _, err := Train(context.Background(), &turningDials{}, cfg); err == nil || !strings.Contains(err.Error(), "multi-discrete") {
-		t.Errorf("ActionMask with a multi-discrete space: %v", err)
+		t.Errorf("a mask of the wrong length for a multi-discrete space: %v", err)
+	}
+	cfg.ActionMask = func([]float64) []bool { return []bool{true, true, true, false, false} }
+	if _, err := Train(context.Background(), &turningDials{}, cfg); err == nil || !strings.Contains(err.Error(), "dimension 1") {
+		t.Errorf("a mask without an allowed choice in a dimension: %v", err)
 	}
 	// A checkpoint of a multi-discrete run does not resume on another space.
 	_, cps := trainWithCheckpoints(t, &turningDials{}, smallConfig(PPO, 4), 3)

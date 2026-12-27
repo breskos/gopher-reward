@@ -11,6 +11,7 @@ import (
 	"github.com/breskos/gopher-reward/env"
 	"github.com/breskos/gopher-reward/internal/cfgerr"
 	"github.com/breskos/gopher-reward/internal/infer"
+	"github.com/breskos/gopher-reward/internal/mask"
 	"github.com/breskos/gopher-reward/internal/must"
 	"github.com/breskos/gopher-reward/space"
 	"github.com/breskos/gopher-reward/transition"
@@ -30,6 +31,7 @@ type BranchResult struct {
 	Steps int
 	// Updates is the number of gradient updates made.
 	Updates int
+	mask    func(obs []float64) []bool // Config.ActionMask, for Policy
 }
 
 // TrainBranching learns a Q-function for a multi-discrete action space, the
@@ -39,8 +41,11 @@ type BranchResult struct {
 // own block, so the number of outputs grows with the sum of the sizes, not with
 // their product.
 //
-// The options Dueling, Noisy, Quantiles, Double, Prioritized, NSteps, Relabel,
-// KeepBest and ActionMask are not supported here and are refused; the other
+// ActionMask (v0.39) has one entry per choice of every dimension, the dimensions
+// one after the other, and every dimension needs an allowed choice: the greedy
+// choice, the exploration and the best value of the next state's blocks keep to
+// it. The options Dueling, Noisy, Quantiles, Double, Prioritized, NSteps, Relabel
+// and KeepBest are not supported here and are refused; the other
 // fields of Config have the same meaning as in Train. Checkpoints go to
 // OnBranchCheckpoint; ResumeBranching continues a run from one.
 func TrainBranching(ctx context.Context, e env.Env, cfg Config) (*BranchResult, error) {
@@ -122,6 +127,7 @@ func runBranching(ctx context.Context, e env.Env, cfg Config, from *BranchCheckp
 		}
 	}
 	q, target, buffer, step, res := s.q, s.target, s.buffer, s.step, s.res
+	res.mask = cfg.ActionMask
 	pred := infer.NewCache()
 	var batchBuf []transition.Transition
 
@@ -141,9 +147,20 @@ func runBranching(ctx context.Context, e env.Env, cfg Config, from *BranchCheckp
 			lastCP = res.Steps
 		}
 		action := make([]float64, len(sizes))
+		var m []bool
+		if cfg.ActionMask != nil {
+			m = cfg.ActionMask(s.obs)
+			if err := mask.CheckBlocks(m, sizes); err != nil {
+				return res, fmt.Errorf("dqn: %w", err)
+			}
+		}
 		if exploreRng.Float64() < cfg.epsilon(res.Steps) {
 			for k, n := range sizes {
-				action[k] = float64(exploreRng.IntN(n))
+				if m == nil {
+					action[k] = float64(exploreRng.IntN(n))
+				} else {
+					action[k] = float64(mask.Random(exploreRng, m[offsets[k]:offsets[k]+n], n))
+				}
 			}
 		} else {
 			y, err := pred.Predict(q, s.obs)
@@ -151,7 +168,7 @@ func runBranching(ctx context.Context, e env.Env, cfg Config, from *BranchCheckp
 				return res, fmt.Errorf("dqn: act: %w", err)
 			}
 			for k := range sizes {
-				action[k] = float64(argmax(y[offsets[k] : offsets[k]+sizes[k]]))
+				action[k] = float64(blockGreedy(y, m, offsets[k], sizes[k]))
 			}
 		}
 		st, err := e.Step(action)
@@ -220,12 +237,14 @@ func branchUpdate(batch []transition.Transition, q, target *nn.Network, step nn.
 		if !t.Done {
 			qn, err := pred.Predict(target, t.NextState)
 			must.OK(err) // the next state has the network's input size
-			for k := range sizes {
-				best := math.Inf(-1)
-				for _, v := range qn[offsets[k] : offsets[k]+sizes[k]] {
-					best = math.Max(best, v)
+			var m []bool
+			if cfg.ActionMask != nil {
+				if m = cfg.ActionMask(t.NextState); mask.CheckBlocks(m, sizes) != nil {
+					return fmt.Errorf("dqn: update: %w", mask.CheckBlocks(m, sizes))
 				}
-				ys[i] += cfg.Gamma * best
+			}
+			for k := range sizes {
+				ys[i] += cfg.Gamma * qn[offsets[k]+blockGreedy(qn, m, offsets[k], sizes[k])]
 			}
 		}
 		xs[i] = t.State
@@ -270,12 +289,43 @@ func (c Config) branchingCheck() error {
 		return errors.New("dqn: TrainBranching does not support Relabel yet")
 	case c.KeepBest:
 		return errors.New("dqn: TrainBranching does not support KeepBest yet")
-	case c.ActionMask != nil:
-		return errors.New("dqn: TrainBranching does not support ActionMask yet")
 	case c.CheckpointEvery > 0 && c.OnBranchCheckpoint == nil:
 		return errors.New("dqn: TrainBranching needs OnBranchCheckpoint when CheckpointEvery is positive; OnCheckpoint is for Train")
 	}
 	return nil
+}
+
+// blockGreedy returns the best allowed choice of the block of y at off with n
+// choices; a nil mask allows every choice.
+func blockGreedy(y []float64, m []bool, off, n int) int {
+	if m == nil {
+		return argmax(y[off : off+n])
+	}
+	return mask.Greedy(y[off:off+n], m[off:off+n])
+}
+
+// MaskedBranchGreedy is BranchGreedy restricted, in every dimension, to the
+// allowed choices of the mask, laid out as Config.ActionMask describes for
+// TrainBranching. A mask that does not fit gives the first choice of every
+// dimension.
+func MaskedBranchGreedy(q *nn.Network, sizes []int, allowed func(obs []float64) []bool) func(obs []float64) []float64 {
+	return func(obs []float64) []float64 {
+		out := make([]float64, len(sizes))
+		y, err := q.Predict(obs)
+		if err != nil {
+			return out
+		}
+		m := allowed(obs)
+		if mask.CheckBlocks(m, sizes) != nil || len(m) != len(y) {
+			return out
+		}
+		off := 0
+		for k, n := range sizes {
+			out[k] = float64(blockGreedy(y, m, off, n))
+			off += n
+		}
+		return out
+	}
 }
 
 // BranchGreedy returns the policy that chooses, for every dimension, the choice

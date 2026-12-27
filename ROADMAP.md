@@ -330,7 +330,7 @@ Goal: services have structured inputs and several decisions at once. The spaces 
 - **Gate, met:** on the dials environment (two dials with three settings each, horizon 10), the greedy return over the last fifth of training is 9.65, 9.71 and 9.62 on seeds 1 to 3, against a threshold of 8.5; a random policy scores about 3.3. The dictionary observation gives the same return as the flat one.
 - **Done in this version, not breaking:** the new spaces implement the existing `Space` interface, which did not change. See [docs/spaces.md](docs/spaces.md).
 - **Done later:** PPO, A2C and TRPO on multi-discrete actions (one softmax per dimension; log-probability, entropy and KL summed over the dimensions), `pg.MultiGreedy`, checkpoints. Gate (method 2, seeds 101 to 110): PPO on the dials, greedy IQM 10 of 10, every seed 10.
-- **Not included:** action masks together with multi-discrete actions.
+- **Done later (v0.39):** action masks together with multi-discrete actions, in `pg` and in branching DQN.
 
 ## v0.27.0 — Rainbow as one configuration
 

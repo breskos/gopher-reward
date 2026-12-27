@@ -42,7 +42,6 @@ Every version of the roadmap up to v0.37 is built. Gaps in what is built:
 
 - Metrics: no labels; the training loops report progress through `Config.Progress`, not as registered metrics; the counts of `agent.Stats` start at zero after a load. [metrics](metrics.md)
 - Constraints: only PPO and SAC; one cost per environment. [constraints](constraints.md)
-- Multi-discrete actions: no action masks together with them in `pg`. [policy gradients](policy-gradients.md#multi-discrete-actions)
 - Checkpoints: `async` (not reproducible) and runs with `pg.Config.Intrinsic` have none; normalization statistics are saved separately (`ObsStats.Write`); a resume happens at update boundaries. [checkpoints](checkpoints.md)
 - Rainbow uses quantile returns, not the categorical distribution. [dqn](dqn.md)
 - Neural bandits: the neural-linear form only; NeuralUCB proper needs per-sample weight gradients from gopher-learn. [bandits](bandits.md#actions-described-by-features)

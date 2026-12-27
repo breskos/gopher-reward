@@ -17,6 +17,9 @@ All notable changes to this project will be documented in this file.
   `rnd.WrapIntrinsic` reports the bonus apart through the new
   `env.IntrinsicReporter`. Not better than the added bonus on the development
   seeds, so no gate claims it.
+- **Action masks on multi-discrete actions** in `pg` (PPO, A2C, TRPO) and in
+  branching DQN: one entry per choice of every dimension, each dimension
+  restricted on its own; `pg.MaskedMultiGreedy`, `dqn.MaskedBranchGreedy`.
 - **Experimental marks** in the documentation of `sac.Config.CrossQ` and
   `Quantiles`, `pg.Config.GSDE` and package `rnd`.
 

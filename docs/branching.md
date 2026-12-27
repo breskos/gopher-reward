@@ -23,9 +23,13 @@ action := policy(obs) // one choice per dimension
 - Learning: the target of a transition is its reward plus the discounted sum, over the blocks, of the best value of each block in the next state, from the target network. The prediction is the sum of the chosen values. Every chosen value gets the same error signal.
 - The replay buffer stores the chosen indices as the action of each transition.
 
+## Action masks
+
+`Config.ActionMask` (v0.39) gives one entry per choice of every dimension, the dimensions one after the other, as the network's blocks; every dimension needs an allowed choice. The greedy choice and the exploration draw keep to the allowed choices of each dimension, and the target takes the best allowed value of each block of the next state. `dqn.MaskedBranchGreedy`, or `BranchResult.Policy`, evaluates the network with the mask. On the dials with one wrong setting of each dial forbidden, a run of 3,000 steps takes no forbidden choice and its greedy return is at least 9 of 10; without the mask in the exploration it takes 465.
+
 ## What it does not do
 
-`TrainBranching` refuses these options with an error: Dueling, Noisy, Quantiles, Double, Prioritized replay, NSteps above one, Relabel, KeepBest and ActionMask. The other fields of `dqn.Config` have the meaning they have in `dqn.Train`. The network is one shared network for all blocks; a trunk with separate heads per dimension is not built.
+`TrainBranching` refuses these options with an error: Dueling, Noisy, Quantiles, Double, Prioritized replay, NSteps above one, Relabel and KeepBest. The other fields of `dqn.Config` have the meaning they have in `dqn.Train`. The network is one shared network for all blocks; a trunk with separate heads per dimension is not built.
 
 ## Checkpoints
 

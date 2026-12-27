@@ -1,10 +1,12 @@
 package pg
 
 import (
+	"fmt"
 	"math"
 	"math/rand/v2"
 
 	"github.com/breskos/gopher-learn/nn"
+	"github.com/breskos/gopher-reward/internal/mask"
 )
 
 // A multi-discrete policy has one categorical distribution per dimension of the
@@ -76,7 +78,7 @@ func multiLogp(p []float64, sizes []int, a []float64) float64 {
 // entropy of the block −p_j (log p_j + H_k); the surrogate's coefficient is
 // shared by all blocks, since it depends on the joint probability.
 func (h *polHead) multiGrad(i int, y, dz []float64, beta float64) float64 {
-	p := blockSoftmax(y, h.blocks, nil)
+	p := h.blockPolicy(i, y)
 	a := h.steps[i].Vector
 	loss, off := 0.0, 0
 	for _, n := range h.blocks {
@@ -115,6 +117,50 @@ func multiKL(po, pn, dz []float64) float64 {
 		}
 	}
 	return kl
+}
+
+// checkBlockMask checks a mask of a multi-discrete space: one entry per choice
+// of every dimension, and an allowed choice in each.
+func checkBlockMask(m []bool, sizes []int) error {
+	if err := mask.CheckBlocks(m, sizes); err != nil {
+		return fmt.Errorf("pg: %w", err)
+	}
+	return nil
+}
+
+// maskBlocks restricts every block of the probabilities p to its allowed
+// choices, in place, and returns p. The mask has passed checkBlockMask.
+func maskBlocks(p []float64, sizes []int, m []bool) []float64 {
+	off := 0
+	for _, n := range sizes {
+		copy(p[off:off+n], mask.Renormalize(p[off:off+n], m[off:off+n]))
+		off += n
+	}
+	return p
+}
+
+// MaskedMultiGreedy is MultiGreedy restricted, in every dimension, to the
+// allowed choices of the mask, laid out as Config.ActionMask describes. It is
+// the policy to evaluate after a multi-discrete run with an ActionMask. A mask
+// that does not fit the space gives the first choice of every dimension.
+func MaskedMultiGreedy(actor *nn.Network, sizes []int, allowed func(obs []float64) []bool) func(obs []float64) []float64 {
+	return func(obs []float64) []float64 {
+		out := make([]float64, len(sizes))
+		y, err := actor.Predict(obs)
+		if err != nil {
+			return out
+		}
+		m := allowed(obs)
+		if checkBlockMask(m, sizes) != nil || len(y) != len(m) {
+			return out
+		}
+		off := 0
+		for k, n := range sizes {
+			out[k] = float64(mask.Greedy(y[off:off+n], m[off:off+n]))
+			off += n
+		}
+		return out
+	}
 }
 
 // MultiGreedy returns the policy of a multi-discrete actor that plays, in every

@@ -109,7 +109,12 @@ type Config struct {
 	// softmax restricted to the allowed actions, in the sampling, in the loss and
 	// in the entropy bonus, so a forbidden action is never taken and gets no
 	// gradient. Nil allows every action. Evaluate the trained actor with
-	// MaskedGreedy and the same mask.
+	// MaskedGreedy and the same mask, or with Result.Policy.
+	//
+	// For a multi-discrete space the mask has one entry per choice of every
+	// dimension, the dimensions one after the other (sizes[0] entries, then
+	// sizes[1], …), and every dimension needs an allowed choice. Each dimension
+	// is restricted on its own; MaskedMultiGreedy evaluates the actor.
 	ActionMask func(obs []float64) []bool
 	// Seed drives the environment resets, the action sampling, the weight
 	// initialization and the minibatch order.
@@ -273,9 +278,6 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 	}
 	if cfg.ActionMask != nil && dim != 0 {
 		return nil, errors.New("pg: ActionMask needs a discrete action space; a Box has no actions to mask")
-	}
-	if cfg.ActionMask != nil && sizes != nil {
-		return nil, errors.New("pg: ActionMask is not supported for a multi-discrete action space yet; it masks the actions of one discrete space")
 	}
 	var cost env.CostReporter
 	if cfg.Constraint != nil {
@@ -441,6 +443,13 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 			if sizes != nil {
 				v := make([]float64, len(sizes))
 				p := blockSoftmax(y, sizes, nil)
+				if cfg.ActionMask != nil {
+					m = cfg.ActionMask(obs)
+					if err := checkBlockMask(m, sizes); err != nil {
+						return res, err
+					}
+					p = maskBlocks(p, sizes, m)
+				}
 				lp, off := 0.0, 0
 				for k, n := range sizes {
 					a := sample(envRng, p[off:off+n])

@@ -110,3 +110,24 @@ func Random(rng *rand.Rand, m []bool, n int) int {
 	}
 	return a
 }
+
+// CheckBlocks verifies a mask of a multi-discrete action: one entry per choice of
+// every dimension, the dimensions one after the other, and an allowed choice in
+// each dimension.
+func CheckBlocks(m []bool, sizes []int) error {
+	total := 0
+	for _, n := range sizes {
+		total += n
+	}
+	if len(m) != total {
+		return fmt.Errorf("ActionMask returned %d entries for a multi-discrete action with %d choices in all; return one bool per choice of every dimension", len(m), total)
+	}
+	off := 0
+	for k, n := range sizes {
+		if err := Check(m[off:off+n], n); err != nil {
+			return fmt.Errorf("dimension %d: %w", k, err)
+		}
+		off += n
+	}
+	return nil
+}

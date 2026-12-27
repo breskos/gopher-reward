@@ -103,7 +103,7 @@ res, err := pg.Train(ctx, e, pg.Config{
 policy := res.Policy() // the most probable choice in every dimension
 ```
 
-Checkpoints store the sizes and resume bit for bit (`TestMultiDiscreteResumeMatchesUninterruptedRun`). `ActionMask` is refused for multi-discrete spaces; it masks the actions of one discrete space. The gradient of every method is checked against finite differences (`TestMultiGradientMatchesFiniteDifferences`), and so is the gradient of the KL divergence.
+Checkpoints store the sizes and resume bit for bit (`TestMultiDiscreteResumeMatchesUninterruptedRun`). `ActionMask` works on multi-discrete spaces too (v0.39): the mask has one entry per choice of every dimension, the dimensions one after the other, each dimension needs an allowed choice, and each is restricted on its own; `MaskedMultiGreedy` (or `Result.Policy`) evaluates the actor. The gradient of every method is checked against finite differences (`TestMultiGradientMatchesFiniteDifferences`), and so is the gradient of the KL divergence.
 
 **Gate** (`TestMultiDiscreteGate`, method 2 of [gates.md](gates.md)): PPO on the dials, 8,000 steps, confirmation seeds 101 to 110, the greedy policy scored over 50 episodes. Declared: IQM at least 9 of 10, and 70 % of the seeds at least 9. Result: met, IQM 10 [10, 10], every seed 10. On development seeds 1 to 5 PPO and TRPO reached 10 every time; A2C reached 10 on three seeds and 8.7 and 9.1 on the other two.
 
@@ -153,8 +153,6 @@ Cart-pole with the default configuration and seed 1 (the quality test):
 PPO solves cart-pole with seeds 1, 2 and 3 in 100,000 steps (500 each). A2C is weaker: with seed 2 it reached 151 after 300,000 steps, so its test uses seed 1 and states that.
 
 ## Not yet
-
-- Action masks on multi-discrete actions.
 
 - A2C does not learn continuous control here; PPO does. A2C with a Gaussian policy would need its own step size or normalization; not attempted.
 - TRPO on the unscaled pendulum does not reach −200 reliably: with normalized returns, three of five fresh seeds miss the threshold (see above). The scaled gate passes.

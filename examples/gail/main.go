@@ -49,12 +49,9 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	imitator, err := gail.Train(ctx, gEnv, demos, gail.Config{
-		Policy:             pg.Config{Method: pg.TRPO, TotalSteps: steps, Rollout: 2048, Seed: *seed, Hidden: []int{64, 64}},
-		Hidden:             []int{16},
-		DiscriminatorRate:  1e-3,
-		DiscriminatorSteps: 10,
-		Seed:               *seed,
+	imitator, err := gail.Train(ctx, gEnv, demos, gail.Config{ // the discriminator takes its defaults
+		Policy: pg.Config{Method: pg.TRPO, TotalSteps: steps, Rollout: 2048, Seed: *seed, Hidden: []int{64, 64}},
+		Seed:   *seed,
 	})
 	if err != nil {
 		log.Fatal(err)

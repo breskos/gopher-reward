@@ -2,7 +2,7 @@
 
 A long training run can be interrupted: a deploy, a timeout, a machine restart. A checkpoint keeps what the run needs to go on, and `pg.Resume` continues from it. A resumed run makes the same updates as a run that was never interrupted, if the environment can save its state.
 
-Packages: `pg` (PPO, A2C, TRPO), `dqn` (every Q-learning variant), `sac` (two critics, the ensemble form with quantile critics and CrossQ, and the learned or fixed temperature), `td3` (twin critics, DDPG, relabelling). Each has the same three functions: `Config.CheckpointEvery` with `Config.OnCheckpoint`, `Train`/`Resume`, and `ReadCheckpoint`. The examples below use `pg`; the others differ only in the package name.
+Packages: `pg` (PPO, A2C, TRPO), `dqn` (every Q-learning variant), `sac` (two critics, the ensemble form with quantile critics and CrossQ, and the learned or fixed temperature), `td3` (twin critics, DDPG, relabelling); since v0.39 also `ars`, `offline` (every learner) and `recurrent` (PPO with GRU, LSTM or a Gaussian policy, and recurrent DQN). The feature and interval bandits of `bandit` save and load their whole state (see [bandits](bandits.md#saving)). Each has the same three functions: `Config.CheckpointEvery` with `Config.OnCheckpoint`, `Train`/`Resume`, and `ReadCheckpoint`. The examples below use `pg`; the others differ only in the package name.
 
 ## Use
 
@@ -73,6 +73,16 @@ A checkpoint written before the controller state was saved holds only the multip
 
 The replay log is saved with its positions and its contents, so a resumed run samples the same transitions. The `Resume` check of the configuration refuses a checkpoint from a different network shape, a different buffer size, a different replay kind or a different learner kind.
 
+## What ars, offline and recurrent hold (v0.39)
+
+Each has `CheckpointEvery` and `OnCheckpoint` in its configuration, a `Resume` next to its training function, and a checkpoint type with `Write` and a reader, as `pg` does.
+
+- `ars` (`ars.Resume`, `ars.ReadCheckpoint`): the policy, the running statistics of the observations (count, sums and sums of squares), the random source and the counters, taken after an iteration. Every episode of an iteration ends inside it and the next starts from a reset drawn from the random source, so no environment state is needed; the number of workers may differ on resume.
+- `offline` (`ResumeBehaviourCloning`, `ResumeDiscrete`, `ResumeContinuousIQL`, `ResumeMARWIL`, one `offline.Checkpoint` type with a `Kind`): every network of the learner, targets included, the optimizer state of each, the random source, the step count and, for MARWIL, the running scale of the advantages. A checkpoint is taken after a gradient step and resumes on the same log. BCQ fits its behaviour model again before it resumes; that fit depends only on the seed and the log.
+- `recurrent` (`Resume` and `ResumeDQN`): the parameter tensors of every cell, the Adam state of each, the log standard deviations of a Gaussian policy with their optimizer, the returns, the counters and the random source; recurrent DQN also its target network and the stored episodes of its replay. Recurrent PPO takes a checkpoint after an update, recurrent DQN after an episode and its updates; both start the next episode from a reset, so no environment state is needed.
+
+`pg.Config.Intrinsic` (the intrinsic value head of v0.39) is refused together with `CheckpointEvery` and with `Resume`: its critic is not part of the checkpoint yet.
+
 ## Normalization
 
 `pg.Checkpoint` does not contain the statistics of `env.NormalizeObs`. Save them with `ObsStats.Write` next to the checkpoint and give the loaded statistics to the wrapper when you resume. See [normalization](normalization.md).
@@ -89,13 +99,17 @@ Each of them also has a table test that changes one field of a valid checkpoint 
 
 The same property holds for the constrained runs of `pg` and `sac` with the PID controller (`TestPIDConstrainedRunResumesExactly`, `TestPIDCheckpointResumesExactly`; a mutation that restores the controller from the multiplier alone makes them fail), for multi-discrete PPO, A2C and TRPO (`TestMultiDiscreteResumeMatchesUninterruptedRun`) and for branching DQN (`TestBranchingResumeMatchesUninterruptedRun`, with checkpoints inside episodes; mutations of the episode return, the exploration source and the observation make it fail).
 
+## Gate for ars, offline and recurrent (v0.39)
+
+The same property as for the others: a run resumed from any of its checkpoints, after a write and a read, gives the same networks bit for bit as the run that never stopped, and so does the run without checkpoints. `ars` on a linear cart-pole and a pendulum with a hidden layer, resumed with three workers instead of one; `offline` for each of its eight learners (behaviour cloning on discrete and Box actions, CQL, IQL, BCQ, continuous IQL, MARWIL on both); `recurrent` for a GRU and an LSTM on cart-pole, a Gaussian LSTM on the delayed target, and recurrent DQN with a GRU and an LSTM on a grid, with checkpoints before and after the warm-up and a replay that has already dropped episodes. Each has a table test of corrupt or mismatched fields. A mutation that leaves the random source of ARS or the oldest stored episode of recurrent DQN out of the restore makes the resume tests fail.
+
 ## Stored formats
 
 Every saved format has a read test against a file stored in the repository
 (`*/testdata/formats/`), written once by the version that introduced the
 format: the checkpoints of `pg` (plain, constrained, multi-discrete, gSDE),
 `dqn` (plain, every option, branching), `sac` (plain, quantile ensemble, REDQ, constraint) and
-`td3`; saved bandit learners and agents; observation statistics; transition
+`td3`; of `ars`, the eight `offline` learners and `recurrent` (GRU, LSTM, Gaussian, recurrent DQN); saved bandit learners (the shared LinUCB, the neural-linear model and the interval bandit too) and agents; observation statistics; transition
 logs; and networks in the JSON and ONNX forms of `export`. The test reads the
 stored file with the current reader, checks the fields, resumes or rebuilds
 from it, and compares the outputs on fixed probe inputs with the outputs
@@ -118,4 +132,5 @@ the 1.0 readers must load the files of the last 0.x version.
 
 - Resuming in the middle of a rollout, or in the middle of an episode without an environment snapshot (the episode starts again).
 - Saving the normalization statistics inside the checkpoint.
-- Checkpoints for the recurrent policies (`recurrent`), ARS and the offline learners.
+- Checkpoints for `async`: its actors run concurrently, so its runs are not reproducible, and a checkpoint could not make a resumed run equal to an uninterrupted one.
+- Checkpoints with `pg.Config.Intrinsic`.

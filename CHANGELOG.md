@@ -3,6 +3,30 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] v0.39.0
 
+### Added
+- **Checkpoints for the remaining learners**, with the same exactness as the
+  others and stored format v1: `ars.Resume`; `offline.ResumeBehaviourCloning`,
+  `ResumeDiscrete`, `ResumeContinuousIQL` and `ResumeMARWIL` with one
+  `offline.Checkpoint`; `recurrent.Resume` (GRU, LSTM, Gaussian) and
+  `recurrent.ResumeDQN` with the sequence replay.
+- **Saving the feature and interval bandits:** `SharedLinUCB.Write`,
+  `NeuralLinear.Write` and `Interval.Write` with `bandit.ReadSharedLinUCB`,
+  `ReadNeuralLinear` and `ReadInterval`; a read learner continues exactly.
+- **Intrinsic value head (experimental):** `pg.Config.Intrinsic` gives PPO,
+  A2C and TRPO a second critic for an intrinsic reward with its own discount;
+  `rnd.WrapIntrinsic` reports the bonus apart through the new
+  `env.IntrinsicReporter`. Not better than the added bonus on the development
+  seeds, so no gate claims it.
+- **Experimental marks** in the documentation of `sac.Config.CrossQ` and
+  `Quantiles`, `pg.Config.GSDE` and package `rnd`.
+
+### Changed
+- The ope sequential gate and the observation-normalization gate are version
+  2 under method 2 (seeds 101 to 110), both met; the main learners' gates are
+  met on linux/amd64 too. See [docs/gates.md](docs/gates.md).
+- The offline learners copy into their target networks in place instead of
+  cloning them; the results are unchanged.
+
 ### Removed
 - **`gail`**, with `examples/gail` and its guide. Without a gradient penalty on
   the discriminator, which needs second derivatives that gopher-learn will not

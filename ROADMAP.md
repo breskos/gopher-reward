@@ -52,7 +52,7 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | v0.36.0 | Random network distillation for exploration | done: `rnd` with `DecaySteps` and `envs.SparseGrid`; gate version 2 met at the margin (7 of 10 seeds reach the goal; the bonus finds it sooner, 0.80 [0.52, 1.00]) |
 | v0.37.0 | State-dependent exploration for Gaussian policies | done: `pg.Config.GSDE`; gradients checked, pendulum gate met (IQM −173); not better than the default (−159), reported |
 | v0.38.0 | One shape for every learner | done: `Train(ctx, env, Config)` with `Config.Progress`, `Result.Policy()`, `ErrConfig`, `Write`/`Read` and `Save`/`Load`; the proposals of the API review |
-| v0.39.0 | gopher-learn v1.0; CrossQ with batch normalization | in progress: GAIL removed; waits for gopher-learn v1.0 |
+| v0.39.0 | gopher-learn v1.0; CrossQ with batch normalization; checkpoints for every learner but async | in progress: GAIL removed, checkpoints done; waits for gopher-learn v1.0 |
 | v1.0.0 | Stable API | planned after v0.39.0; no version is 1.0 until the breakdown is done |
 
 Performance and efficiency are gates of every version, not only of v0.15: each new algorithm comes with an allocation check per step and a benchmark in `bench_test.go` (see v0.15).
@@ -433,6 +433,7 @@ Goal: exploration noise that depends on the state, not one fixed noise per dimen
 ## v0.39.0 — gopher-learn v1.0
 
 - **Done:** GAIL removed (package, example, guide). Without a gradient penalty on the discriminator, which needs second derivatives that gopher-learn will not provide, it stayed unstable across seeds. Its results stay in [docs/gates.md](docs/gates.md) and in the v0.18 section above.
+- **Done:** checkpoints for ARS, every offline learner and the recurrent PPO and DQN; saving the feature and interval bandits; the experimental intrinsic value head (`pg.Config.Intrinsic`, `rnd.WrapIntrinsic`), with no gate since it was not better on the development seeds; the ope and normalization gates under method 2; the main learners' gates on linux/amd64.
 - **Planned:** `go.mod` on gopher-learn v1.0; CrossQ with batch normalization as in the paper, and a version 3 of its gate, declared before it runs, on fresh seeds.
 
 ## v1.0.0 — Stable API

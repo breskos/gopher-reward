@@ -44,6 +44,16 @@ Zero values take the defaults:
 
 `Config.TotalSteps` is required. Everything else can be left out.
 
+`Config.Intrinsic` (v0.39, experimental) adds a second critic for an
+intrinsic reward, which the environment reports through
+`env.IntrinsicReporter` (as `rnd.WrapIntrinsic` does): its returns use their
+own discount, `Intrinsic.Gamma` (default 0.99), and do not stop at an
+episode's end unless `Intrinsic.Episodic` is set, and the advantage is the
+task's plus `Intrinsic.Coef` (default 0.5) times the intrinsic one.
+`Iteration.Intrinsic` is the mean intrinsic reward of the rollout. A run with
+it takes no checkpoints; see [exploration](exploration.md#random-network-distillation-rnd)
+for what it gave on the sparse grid.
+
 ## Continuous actions
 
 With a `space.Box` action space, `pg.Train` learns a Gaussian policy: the network outputs the mean and the log standard deviation of each action dimension, the action is sampled from that Gaussian, and the value sent to the environment is clipped to the bounds of the Box. The log-probability and the gradient use the sampled action before clipping, so the clipping does not bias the update. The log standard deviation is kept in [−5, 2]; outside that range its gradient is zero.

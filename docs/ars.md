@@ -90,6 +90,10 @@ The problem is not one bad number. The method reached −200 on most seeds with 
 
 Not tested: a larger network did not improve on the tuning seeds in an earlier sweep (16 neurons, −203.6 against −201.3 with 8, at 6000 iterations), and the observation normalization was not varied.
 
+## Checkpoints
+
+`Config.CheckpointEvery` takes a checkpoint after every that many iterations and passes it to `OnCheckpoint`; `ars.Resume` continues from it with the same numbers as a run that never stopped, with any number of workers. See [checkpoints](checkpoints.md#what-ars-offline-and-recurrent-hold-v039).
+
 ## Allocations
 
 The budget test (`TestARSAllocationBudget`) counts about 4.3 allocations per environment step on one processor, from the observation normalization and the network evaluation. The budget is 7.

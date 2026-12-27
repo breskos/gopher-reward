@@ -28,6 +28,12 @@ type BCConfig struct {
 	// Progress, when not nil, is called every ReportEvery gradient steps and
 	// after the last.
 	Progress func(Iteration)
+	// CheckpointEvery, when positive, takes a checkpoint after every that many
+	// gradient steps and passes it to OnCheckpoint. ResumeBehaviourCloning continues the run.
+	CheckpointEvery int
+	// OnCheckpoint receives the checkpoints; an error it returns ends the run
+	// and is returned. It must be set when CheckpointEvery is positive.
+	OnCheckpoint func(*Checkpoint) error
 }
 
 // Cloned is a policy copied from the log. For discrete actions it holds the
@@ -45,6 +51,20 @@ type Cloned struct {
 // (discrete: cross-entropy) or least squares (Box). It is the baseline of the
 // offline algorithms: a learned value has to beat it on the same log.
 func BehaviourCloning(ctx context.Context, data []transition.Transition, as space.Space, cfg BCConfig) (*Cloned, error) {
+	return behaviourCloning(ctx, data, as, cfg, nil)
+}
+
+// ResumeBehaviourCloning continues the run of the checkpoint on the same log with
+// the same configuration, and gives the same policy as a run that was never
+// interrupted.
+func ResumeBehaviourCloning(ctx context.Context, data []transition.Transition, as space.Space, cfg BCConfig, from *Checkpoint) (*Cloned, error) {
+	if from == nil {
+		return nil, errors.New("offline: a resume needs a checkpoint; use BehaviourCloning to start a run")
+	}
+	return behaviourCloning(ctx, data, as, cfg, from)
+}
+
+func behaviourCloning(ctx context.Context, data []transition.Transition, as space.Space, cfg BCConfig, from *Checkpoint) (*Cloned, error) {
 	if cfg.TotalSteps == 0 {
 		cfg.TotalSteps = 5000
 	}
@@ -56,7 +76,15 @@ func BehaviourCloning(ctx context.Context, data []transition.Transition, as spac
 	if cfg.TotalSteps < 1 || cfg.BatchSize < 1 || !(cfg.LearningRate > 0) {
 		return nil, cfgerr.Wrap(ErrConfig, errors.New("offline: TotalSteps, BatchSize and LearningRate must be positive; set them to the number of updates, the minibatch size and the step size"))
 	}
-	rng := rand.New(rand.NewPCG(cfg.Seed, 11))
+	if err := checkCheckpoints(cfg.CheckpointEvery, cfg.OnCheckpoint); err != nil {
+		return nil, cfgerr.Wrap(ErrConfig, err)
+	}
+	src := rand.NewPCG(cfg.Seed, 11)
+	rng := rand.New(src)
+	start := func(kind string, net *nn.Network, step *nn.Step) (*session, error) {
+		return newSession(kind, cfg.TotalSteps, cfg.Progress, cfg.CheckpointEvery, cfg.OnCheckpoint, src, from,
+			[]*nn.Network{net}, []*nn.Step{step}, nil)
+	}
 	switch s := as.(type) {
 	case space.Discrete:
 		d, err := checkDiscrete(data, s.N())
@@ -68,7 +96,11 @@ func BehaviourCloning(ctx context.Context, data []transition.Transition, as spac
 			return nil, err
 		}
 		step := newStep(cfg, rng)
-		for range steps(cfg.TotalSteps, cfg.Progress) {
+		ses, err := start("bc-discrete", net, &step)
+		if err != nil {
+			return nil, err
+		}
+		for range ses.each() {
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
@@ -91,6 +123,9 @@ func BehaviourCloning(ctx context.Context, data []transition.Transition, as spac
 				return nil, fmt.Errorf("offline: behaviour cloning: %w", err)
 			}
 		}
+		if ses.err != nil {
+			return nil, ses.err
+		}
 		return &Cloned{Net: net, discrete: true}, nil
 	case space.Box:
 		dim := s.Dim()
@@ -103,7 +138,11 @@ func BehaviourCloning(ctx context.Context, data []transition.Transition, as spac
 			return nil, err
 		}
 		step := newStep(cfg, rng)
-		for range steps(cfg.TotalSteps, cfg.Progress) {
+		ses, err := start("bc-box", net, &step)
+		if err != nil {
+			return nil, err
+		}
+		for range ses.each() {
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
@@ -125,6 +164,9 @@ func BehaviourCloning(ctx context.Context, data []transition.Transition, as spac
 			if _, err := net.TrainBatchGradient(xs, grad, step); err != nil {
 				return nil, fmt.Errorf("offline: behaviour cloning: %w", err)
 			}
+		}
+		if ses.err != nil {
+			return nil, ses.err
 		}
 		return &Cloned{Net: net, low: s.Low(), high: s.High()}, nil
 	default:

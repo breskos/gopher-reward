@@ -55,6 +55,12 @@ type DiscreteConfig struct {
 	// Progress, when not nil, is called every ReportEvery gradient steps and
 	// after the last.
 	Progress func(Iteration)
+	// CheckpointEvery, when positive, takes a checkpoint after every that many
+	// gradient steps and passes it to OnCheckpoint. ResumeDiscrete continues the run.
+	CheckpointEvery int
+	// OnCheckpoint receives the checkpoints; an error it returns ends the run
+	// and is returned. It must be set when CheckpointEvery is positive.
+	OnCheckpoint func(*Checkpoint) error
 }
 
 // DiscreteResult holds a learned discrete policy.
@@ -74,6 +80,21 @@ func (r *DiscreteResult) Policy() eval.Policy { return r.act }
 // TrainDiscrete learns a policy for discrete actions from the log alone. Every
 // algorithm returns a policy; the chosen one is named in the config.
 func TrainDiscrete(ctx context.Context, data []transition.Transition, n int, cfg DiscreteConfig) (*DiscreteResult, error) {
+	return trainDiscrete(ctx, data, n, cfg, nil)
+}
+
+// ResumeDiscrete continues the run of the checkpoint on the same log with the
+// same configuration, and gives the same result as a run that was never
+// interrupted. A BCQ run fits its behaviour model again first; that fit is a
+// pure function of the seed.
+func ResumeDiscrete(ctx context.Context, data []transition.Transition, n int, cfg DiscreteConfig, from *Checkpoint) (*DiscreteResult, error) {
+	if from == nil {
+		return nil, errors.New("offline: a resume needs a checkpoint; use TrainDiscrete to start a run")
+	}
+	return trainDiscrete(ctx, data, n, cfg, from)
+}
+
+func trainDiscrete(ctx context.Context, data []transition.Transition, n int, cfg DiscreteConfig, from *Checkpoint) (*DiscreteResult, error) {
 	cfg, err := cfg.withDefaults()
 	if err != nil {
 		return nil, cfgerr.Wrap(ErrConfig, err)
@@ -82,16 +103,23 @@ func TrainDiscrete(ctx context.Context, data []transition.Transition, n int, cfg
 	if err != nil {
 		return nil, err
 	}
-	rng := rand.New(rand.NewPCG(cfg.Seed, 11))
+	src := rand.NewPCG(cfg.Seed, 11)
+	rng := rand.New(src)
+	start := func(kind string, nets []*nn.Network, steps []*nn.Step) (*session, error) {
+		return newSession(kind, cfg.TotalSteps, cfg.Progress, cfg.CheckpointEvery, cfg.OnCheckpoint, src, from, nets, steps, nil)
+	}
 	switch cfg.Algorithm {
 	case CQL:
-		return trainCQL(ctx, data, d, n, cfg, rng)
+		return trainCQL(ctx, data, d, n, cfg, rng, start)
 	case IQL:
-		return trainIQL(ctx, data, d, n, cfg, rng)
+		return trainIQL(ctx, data, d, n, cfg, rng, start)
 	default:
-		return trainBCQ(ctx, data, n, cfg, rng)
+		return trainBCQ(ctx, data, n, cfg, rng, start)
 	}
 }
+
+// starter returns the session of a learner with its networks and steps.
+type starter func(kind string, nets []*nn.Network, steps []*nn.Step) (*session, error)
 
 // tdTargets returns the targets of the batch: the reward, plus the discounted
 // value of the next state from next (which maps a state to its value estimate)
@@ -112,7 +140,7 @@ func tdTargets(data []transition.Transition, idx []int, gamma float64, next func
 // trainCQL minimizes the squared TD error on the logged action plus
 // α·(logsumexp of the values over all actions − the value of the logged action),
 // which pushes down the values of the actions the log does not show.
-func trainCQL(ctx context.Context, data []transition.Transition, d, n int, cfg DiscreteConfig, rng *rand.Rand) (*DiscreteResult, error) {
+func trainCQL(ctx context.Context, data []transition.Transition, d, n int, cfg DiscreteConfig, rng *rand.Rand, start starter) (*DiscreteResult, error) {
 	q, err := newNet(d, cfg.Hidden, n, rng)
 	if err != nil {
 		return nil, err
@@ -120,7 +148,11 @@ func trainCQL(ctx context.Context, data []transition.Transition, d, n int, cfg D
 	target := q.Clone()
 	step := stepOf(cfg, rng)
 	alpha := cfg.CQLAlpha
-	for s := range steps(cfg.TotalSteps, cfg.Progress) {
+	ses, err := start("cql", []*nn.Network{q, target}, []*nn.Step{&step})
+	if err != nil {
+		return nil, err
+	}
+	for s := range ses.each() {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -145,8 +177,11 @@ func trainCQL(ctx context.Context, data []transition.Transition, d, n int, cfg D
 			return nil, fmt.Errorf("offline: cql: %w", err)
 		}
 		if (s+1)%cfg.TargetEvery == 0 {
-			target = q.Clone()
+			must.OK(copyInto(target, q)) // the same shape: target is a clone of q
 		}
+	}
+	if ses.err != nil {
+		return nil, ses.err
 	}
 	return &DiscreteResult{Q: q, act: greedyPolicy(q), Steps: cfg.TotalSteps}, nil
 }
@@ -155,7 +190,7 @@ func trainCQL(ctx context.Context, data []transition.Transition, d, n int, cfg D
 // on the target values of the logged actions, an action value Q(s,a) by the TD
 // error towards r + γV(s'), and a policy by advantage-weighted maximum likelihood
 // with weights exp(β(Q − V)), capped at 100 (Kostrikov et al., 2022).
-func trainIQL(ctx context.Context, data []transition.Transition, d, n int, cfg DiscreteConfig, rng *rand.Rand) (*DiscreteResult, error) {
+func trainIQL(ctx context.Context, data []transition.Transition, d, n int, cfg DiscreteConfig, rng *rand.Rand, start starter) (*DiscreteResult, error) {
 	q, err := newNet(d, cfg.Hidden, n, rng)
 	if err != nil {
 		return nil, err
@@ -167,7 +202,11 @@ func trainIQL(ctx context.Context, data []transition.Transition, d, n int, cfg D
 	must.OK(err)
 	stepQ, stepV, stepPi := stepOf(cfg, rng), stepOf(cfg, rng), stepOf(cfg, rng)
 	tau := cfg.Expectile
-	for s := range steps(cfg.TotalSteps, cfg.Progress) {
+	ses, err := start("iql", []*nn.Network{q, qt, v, pi}, []*nn.Step{&stepQ, &stepV, &stepPi})
+	if err != nil {
+		return nil, err
+	}
+	for s := range ses.each() {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -209,7 +248,7 @@ func trainIQL(ctx context.Context, data []transition.Transition, d, n int, cfg D
 			return nil, fmt.Errorf("offline: iql q: %w", err)
 		}
 		if (s+1)%cfg.TargetEvery == 0 {
-			qt = q.Clone()
+			must.OK(copyInto(qt, q)) // the same shape: qt is a clone of q
 		}
 
 		// Policy: maximum likelihood of the logged actions, weighted by their advantage.
@@ -232,6 +271,9 @@ func trainIQL(ctx context.Context, data []transition.Transition, d, n int, cfg D
 			return nil, fmt.Errorf("offline: iql policy: %w", err)
 		}
 	}
+	if ses.err != nil {
+		return nil, ses.err
+	}
 	return &DiscreteResult{Q: q, act: greedyPolicy(pi), Steps: cfg.TotalSteps}, nil
 }
 
@@ -239,7 +281,7 @@ func trainIQL(ctx context.Context, data []transition.Transition, d, n int, cfg D
 // the actions it makes plausible: those whose probability is at least the
 // threshold share of the most probable one. Decisions are restricted in the same
 // way (Fujimoto et al., 2019).
-func trainBCQ(ctx context.Context, data []transition.Transition, n int, cfg DiscreteConfig, rng *rand.Rand) (*DiscreteResult, error) {
+func trainBCQ(ctx context.Context, data []transition.Transition, n int, cfg DiscreteConfig, rng *rand.Rand, start starter) (*DiscreteResult, error) {
 	actions, err := space.NewDiscrete(n) // n >= 2 was checked by TrainDiscrete
 	must.OK(err)
 	bc, err := BehaviourCloning(ctx, data, actions, BCConfig{
@@ -253,7 +295,11 @@ func trainBCQ(ctx context.Context, data []transition.Transition, n int, cfg Disc
 	must.OK(err)
 	target := q.Clone()
 	step := stepOf(cfg, rng)
-	for s := range steps(cfg.TotalSteps, cfg.Progress) {
+	ses, err := start("bcq", []*nn.Network{q, target}, []*nn.Step{&step})
+	if err != nil {
+		return nil, err
+	}
+	for s := range ses.each() {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -281,7 +327,7 @@ func trainBCQ(ctx context.Context, data []transition.Transition, n int, cfg Disc
 			return nil, fmt.Errorf("offline: bcq: %w", err)
 		}
 		if (s+1)%cfg.TargetEvery == 0 {
-			target = q.Clone()
+			must.OK(copyInto(target, q)) // the same shape: target is a clone of q
 		}
 	}
 	policy := func(obs []float64) []float64 {
@@ -298,6 +344,9 @@ func trainBCQ(ctx context.Context, data []transition.Transition, n int, cfg Disc
 			}
 		}
 		return []float64{float64(best)}
+	}
+	if ses.err != nil {
+		return nil, ses.err
 	}
 	return &DiscreteResult{Q: q, act: policy, Steps: cfg.TotalSteps}, nil
 }
@@ -351,6 +400,9 @@ func (c DiscreteConfig) withDefaults() (DiscreteConfig, error) {
 	defaultInt(&c.BatchSize, 128)
 	defaultInt(&c.TotalSteps, 20_000)
 	defaultInt(&c.TargetEvery, 200)
+	if err := checkCheckpoints(c.CheckpointEvery, c.OnCheckpoint); err != nil {
+		return c, err
+	}
 	defaultFloat(&c.CQLAlpha, 1)
 	defaultFloat(&c.Expectile, 0.7)
 	defaultFloat(&c.Temperature, 3)

@@ -154,11 +154,21 @@ func (g *GRU) output(h []float64) []float64 {
 
 // Forward runs the GRU over the observations of one episode from the zero
 // state and keeps what BPTT needs.
-func (g *GRU) Forward(xs [][]float64) (*Trace, error) {
+func (g *GRU) Forward(xs [][]float64) (*Trace, error) { return g.forwardFrom(nil, xs) }
+
+// forwardFrom is Forward from the state s; nil is the zero state. No gradient
+// flows into s.
+func (g *GRU) forwardFrom(s State, xs [][]float64) (*Trace, error) {
 	H := g.Hidden
 	steps := make([]cache, len(xs))
 	out := make([][]float64, len(xs))
 	h := make([]float64, H)
+	if s != nil {
+		if len(s) != H {
+			return nil, fmt.Errorf("recurrent: start state has %d values, want %d", len(s), H)
+		}
+		copy(h, s)
+	}
 	// One buffer holds the gates and states of every step: z, r, c, h in turn.
 	buf := make([]float64, len(xs)*4*H)
 	for k, x := range xs {

@@ -148,8 +148,15 @@ func (l *LSTM) Step(s State, x []float64) ([]float64, State, error) {
 
 // Forward runs the LSTM over the observations of one episode from the zero state
 // and keeps what BPTT needs.
-func (l *LSTM) Forward(xs [][]float64) (*Trace, error) {
+func (l *LSTM) Forward(xs [][]float64) (*Trace, error) { return l.forwardFrom(nil, xs) }
+
+// forwardFrom is Forward from the state s (the hidden state, then the cell
+// state); nil is the zero state. No gradient flows into s.
+func (l *LSTM) forwardFrom(s State, xs [][]float64) (*Trace, error) {
 	H := l.Hidden
+	if s != nil && len(s) != 2*H {
+		return nil, fmt.Errorf("recurrent: start state has %d values, want %d", len(s), 2*H)
+	}
 	steps := make([]lcache, len(xs))
 	out := make([][]float64, len(xs))
 	// One buffer per episode: the gates and the cell state of every step (i, f, o,
@@ -158,6 +165,10 @@ func (l *LSTM) Forward(xs [][]float64) (*Trace, error) {
 	hidden := make([]float64, len(xs)*H)
 	h := make([]float64, H)
 	c := make([]float64, H)
+	if s != nil {
+		copy(h, s[:H])
+		copy(c, s[H:])
+	}
 	for t, x := range xs {
 		if len(x) != l.In {
 			return nil, fmt.Errorf("recurrent: observation %d has %d values, want %d; the cell was built for another observation size", t, len(x), l.In)

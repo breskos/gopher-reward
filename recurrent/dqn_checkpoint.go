@@ -39,12 +39,14 @@ type DQNCheckpoint struct {
 
 // StoredEpisode is one episode of the replay of TrainDQN: Obs has one
 // observation more than Actions and Rewards, the last one after the final
-// step; Terminal reports that the episode ended in a terminal state.
+// step; Terminal reports that the episode ended in a terminal state. States
+// holds, with DQNConfig.StoredState, the recurrent state before every step.
 type StoredEpisode struct {
 	Obs      [][]float64 `json:"obs"`
 	Actions  []int       `json:"actions"`
 	Rewards  []float64   `json:"rewards"`
 	Terminal bool        `json:"terminal,omitempty"`
+	States   [][]float64 `json:"states,omitempty"`
 }
 
 // Write stores the checkpoint as JSON.
@@ -89,7 +91,11 @@ func (r dqnRun) checkpoint() *DQNCheckpoint {
 		Online: tensorsOf(r.online), Target: tensorsOf(r.target), Opt: adamOf(r.opt),
 	}
 	for _, ep := range *r.buffer {
-		c.Replay = append(c.Replay, StoredEpisode{Obs: ep.obs, Actions: ep.actions, Rewards: ep.rewards, Terminal: ep.terminal})
+		se := StoredEpisode{Obs: ep.obs, Actions: ep.actions, Rewards: ep.rewards, Terminal: ep.terminal}
+		for _, st := range ep.states {
+			se.States = append(se.States, st)
+		}
+		c.Replay = append(c.Replay, se)
 	}
 	// A PCG always marshals.
 	c.Rng, _ = r.src.MarshalBinary()
@@ -128,7 +134,21 @@ func (r dqnRun) restore(c *DQNCheckpoint, cfg DQNConfig, actions int) error {
 				return fmt.Errorf("recurrent: stored episode %d has action %d of %d", i, a, actions)
 			}
 		}
-		buffer = append(buffer, storedEpisode{obs: ep.Obs, actions: ep.Actions, rewards: ep.Rewards, terminal: ep.Terminal})
+		se := storedEpisode{obs: ep.Obs, actions: ep.Actions, rewards: ep.Rewards, terminal: ep.Terminal}
+		if cfg.StoredState {
+			if len(ep.States) != len(ep.Actions) {
+				return fmt.Errorf("recurrent: stored episode %d has %d recurrent states for %d steps; StoredState needs one per step (a run without StoredState stores none)", i, len(ep.States), len(ep.Actions))
+			}
+			for _, st := range ep.States {
+				if len(st) != r.online.stateSize() {
+					return fmt.Errorf("recurrent: stored episode %d has a recurrent state of size %d, the cell has %d", i, len(st), r.online.stateSize())
+				}
+				se.states = append(se.states, State(st))
+			}
+		} else if len(ep.States) > 0 {
+			return fmt.Errorf("recurrent: stored episode %d has recurrent states, but StoredState is off; resume with the config the run was started with", i)
+		}
+		buffer = append(buffer, se)
 	}
 	if err := r.src.UnmarshalBinary(c.Rng); err != nil {
 		return fmt.Errorf("recurrent: checkpoint random source: %w", err)

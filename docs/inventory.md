@@ -27,7 +27,7 @@ Numbers are from one run on darwin/arm64, Go 1.24. Tests counts are the `Test`, 
 | `recurrent` | GRU and LSTM policies for PPO; recurrent DQN with sequence replay, from a zero or the stored state; checkpoints | 42 | 96.5 % | [temporal](temporal.md) |
 | `rnd` | Random network distillation: an exploration bonus for any learner; the bonus reported apart for an intrinsic value head | 9 | 98.5 % | [exploration](exploration.md) |
 | `rollout` | Rollout buffer, generalized advantage estimation | 11 | 95.2 % | [policy gradients](policy-gradients.md) |
-| `sac` | Soft actor-critic: two critics, TQC, CrossQ, REDQ, learned temperature, discrete variant; Lagrangian constraints, one or several; checkpoints | 77 | 95.6 % | [sac](sac.md), [constraints](constraints.md), [checkpoints](checkpoints.md) |
+| `sac` | Soft actor-critic: two critics, TQC, CrossQ (layer or batch normalization), REDQ, learned temperature, discrete variant; Lagrangian constraints, one or several; checkpoints | 77 | 95.6 % | [sac](sac.md), [constraints](constraints.md), [checkpoints](checkpoints.md) |
 | `space` | Discrete, Box, MultiDiscrete, MultiBinary, Dict, Tuple | 22 | 100.0 % | [spaces](spaces.md) |
 | `stats` | Interquartile mean, bootstrap intervals, performance profiles, probability of improvement | 19 | 100.0 % | [stats](stats.md) |
 | `td3` | TD3, DDPG, offline TD3 and TD3+BC; relabelling; checkpoints | 31 | 97.0 % | [td3](td3.md), [checkpoints](checkpoints.md) |
@@ -78,7 +78,7 @@ A gate is a declared check with a threshold fixed before the run; the method and
 | v0.40 | Tuned cart-pole configuration against the default | met (0.90 [0.70, 1.00]; IQM 466 against 142; one seed below the default) |
 | v0.41 | NeuralUCB on the bump task | met (IQM 0.997, every seed) |
 | method 2 | PPO, A2C, TRPO (two tasks), observation offset, DQN, `KeepBest`, branching DQN, TD3, DDPG, SAC | met (DQN at the margin) |
-| method 2 | CrossQ faster than SAC | not met (0.74 [0.48, 0.95]) |
+| method 2 | CrossQ faster than SAC | version 2 (layer norm) not met (0.74 [0.48, 0.95]); version 3 (batch norm, v0.41, seeds 111 to 120) met (0.99 [0.97, 1.00], every seed) |
 | method 2 | HER, ARS | HER (four gates) and ARS on the pendulum met; ARS on cart-pole not met in version 2 (a bug, fixed), met in version 3 on the seeds 111 to 120 |
 
 ## Test kinds

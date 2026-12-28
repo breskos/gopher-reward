@@ -52,9 +52,10 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | v0.36.0 | Random network distillation for exploration | done: `rnd` with `DecaySteps` and `envs.SparseGrid`; gate version 2 met at the margin (7 of 10 seeds reach the goal; the bonus finds it sooner, 0.80 [0.52, 1.00]) |
 | v0.37.0 | State-dependent exploration for Gaussian policies | done: `pg.Config.GSDE`; gradients checked, pendulum gate met (IQM −173); not better than the default (−159), reported |
 | v0.38.0 | One shape for every learner | done: `Train(ctx, env, Config)` with `Config.Progress`, `Result.Policy()`, `ErrConfig`, `Write`/`Read` and `Save`/`Load`; the proposals of the API review |
-| v0.39.0 | gopher-learn v1.0; CrossQ with batch normalization; checkpoints for every learner but async | in progress: GAIL removed, checkpoints done; waits for gopher-learn v1.0 |
+| v0.39.0 | gopher-learn v1.0; CrossQ with batch normalization; checkpoints for every learner but async | done: GAIL removed, checkpoints done; the gopher-learn work moved to v0.41 |
 | v0.40.0 | Work that needs no change in gopher-learn | done: C51 with its gate met (IQM 500, every seed); stored recurrent state (experimental); box actions for `async`; constraints for A2C and TRPO and several costs; the trunk-and-head learner and the log without per-sample allocations; tuned configurations for cart-pole and the grid goal, both gates met |
-| v1.0.0 | Stable API | planned after v0.39.0; no version is 1.0 until the breakdown is done |
+| v0.41.0 | gopher-learn v0.21: CrossQ with batch normalization, NeuralUCB, the worker pool | done: CrossQ with batch normalization, gate version 3 met (faster than SAC on every seed, 0.99 [0.97, 1.00]); NeuralUCB, gate met; ONNX reads batch normalization; no allocations from the worker pool |
+| v1.0.0 | Stable API | planned after v0.41.0, on gopher-learn v0.21.0; no version is 1.0 until the breakdown is done |
 
 Performance and efficiency are gates of every version, not only of v0.15: each new algorithm comes with an allocation check per step and a benchmark in `bench_test.go` (see v0.15).
 
@@ -255,7 +256,7 @@ This version is the release candidate of the documentation. The stable API comes
 
 - **Done since:** the error messages of the export reader and writer, the agent and bandit stores, `cmd/gopher-reward` and the use cases name the fix; the 22 example sets print their stored outputs; every package is at 95 % coverage in short mode; the race detector and the 32-bit checks pass.
 - **Done since, gates under method 2:** the gates of the main learners ran on the ten confirmation seeds; all are met except CrossQ against SAC (see [docs/gates.md](docs/gates.md)).
-- **External:** batch normalization in gopher-learn, for CrossQ as in the paper. The goroutine hand-offs of the batch arithmetic in gopher-learn's `nn` (for speed; see [docs/performance.md](docs/performance.md)).
+- **External, done with gopher-learn v0.21 (v0.41):** batch normalization in gopher-learn, for CrossQ as in the paper. The goroutine hand-offs of the batch arithmetic in gopher-learn's `nn` (for speed; see [docs/performance.md](docs/performance.md)).
 
 The complete list of what is open before a release is in [docs/open-items.md](docs/open-items.md).
 
@@ -429,13 +430,13 @@ Goal: exploration noise that depends on the state, not one fixed noise per dimen
 
 - **Done:** the proposals 2 to 9 of the [API review](docs/api-review.md): progress in the configuration of every learner, `Policy()` on every result, `eval.RunStateful` for recurrent policies, `ErrConfig` in every package with a configuration, `Write`/`Read` for streams and `Save`/`Load` for paths, `dqn.Config.Tau`, `TotalSteps` in `offline`, `ope.Probabilities` and `ope.FQE` with a context. No deprecated aliases, since nothing was released; the [change log](CHANGELOG.md) has the migration table.
 - **Done:** the gates that were not met were diagnosed. ARS and GAIL had bugs (a random start of the linear policy; a new Adam optimizer at every discriminator step), RND a design flaw (a constant positive bonus), the asynchronous gate tested a scenario the package is not for. Each is fixed and met in a new version on the seeds 111 to 120 ([gates](docs/gates.md)).
-- **Open:** CrossQ is not shown faster than SAC; the effect is about 10 % and needs batch norm in gopher-learn or more seeds.
+- **Open, closed in v0.41:** CrossQ was not shown faster than SAC with layer norm (about 10 %); with batch norm its gate version 3 is met.
 
-## v0.39.0 — gopher-learn v1.0
+## v0.39.0 — Checkpoints, GAIL removed
 
 - **Done:** GAIL removed (package, example, guide). Without a gradient penalty on the discriminator, which needs second derivatives that gopher-learn will not provide, it stayed unstable across seeds. Its results stay in [docs/gates.md](docs/gates.md) and in the v0.18 section above.
 - **Done:** checkpoints for ARS, every offline learner and the recurrent PPO and DQN; saving the feature and interval bandits; the experimental intrinsic value head (`pg.Config.Intrinsic`, `rnd.WrapIntrinsic`), with no gate since it was not better on the development seeds; the ope and normalization gates under method 2; the main learners' gates on linux/amd64.
-- **Planned:** `go.mod` on gopher-learn v1.0; CrossQ with batch normalization as in the paper, and a version 3 of its gate, declared before it runs, on fresh seeds.
+- **Moved to v0.41:** `go.mod` on gopher-learn (v0.21.0, not v1.0); CrossQ with batch normalization as in the paper, and a version 3 of its gate.
 
 ## v0.40.0 — Work that needs no change in gopher-learn
 
@@ -448,11 +449,21 @@ Built while gopher-learn works on v1.0.
 - **Done:** the trunk-and-head learner of DQN and `transition.Log.Append` without per-sample allocations (Rainbow 565 → 24.5 per step, same results bit for bit); the throughput did not change measurably. See [docs/performance.md](docs/performance.md#v040-the-trunk-and-head-learner-and-the-log).
 - **Done:** tuned configurations for cart-pole and the grid goal, the open item of v0.31. Both gates, declared before their runs, are **met**: on cart-pole at 20,000 steps an IQM of 466 against 142 (probability of improvement 0.90 [0.70, 1.00]; one seed ends below the default), on the grid goal a success rate of 0.993 against 0.43 to 0.74. A first cart-pole search was a selection of lucky seeds and is recorded as such. See [docs/tune.md](docs/tune.md#tuned-configurations).
 
+## v0.41.0 — gopher-learn v0.21
+
+gopher-learn v0.21.0 delivered what this module asked for: batch gradients, batch normalization with renormalization, parameter gradients and a persistent worker pool. The gradient penalty was not built, as announced, so GAIL stays removed.
+
+- **Done:** `go.mod` on gopher-learn v0.21.0; the results of every learner are the same bit for bit as with v0.15.
+- **Done:** CrossQ with batch normalization of the critics, as in the paper (`sac.Config.BatchNorm`): one batch of (s, a) and (s′, a′), the target from the batch's statistics without a gradient, the actor on the running statistics. **Gate version 3, met:** declared before the run on the seeds 111 to 120, CrossQ reaches −200 on the pendulum in fewer steps than SAC on every seed (medians 3,500 against 5,700; 0.99 [0.97, 1.00]). See [docs/sac.md](docs/sac.md#crossq-with-batch-normalization).
+- **Done:** NeuralUCB in `bandit`, with the bound on the gradient of all weights. **Gate met** (IQM 0.997 of the oracle over the last 500 rounds, every seed); over all rounds the neural-linear model earns more, reported. See [docs/bandits.md](docs/bandits.md#actions-described-by-features).
+- **Done:** `export` reads `BatchNormalization`; training allocates as much on twelve processors as on one (DQN 12.6 per step instead of 77.6), held by a test. See [docs/performance.md](docs/performance.md#v041-the-worker-pool-of-gopher-learn-v021).
+- **Decided:** v1.0 builds on gopher-learn v0.21.0, not v1.0 ([API review](docs/api-review.md)).
+
 ## v1.0.0 — Stable API
 
 - No breaking changes without a major version, from v1.0.0 on.
-- Review of every exported name and of the `Config` fields before the freeze: done in v0.38 ([API review](docs/api-review.md)); gopher-learn v1.0 is still open.
-- Experimental parts, with the open gates above, marked as such in their doc comments: done (`sac.Config.CrossQ` and `Quantiles`, `pg.Config.GSDE`, package `rnd`).
+- Review of every exported name and of the `Config` fields before the freeze: done in v0.38 ([API review](docs/api-review.md)); v1.0 builds on gopher-learn v0.21.0 (decided 2026-12-28).
+- Experimental parts, with the open gates above, marked as such in their doc comments: done (`sac.Config.CrossQ` without `BatchNorm`, `Quantiles`, `pg.Config.GSDE`, package `rnd`).
 - The changelog lists every breaking change since v0.1.0 with migration notes.
 - The benchmark comparison of v0.15 is current. The comparison stays outside the repository.
 

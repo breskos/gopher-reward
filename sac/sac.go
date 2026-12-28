@@ -104,8 +104,10 @@ type Config struct {
 	// critics themselves (see ensemble.go). Tau is not used. Without BatchNorm
 	// the critics use layer normalization, a deviation from the paper.
 	//
-	// Experimental: CrossQ with layer normalization is not shown to be faster
-	// than SAC (docs/gates.md); for the gate with BatchNorm see the guide.
+	// With BatchNorm, CrossQ reaches a return of −200 on the pendulum in fewer
+	// environment steps than SAC on every seed of its gate (docs/sac.md).
+	// Experimental without it: with layer normalization it is not shown to be
+	// faster.
 	CrossQ bool
 	// BatchNorm, with CrossQ, normalizes the critics with batch normalization as
 	// the paper does, in place of layer normalization: the critic of every update

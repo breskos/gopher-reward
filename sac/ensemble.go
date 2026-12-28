@@ -24,8 +24,9 @@ import (
 //
 // CrossQ (Bhatt et al. 2024): no target networks. The Bellman target comes from
 // the critics themselves, evaluated before their update. The paper normalizes the
-// critics with batch normalization; gopher-learn has layer normalization only, so
-// the critics here use layer normalization. This is a deviation from the paper.
+// critics with batch normalization; with Config.BatchNorm the critics here do too
+// (see updateBatchNorm). Without it they use layer normalization, a deviation
+// from the paper.
 
 // ensemble holds the critics and the settings of the ensemble variants.
 type ensemble struct {
@@ -65,7 +66,7 @@ func newEnsemble(cfg Config, pred *infer.Cache, actor *nn.Network, od, dim int,
 		c, err := nn.New(nn.Config{
 			Inputs: od + dim, Hidden: cfg.Hidden, Outputs: m,
 			HiddenActivation: nn.ReLU, OutputActivation: nn.Linear,
-			LayerNorm: cfg.CrossQ, Rand: netRng,
+			LayerNorm: cfg.CrossQ && cfg.BatchNorm == nil, BatchNorm: cfg.BatchNorm, Rand: netRng,
 		})
 		must.OK(err)
 		e.critics = append(e.critics, c)
@@ -87,10 +88,15 @@ func newStep(cfg Config, rng *rand.Rand) nn.Step {
 // update makes one gradient step on the critics and the actor for a batch and
 // returns the temperature statistic, as update does.
 func (e *ensemble) update(batch []transition.Transition, alpha float64) (updateStats, error) {
+	if e.cfg.BatchNorm != nil {
+		if err := e.updateBatchNorm(batch, alpha); err != nil {
+			return updateStats{}, err
+		}
+		return e.updateActor(batch, alpha)
+	}
 	n := len(batch)
 	dim := len(e.scale)
 	N, M := len(e.critics), e.quantiles
-	var stats updateStats
 	tgt := e.targets
 	if tgt == nil {
 		tgt = e.critics // CrossQ
@@ -170,9 +176,20 @@ func (e *ensemble) update(batch []transition.Transition, alpha float64) (updateS
 		}
 	}
 
-	// Actor: the policy follows the critics' value of the sampled action. TQC uses
-	// the mean over all quantiles of all critics, REDQ the mean of all critics,
-	// CrossQ the lowest critic.
+	return e.updateActor(batch, alpha)
+}
+
+// updateActor makes the gradient step of the actor. The policy follows the
+// critics' value of the sampled action: TQC uses the mean over all quantiles of
+// all critics, REDQ the mean of all critics, CrossQ the lowest critic. Critics
+// with batch normalization are read with their running statistics.
+func (e *ensemble) updateActor(batch []transition.Transition, alpha float64) (updateStats, error) {
+	n := len(batch)
+	dim := len(e.scale)
+	N, M := len(e.critics), e.quantiles
+	var stats updateStats
+	a := make([]float64, dim)
+	scratchU := make([]float64, dim)
 	states := make([][]float64, n)
 	eps := make([][]float64, n)
 	epsFlat := make([]float64, n*dim)
@@ -254,6 +271,80 @@ func (e *ensemble) update(batch []transition.Transition, alpha float64) (updateS
 		stats.dLogAlpha = -alpha * (mean + e.cfg.TargetEntropy)
 	}
 	return stats, nil
+}
+
+// updateBatchNorm makes the gradient step of CrossQ's critics with batch
+// normalization. Every critic sees one batch of 2n rows: the pairs (s, a) of the
+// sampled transitions, then the pairs (s', a') with a' drawn from the current
+// policy. Before any critic changes, each critic's values of the (s', a') rows
+// are taken with the statistics of that batch, as the training pass computes
+// them; the target of row i is r + γ·(min over the critics − α·log π(a'|s')),
+// or r for a terminal step. Each critic then trains on the squared error of its
+// (s, a) rows; the (s', a') rows get no gradient of their own but count in the
+// statistics. The gradient is doubled, because the network averages over 2n
+// rows and the loss is the mean over n.
+func (e *ensemble) updateBatchNorm(batch []transition.Transition, alpha float64) error {
+	n := len(batch)
+	dim := len(e.scale)
+	sd := len(batch[0].State)
+	width := sd + dim
+	a := make([]float64, dim)
+	scratchU := make([]float64, dim)
+	eps := make([]float64, dim)
+	flat := make([]float64, 2*n*width)
+	xs := make([][]float64, 2*n)
+	for i := range xs {
+		xs[i] = flat[i*width : (i+1)*width]
+	}
+	logp := make([]float64, n)
+	for i, t := range batch {
+		copy(xs[i], t.State)
+		copy(xs[i][sd:], t.Action)
+		y, err := e.pred.Predict(e.actor, t.NextState)
+		if err != nil {
+			return fmt.Errorf("sac: actor: %w", err)
+		}
+		normalInto(e.rng, eps)
+		logp[i] = squashInto(a, scratchU, y, eps, e.center, e.scale)
+		copy(xs[n+i], t.NextState)
+		copy(xs[n+i][sd:], a)
+	}
+	next := make([]float64, n) // the lowest critic value of (s', a')
+	for k, c := range e.critics {
+		_, _, err := c.BatchInputGradients(xs, func(ys, _ [][]float64) float64 {
+			for i := range n {
+				if v := ys[n+i][0]; k == 0 || v < next[i] {
+					next[i] = v
+				}
+			}
+			return 0
+		}, nn.BatchStatistics)
+		if err != nil {
+			return fmt.Errorf("sac: critic: %w", err)
+		}
+	}
+	target := make([]float64, n)
+	for i, t := range batch {
+		target[i] = t.Reward
+		if !t.Done {
+			target[i] += e.cfg.Gamma * (next[i] - alpha*logp[i])
+		}
+	}
+	for k, c := range e.critics {
+		_, err := c.TrainBatchGradients(xs, func(ys, dzs [][]float64) float64 {
+			var loss float64
+			for i := range n {
+				d := ys[i][0] - target[i]
+				dzs[i][0] = 2 * d
+				loss += d * d
+			}
+			return loss
+		}, e.steps[k])
+		if err != nil {
+			return fmt.Errorf("sac: critic: %w", err)
+		}
+	}
+	return nil
 }
 
 // targetSubset returns the target critics whose minimum forms a target: all of

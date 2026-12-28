@@ -6,6 +6,7 @@ import (
 	"math"
 	"testing"
 
+	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/env"
 	"github.com/breskos/gopher-reward/envs"
 	"github.com/breskos/gopher-reward/internal/formattest"
@@ -111,4 +112,12 @@ func TestStoredCheckpointFormatV1WithConstraints(t *testing.T) {
 	cfg := smallSAC(8)
 	cfg.Constraints = []Constraint{{Limit: 10, LearningRate: 0.05}, {Limit: 20, LearningRate: 0.05, KP: 0.1, Smoothing: 0.5}}
 	checkStoredSAC(t, "checkpoint-v1-constraints", mk, cfg)
+}
+
+func TestStoredCheckpointFormatV1WithCrossQBatchNorm(t *testing.T) {
+	mk := func() (env.Env, error) { return envs.NewPendulum(nil) }
+	cfg := smallSAC(9)
+	cfg.CrossQ, cfg.Beta1 = true, 0.5
+	cfg.BatchNorm = &nn.BatchNorm{Inputs: true, RMax: 3, DMax: 5, Warmup: 20}
+	checkStoredSAC(t, "checkpoint-v1-crossq-batchnorm", mk, cfg)
 }

@@ -434,6 +434,11 @@ func (c *Checkpoint) restore(e env.Env, cfg Config, dim int, s runState) (runSta
 		if len(critics) != len(ens.critics) {
 			return runState{}, fmt.Errorf("sac: checkpoint has %d critics, the config builds %d", len(critics), len(ens.critics))
 		}
+		for k, c := range critics {
+			if err := sameNormalization(c, ens.critics[k]); err != nil {
+				return runState{}, fmt.Errorf("sac: critic %d: %w", k, err)
+			}
+		}
 		ens.actorStep = actorStep
 		ens.critics, ens.steps, ens.targets = critics, steps, targets
 		if cfg.CrossQ {
@@ -449,6 +454,28 @@ func (c *Checkpoint) restore(e env.Env, cfg Config, dim int, s runState) (runSta
 	out.t1, out.t2 = targets[0], targets[1]
 	out.actorStep, out.step1, out.step2 = actorStep, steps[0], steps[1]
 	return out, nil
+}
+
+// sameNormalization checks that a restored network normalizes as the one the
+// config builds: layer normalization in the same layers, and batch
+// normalization in the same layers with the same settings.
+func sameNormalization(got, want *nn.Network) error {
+	if len(got.Layers) != len(want.Layers) {
+		return fmt.Errorf("%d layers, the config builds %d", len(got.Layers), len(want.Layers))
+	}
+	for i, l := range got.Layers {
+		w := want.Layers[i]
+		if l.Norm != w.Norm {
+			return fmt.Errorf("layer %d: layer normalization %v, the config has %v; resume with the config the run was started with", i, l.Norm, w.Norm)
+		}
+		if (l.Batch == nil) != (w.Batch == nil) {
+			return fmt.Errorf("layer %d: batch normalization %v, the config has %v; resume with the config the run was started with", i, l.Batch != nil, w.Batch != nil)
+		}
+		if l.Batch != nil && l.Batch.BatchNorm != w.Batch.BatchNorm {
+			return fmt.Errorf("layer %d: batch normalization %+v, the config has %+v", i, l.Batch.BatchNorm, w.Batch.BatchNorm)
+		}
+	}
+	return nil
 }
 
 // restoreExtraCost restores a constraint after the first.

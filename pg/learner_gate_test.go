@@ -131,3 +131,45 @@ func TestTRPOPendulumGate(t *testing.T) {
 	}
 	assertGate(t, scores, gate.Criterion{Name: "TRPO mean-action return on the pendulum", Threshold: -200})
 }
+
+// TestTRPOUnscaledPendulumGate is version 2 of the gate on the unscaled
+// pendulum, declared before its run under method 2 of docs/gates.md. Version 1
+// (method 1, 200,000 steps, the seeds 71 to 75) missed −200 on three of five
+// seeds (−220, −372, −202). Version 2 trains TRPO on the pendulum without
+// scaling its reward, with the critic on normalized returns
+// (Config.NormalizeValues), for 400,000 steps, rollouts of 2048 and hidden
+// layers 64 and 64, on the seeds gate.NextSeeds (111 to 120). The score is the
+// return of the mean action over the evaluation episodes; the gate passes when
+// the IQM is at least −200 and at least 70 % of the seeds are.
+//
+// Chosen on the development seeds 41 to 48: at 200,000 steps every seed
+// reached −200 (−151 to −186), at 400,000 every seed reached −150 to −162, at
+// 800,000 −150 to −156.
+func TestTRPOUnscaledPendulumGate(t *testing.T) {
+	if testing.Short() {
+		t.Skip("gate: trains ten policies, run without -short")
+	}
+	scores, err := gate.Run(gate.NextSeeds, func(seed uint64) (float64, error) {
+		pd, err := envs.NewPendulum(nil)
+		if err != nil {
+			return 0, err
+		}
+		res, err := Train(context.Background(), pd, Config{Method: TRPO, TotalSteps: 400_000, Rollout: 2048, Seed: seed, Hidden: []int{64, 64}, NormalizeValues: true})
+		if err != nil {
+			return 0, err
+		}
+		ev, err := envs.NewPendulum(nil)
+		if err != nil {
+			return 0, err
+		}
+		return evalReturn(ev, Mean(res.Actor, ev.ActionSpace().(space.Box)))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := gate.Judge(gate.NextSeeds, scores, gate.Criterion{Name: "TRPO mean-action return on the unscaled pendulum", Threshold: -200})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate.Assert(t, r)
+}

@@ -48,6 +48,8 @@ var examples = []example{
 	{"export", "export", nil},
 	{"constraints", "constraints", nil},
 	{"structured", "structured", nil},
+	{"crossq", "crossq", nil},
+	{"neural-bandit", "neural-bandit", nil},
 }
 
 // fatal reports an error and ends the program; tests replace it.

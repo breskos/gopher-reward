@@ -93,6 +93,8 @@ Seeds 61 to 84, never used before (24 runs, greedy mean over 20 episodes):
 
 Under method 2 ([gates](gates.md)), on the confirmation seeds 101 to 110 with 80,000 steps, double DQN with τ 0.01 meets its gate of 200 only at the margin (IQM 381, exactly seven of ten seeds; 101, 103 and 107 stay between 95 and 136), and `KeepBest` reaches 500 on every seed. Use `KeepBest` when the result must be reliable.
 
+More training does not cure the forgetting (v0.41, development seeds 41 to 48, same setting): 6 of 8 seeds reached 200 at 80,000 steps (IQM 442), 7 of 8 at 160,000 (IQM 500) and 4 of 8 at 320,000 (IQM 232). A longer run gives the network more chances to forget, so the gate was not given more budget; `KeepBest` is the remedy.
+
 The quality test checks seed 1 with the default setting and the threshold 200. The regression test `TestKeepBestAvoidsCollapse` checks seeds 61 and 62 with `KeepBest` and the threshold 200; it is skipped in short mode.
 
 ## Prioritized replay
@@ -159,7 +161,7 @@ cfg.TotalSteps, cfg.Seed = 80_000, 1
 res, err := dqn.Train(ctx, cartPole, cfg)
 ```
 
-**Gate, version 2** (`TestRainbowGate`, method 2 of [gates](gates.md)): cart-pole, 80,000 steps, greedy return over 100 episodes, seeds 101 to 110. Declared: IQM at least 400, and 70 % of the seeds at least 400. Result: **met at the margin**, IQM 457 [345, 498]; the seeds score 500, 500, 163, 270, 500, 444, 490, 500, 488 and 321, so exactly seven of ten reach 400, and the interval reaches below the threshold.
+**Gate, version 2** (`TestRainbowGate`, method 2 of [gates](gates.md)): cart-pole, 80,000 steps, greedy return over 100 episodes, seeds 101 to 110. Declared: IQM at least 400, and 70 % of the seeds at least 400. Result: **met at the margin**, IQM 457 [345, 498]; the seeds score 500, 500, 163, 270, 500, 444, 490, 500, 488 and 321, so exactly seven of ten reach 400, and the interval reaches below the threshold. More budget does not help (v0.41, development seeds 41 to 48): 6 of 8 seeds reached 400 at 80,000 steps (IQM 494) and 5 of 8 at 160,000 (IQM 418); like plain DQN, the preset forgets with longer training. The gate stays as it is; the categorical preset `dqn.RainbowCategorical` meets its gate on every seed.
 
 **Comparison** (`TestRainbowComparisonGate`): each single improvement on the same network, target update and learning rate, the same seeds and budget. Declared: the preset's IQM is at least 0.9 times the best single variant's. Result: **met**.
 

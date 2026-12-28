@@ -45,7 +45,7 @@ v1.0.0 promises a stable API. It is released only when all of these hold; [docs/
 4. **Gates:** the gates of the main learners (PPO, A2C, TRPO, DQN, SAC, TD3) have run under method 2 of [docs/gates.md](docs/gates.md), on ten confirmation seeds; every gate is met or its guide says plainly what does not work.
 5. **Quality:** every package other than the examples has 95 % coverage in short mode; the race detector, the 32-bit tests, vet and the linter pass; the examples print their stored outputs.
 6. **CI:** the CI runs on every pull request and passes on `main`.
-7. **Documentation:** every package has a guide; the README's table says what works and what does not; nothing in the docs contradicts a measured result.
+7. **Documentation:** every package has a guide; the status table of the [roadmap](ROADMAP.md#status-what-works-today-and-what-does-not-yet) says what works and what does not; nothing in the docs contradicts a measured result.
 8. **Persistence:** every saved format (agents, checkpoints, statistics, logs) carries a version, is checked on read, and the 1.0 readers load the files of the last 0.x version.
 
 ## 2. Feature pull request

@@ -10,6 +10,33 @@ Every version comes with quality tests on the environments of v0.1.0, whose best
 
 Until v1.0.0 minor versions may change the API; every breaking change is listed in the [changelog](CHANGELOG.md) with migration notes. Patch versions never break the API.
 
+## Status: what works today, and what does not yet
+
+By area, with the version that built it. The versions themselves, their goals and their gates follow in the overview and the sections below.
+
+| Area | Works | Not yet, or with a known limit | Guide |
+| --- | --- | --- | --- |
+| Main learners on ten seeds (method 2) | PPO, A2C, TRPO, DQN, SAC, TD3, DDPG, HER and ARS meet their gates on ten seeds used once; DQN at the margin (seven of ten; more steps make it forget more), every seed with `KeepBest`; TRPO also on the unscaled pendulum (v0.41, 400,000 steps, every seed); ARS on cart-pole after a bug fix, in version 3 on fresh seeds | CrossQ is faster than SAC in environment steps with batch normalization (every seed, v0.41), not with layer normalization; an update of CrossQ costs about 13 times one of SAC | [gates](docs/gates.md), [CrossQ](docs/sac.md#crossq-with-batch-normalization) |
+| Agents in production: decisions per request, delayed rewards, drift, guarded policy swap, metrics | Yes (v0.1 to v0.19, metrics in v0.34) | The agent's counts are saved with it since v0.39; older states start at zero | [agents](docs/agents.md) |
+| Judging an algorithm on several seeds (v0.21) | Interquartile mean, stratified bootstrap intervals, performance profiles, probability of improvement | Plots are not included | [stats](docs/stats.md) |
+| Off-policy evaluation (v0.22) | Importance sampling, self-normalized, sequential doubly robust, fitted Q evaluation; the chain gate is met | Confidence intervals for the sequential estimators are bootstrap intervals over episodes | [ope](docs/ope.md) |
+| Observation normalization (v0.23) | Running statistics saved with the policy, frozen for serving | Equal scales alone do not need it (PPO solves cart-pole scaled by 1000 without it); the gates with unequal scales and with shifted inputs are met | [normalization](docs/normalization.md) |
+| Checkpoints and resume (v0.24) | PPO, A2C, TRPO, DQN (all variants, branching too), SAC, TD3, ARS, the offline learners and the recurrent PPO and DQN resume bit for bit on the same platform; the replay log, the networks, the optimizers and the random sources are saved | Without an environment snapshot a resume starts a new episode; `async` and the intrinsic head of `pg` have no checkpoints | [checkpoints](docs/checkpoints.md) |
+| Constrained learning (v0.25) | PPO, A2C, TRPO and SAC with a cost per step, a limit, and a PID-controlled Lagrange multiplier; costs of the action; several costs with a limit each (v0.40). Gates with binding limits met: PPO keeps 4.1 against a limit of 10 (43.5 without), SAC 39.2 against 40 (77.4 without), both without losing return | PPO during training, with its stochastic policy, loses return near the limit (gate v2, return clause not met; with more budget the limit stops binding, accepted); the gates are for one cost, PPO and SAC; A2C, TRPO and several costs are tested for correctness only | [constraints](docs/constraints.md) |
+| Structured spaces (v0.26) | `MultiDiscrete`, `MultiBinary`, `Dict`, `Tuple` with one-hot encoding; branching DQN and PPO, A2C and TRPO on multi-discrete actions (gates met), with action masks (v0.39) | The other learners refuse multi-discrete actions | [spaces](docs/spaces.md), [branching](docs/branching.md) |
+| Rainbow preset (v0.27) | `dqn.Rainbow()`: double, dueling, n-step, noisy, prioritized, quantile networks; `dqn.RainbowCategorical` with the categorical distribution (C51, v0.40), gate met on every seed (IQM 500) | The quantile preset's gate is met at the margin (IQM 457 against 400, 7 of 10 seeds; more budget does not help, accepted); prioritized replay alone is as good on cart-pole; measured on cart-pole only | [dqn](docs/dqn.md) |
+| Metrics (v0.34) | Counters, gauges, histograms, function-backed instruments, registry, `/metrics` handler in the exposition format; the agent exports its counts (`agent.RegisterMetrics`); labelled counters and gauges and the gauges of a training loop (v0.39) | No labels on histograms; training loops report through `Config.Progress`, which `metrics.Training` reads | [metrics](docs/metrics.md) |
+| MARWIL (v0.28) | Advantage-weighted cloning from logs; 6.8 times the return of behaviour cloning on random cart-pole logs | | [offline](docs/offline.md#advantage-weighted-cloning-marwil) |
+| REDQ (v0.29) | An ensemble of critics with targets from random subsets; reaches −200 on the pendulum in a median of 3,100 steps against 5,200 for SAC, faster on every seed | About 25 times the critic work per step; pays off when environment steps are expensive | [sac](docs/sac.md#redq) |
+| Asynchronous actors with V-trace (v0.30) | Actors and a learner on goroutines, discrete and box actions; lag and throughput reported | Gate version 2 met: with slow steps four actors run 4.05 times the steps of one and learn as well; on cheap environments the learner is the bottleneck and it is not faster than `pg`; not reproducible run to run; box actions (v0.40) have no gate and do not learn the pendulum | [async](docs/async.md) |
+| Hyperparameter search (v0.31) | Random search and TPE, median pruning, JSON, Go code; 99.5 % of a toy optimum in 100 trials | Tuned configurations with gates met: SAC on the pendulum (every seed), DQN with hindsight on the grid goal (every seed), DQN on cart-pole at 20,000 steps (IQM 466 against 142, one seed below the default) | [tune](docs/tune.md) |
+| Bandits with features and over intervals (v0.32, v0.33, v0.41) | Shared LinUCB, a neural-linear model, NeuralUCB with the bound on the gradient of all weights, an adaptive partition of an interval; all gates met | Over all rounds of the bump task NeuralUCB earns less than the neural-linear model (0.80 to 0.95 of the oracle against 0.96 to 0.97) | [bandits](docs/bandits.md#actions-described-by-features) |
+| Recurrent DQN (v0.35) | Sequence replay with burn-in and value rescaling; answers the delayed cue at delay 30 on nine of ten seeds; windows from the stored recurrent state (v0.40, experimental) | No claim for the stored state: at delay 100 it stays at chance with and without it | [temporal](docs/temporal.md#recurrent-dqn) |
+| Exploration: RND and gSDE (v0.36, v0.37) | A novelty bonus for any learner; state-dependent noise for PPO and A2C | RND with `DecaySteps`: gate version 2 met at the margin (7 of 10 seeds reach the goal, the bonus finds it sooner; more budget does not help, accepted); the intrinsic value head (v0.39) is experimental and not better on the development seeds; gSDE meets −200 on the pendulum but is not better than the default | [exploration](docs/exploration.md) |
+| Stable API (v1.0.0) | Not yet | The versions up to v0.41 are built, with the API review's proposals in (v0.38, [migration](CHANGELOG.md)); v1.0 builds on gopher-learn v0.21.0 and waits for a release | [v1.0.0](#v100--stable-api) |
+
+Every row with a gate reports the gate result, met or not, in its guide, in the version sections below and in [docs/gates.md](docs/gates.md). Gates are judged on ten seeds that are used once, against thresholds written down before the run; a gate is not changed to fit a result.
+
 ## Overview
 
 | Version | Theme | Status |
@@ -29,11 +56,11 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | v0.13.0 | Action masks for PPO, DQN and discrete SAC | done |
 | v0.14.0 | Export complete: recurrent layers in ONNX | done (GRU and LSTM round trip, checked by ONNX Runtime 1.19) |
 | v0.15.0 | Performance: benchmarks, allocation budget, profiles | done (allocations per step down 62–74 % for SAC, TD3, DQN; the comparison with other frameworks is kept outside the repository) |
-| v0.16.0 | Sample-efficient SAC variants: TQC and CrossQ | partly met: CrossQ with Adam β₁ 0.5 and 256 units is faster than SAC on the pendulum (fresh seeds, 4,733 against 5,600 steps); on the mountain car it is equal, not faster; TQC is not faster; the default CrossQ is slower |
-| v0.17.0 | Trust region and gradient-free: TRPO and ARS | ARS gates met (cart-pole version 3 after the zero start, every seed 500); TRPO gate met with the reward scaled by 0.1; without the scaling three of five fresh seeds miss −200 |
+| v0.16.0 | Sample-efficient SAC variants: TQC and CrossQ | partly met: CrossQ with Adam β₁ 0.5 and 256 units is faster than SAC on the pendulum (fresh seeds, 4,733 against 5,600 steps), not shown under method 2 with layer normalization; with batch normalization (v0.41) faster on every seed; on the mountain car it is equal, not faster; TQC is not faster; the default CrossQ is slower |
+| v0.17.0 | Trust region and gradient-free: TRPO and ARS | ARS gates met (cart-pole version 3 after the zero start, every seed 500); TRPO gate met with the reward scaled by 0.1; without the scaling met in version 2 (v0.41: normalized values, 400,000 steps, every seed, IQM −154) |
 | v0.18.0 | Imitation with demonstrations: GAIL | removed in v0.39: gate version 3 was met at the margin after the optimizer fix (IQM −33 against −50, 70 % of seeds), but some seeds ended far from the expert, and the remedy needs second derivatives that gopher-learn will not provide |
 | v0.19.0 | Goal-conditioned learning: HER | done: online hook for td3, sac and dqn (gates met on fresh seeds), offline for td3 |
-| v0.20.0 | Documentation and guides, before the release | release candidate: the breakdown below lists what is open; v1.0 waits for it |
+| v0.20.0 | Documentation and guides, before the release | done: the decisions it listed are taken (see its section); what is open is in [docs/open-items.md](docs/open-items.md) |
 | v0.21.0 | Evaluation across seeds: IQM, bootstrap intervals, performance profiles | done |
 | v0.22.0 | Sequential off-policy evaluation: per-decision importance sampling, sequential doubly robust, fitted Q evaluation | done |
 | v0.23.0 | Observation normalization with saved statistics | done; the scaling gate's first clause was not met (its premise was wrong), its version 2 with unequal scales and the gate with shifted inputs are met |
@@ -247,15 +274,15 @@ This version is the release candidate of the documentation. The stable API comes
 
 **Decisions for the maintainer (the gates that are not met):**
 
-- **TRPO on the unscaled pendulum:** accept the scaled gate, or find a further change. Three of five fresh seeds miss −200 with normalized returns.
-- **CrossQ on the mountain car:** accept "equal, not faster", or measure steps instead of episodes and decide again.
-- **GAIL on seed 15:** accept the gate on seeds 1 to 3 with seed 15 named as open, or keep working on it.
-- **CrossQ default:** change the default to the paper's setting (β₁ 0.5, 256 units), or keep 0.9 and 64 and name the paper's setting in the guide.
+- **TRPO on the unscaled pendulum:** solved in v0.41 with more budget: normalized values and 400,000 steps meet −200 on every fresh seed (version 2 of the gate).
+- **CrossQ on the mountain car:** accepted as "equal, not faster" (layer normalization); not run with batch normalization.
+- **GAIL on seed 15:** void; GAIL was removed in v0.39.
+- **CrossQ default:** kept at 0.9 and 64 units; the guide and the example name the paper's setting (β₁ 0.5, 256 units, `BatchNorm`), which the gate of v0.41 measures.
 
 **Still to build:**
 
-- **Done since:** the error messages of the export reader and writer, the agent and bandit stores, `cmd/gopher-reward` and the use cases name the fix; the 22 example sets print their stored outputs; every package is at 95 % coverage in short mode; the race detector and the 32-bit checks pass.
-- **Done since, gates under method 2:** the gates of the main learners ran on the ten confirmation seeds; all are met except CrossQ against SAC (see [docs/gates.md](docs/gates.md)).
+- **Done since:** the error messages of the export reader and writer, the agent and bandit stores, `cmd/gopher-reward` and the use cases name the fix; the example sets print their stored outputs (23 since v0.41); every package is at 95 % coverage in short mode; the race detector and the 32-bit checks pass.
+- **Done since, gates under method 2:** the gates of the main learners ran on the ten confirmation seeds and are met; CrossQ against SAC is met in its version 3 with batch normalization (see [docs/gates.md](docs/gates.md)).
 - **External, done with gopher-learn v0.21 (v0.41):** batch normalization in gopher-learn, for CrossQ as in the paper. The goroutine hand-offs of the batch arithmetic in gopher-learn's `nn` (for speed; see [docs/performance.md](docs/performance.md)).
 
 The complete list of what is open before a release is in [docs/open-items.md](docs/open-items.md).

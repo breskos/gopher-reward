@@ -171,3 +171,20 @@ func TestImprovement(t *testing.T) {
 		t.Error("no scores accepted")
 	}
 }
+
+// The seed sets of the versions of a gate never overlap, and none of them is a
+// development seed (1 to 99).
+func TestSeedSetsAreDisjointAndFresh(t *testing.T) {
+	seen := map[uint64]bool{}
+	for _, set := range [][]uint64{ConfirmSeeds, NextSeeds, ThirdSeeds} {
+		if len(set) != 10 {
+			t.Fatalf("a seed set of %d seeds, want 10", len(set))
+		}
+		for _, s := range set {
+			if s < 100 || seen[s] {
+				t.Fatalf("seed %d is a development seed or in two sets", s)
+			}
+			seen[s] = true
+		}
+	}
+}

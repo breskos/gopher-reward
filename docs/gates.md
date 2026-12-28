@@ -163,11 +163,12 @@ These ran when they were declared and were run once more on 2026-12-27, after v0
 | Tuned grid-goal configuration (DQN with the hindsight hook) | `tune` `TestTunedGridGate` | 1 | 101–110 | tuned success IQM ≥ 0.9, 70 % of seeds; probability of improvement over the default, lower end > 0.5 | **met**: IQM 0.993 [0.987, 0.997], every seed (0.975 to 1.000); the default 0.430 to 0.740; probability 1.00 [1.00, 1.00] |
 | Tuned cart-pole configuration (DQN, 20,000 steps) | `tune` `TestTunedCartPoleGate` | 1 | 101–110 | probability of improvement over the default, lower end > 0.5 | **met**: 0.90 [0.70, 1.00]; tuned IQM 466 [350, 500], seven seeds at 499 or 500, 107 = 62.9; default IQM 142 [132, 161] |
 
-### Gates of v0.41 (gopher-learn v0.21), method 2
+### Gates of v0.41, method 2
 
 | Gate | Test | Version | Seeds | Threshold | Result |
 | --- | --- | --- | --- | --- | --- |
 | CrossQ with batch normalization faster than SAC | `sac` `TestCrossQWithBatchNormIsFasterThanSACOnThePendulum` | 3 | 111–120 | probability of fewer steps to −200, lower end > 0.5 | **met**: 0.99 [0.97, 1.00]; faster on every seed; medians 3,500 against 5,700 steps (version 2, with layer normalization, not met) |
+| TRPO on the unscaled pendulum | `pg` `TestTRPOUnscaledPendulumGate` | 2 | 111–120 | mean-action return IQM ≥ −200, 70 % of seeds; normalized values, 400,000 steps | **met**: IQM −154 [−156, −152], every seed (−150 to −158); version 1 (method 1, 200,000 steps, seeds 71 to 75) missed −200 on three of five |
 | NeuralUCB on the bump task | `bandit` `TestNeuralUCBGate` | 1 | 101–110 | reward over the oracle's over the last 500 of 3,000 rounds, IQM ≥ 0.9, 70 % of seeds | **met**: IQM 0.997 [0.997, 0.998], every seed (0.996 to 0.998); over all rounds, reported: NeuralUCB 0.80 to 0.95, the neural-linear model 0.96 to 0.97 |
 
 ### Method 1, kept for the record

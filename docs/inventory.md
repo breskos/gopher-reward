@@ -77,6 +77,8 @@ A gate is a declared check with a threshold fixed before the run; the method and
 | v0.40 | Tuned grid-goal configuration against the default | met (IQM 0.993 against 0.43 to 0.74; every seed) |
 | v0.40 | Tuned cart-pole configuration against the default | met (0.90 [0.70, 1.00]; IQM 466 against 142; one seed below the default) |
 | v0.41 | NeuralUCB on the bump task | met (IQM 0.997, every seed) |
+| v0.41 | TRPO on the unscaled pendulum, version 2 (400,000 steps) | met (IQM −154, every seed) |
+| v0.41 | CrossQ with batch normalization faster than SAC, version 3 | met (0.99 [0.97, 1.00], every seed) |
 | method 2 | PPO, A2C, TRPO (two tasks), observation offset, DQN, `KeepBest`, branching DQN, TD3, DDPG, SAC | met (DQN at the margin) |
 | method 2 | CrossQ faster than SAC | version 2 (layer norm) not met (0.74 [0.48, 0.95]); version 3 (batch norm, v0.41, seeds 111 to 120) met (0.99 [0.97, 1.00], every seed) |
 | method 2 | HER, ARS | HER (four gates) and ARS on the pendulum met; ARS on cart-pole not met in version 2 (a bug, fixed), met in version 3 on the seeds 111 to 120 |
@@ -91,7 +93,7 @@ A gate is a declared check with a threshold fixed before the run; the method and
 - **Fuzz test:** the reader of saved transition logs (`transition`). The checkpoint readers have corruption tests instead.
 - **Allocation budgets:** the hot paths of the algorithms and the agent have allocation budgets (`budget_test.go`), see [performance](performance.md).
 - **Race detector:** `go test -race -short ./...` passes; the agent's metrics and the metrics package are tested with many goroutines.
-- **Examples:** `go run ./internal/cmd/examplesets -check -out ../gopher-reward-data/examples` runs all 22 examples and compares their output with the stored output, byte for byte; all are the same. This check is not in the CI, because it needs the data repository and about 13 minutes.
+- **Examples:** `go run ./internal/cmd/examplesets -check -out ../gopher-reward-data/examples` runs all 23 examples and compares their output with the stored output, byte for byte; all are the same. This check is not in the CI, because it needs the data repository and about 13 minutes.
 - **Gates:** trained policies against a threshold; skipped under `-short`.
 
 ## Not counted here

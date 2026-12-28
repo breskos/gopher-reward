@@ -10,8 +10,9 @@ import (
 	"github.com/breskos/gopher-learn/nn"
 )
 
-// networks returns three networks of different shapes: tanh, layer normalization
-// with softmax, and a labelled classifier.
+// networks returns networks of different shapes: tanh, layer normalization with
+// softmax, a labelled classifier, and batch normalization of the inputs and of
+// the hidden sums.
 func networks(t *testing.T) map[string]*nn.Network {
 	t.Helper()
 	mk := func(cfg nn.Config) *nn.Network {
@@ -22,8 +23,29 @@ func networks(t *testing.T) map[string]*nn.Network {
 		}
 		return n
 	}
+	// Batch normalization with running statistics away from 0 and 1, of the
+	// inputs as CrossQ's critics have it, and of the sums of the hidden layers.
+	bn := func(inputs bool) *nn.Network {
+		n := mk(nn.Config{
+			Inputs: 3, Hidden: []int{5, 4}, Outputs: 2, HiddenActivation: nn.ReLU, OutputActivation: nn.Linear,
+			BatchNorm: &nn.BatchNorm{Inputs: inputs, RMax: 3, DMax: 5, Eps: 0.05},
+		})
+		r := rand.New(rand.NewPCG(7, 8))
+		for _, l := range n.Layers {
+			if b := l.Batch; b != nil {
+				for j := range b.Mean {
+					b.Gain[j], b.Shift[j] = 0.5+r.Float64(), r.NormFloat64()
+					b.Mean[j], b.Var[j] = r.NormFloat64(), 0.2+r.Float64()
+				}
+				b.Steps = 7
+			}
+		}
+		return n
+	}
 	return map[string]*nn.Network{
-		"tanh": tinyNetwork(t),
+		"batchnorm-inputs": bn(true),
+		"batchnorm-sums":   bn(false),
+		"tanh":             tinyNetwork(t),
 		"norm-softmax": mk(nn.Config{
 			Inputs: 4, Hidden: []int{6, 5}, Outputs: 3,
 			HiddenActivation: nn.ReLU, OutputActivation: nn.Softmax, LayerNorm: true,
@@ -141,5 +163,39 @@ func TestReadNetworkRejectsOtherModels(t *testing.T) {
 	big := bytes.Repeat([]byte{0}, MaxModelBytes+1)
 	if _, err := ReadNetwork(bytes.NewReader(big)); err == nil {
 		t.Fatal("model above the size limit accepted")
+	}
+}
+
+// Malformed batch normalizations are refused: missing parameters, a wrong
+// number of inputs, two before one Gemm, and one that no Gemm follows.
+func TestReadNetworkRejectsBadBatchNormalization(t *testing.T) {
+	vec := tensor{dims: []int64{2}, floats: []float64{1, 1}}
+	inits := map[string]tensor{
+		"W": {dims: []int64{1, 2}, floats: []float64{1, 1}}, "B": {dims: []int64{1}, floats: []float64{0}},
+		"g": vec, "s": vec, "m": vec, "v": vec,
+	}
+	bnNode := func(in, out string) node {
+		return node{op: "BatchNormalization", inputs: []string{in, "g", "s", "m", "v"}, outputs: []string{out}, attrs: map[string]attribute{}}
+	}
+	gemm := node{op: "Gemm", inputs: []string{"x", "W", "B"}, outputs: []string{"y"}, attrs: map[string]attribute{"transB": {i: 1}}}
+	ident := node{op: "Identity", inputs: []string{"y"}, outputs: []string{"output"}}
+	good := []node{bnNode("input", "x"), gemm, ident}
+	if net, err := buildNetwork(good, inits); err != nil || net.Layers[0].Batch == nil || !net.Layers[0].Batch.Inputs {
+		t.Fatalf("a good graph: %v", err)
+	}
+	missing := bnNode("input", "x")
+	missing.inputs[4] = "nothing"
+	short := bnNode("input", "x")
+	short.inputs = short.inputs[:3]
+	for name, nodes := range map[string][]node{
+		"missing":   {missing, gemm, ident},
+		"short":     {short, gemm, ident},
+		"two":       {bnNode("input", "z"), bnNode("z", "x"), gemm, ident},
+		"no gemm":   {bnNode("input", "x"), {op: "Identity", inputs: []string{"x"}, outputs: []string{"output"}}},
+		"after bad": {{op: "Gemm", inputs: []string{"input", "W", "B"}, outputs: []string{"y"}, attrs: map[string]attribute{"transB": {i: 1}}}, short, ident},
+	} {
+		if _, err := buildNetwork(nodes, inits); err == nil {
+			t.Errorf("%s: read", name)
+		}
 	}
 }

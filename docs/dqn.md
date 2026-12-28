@@ -161,7 +161,7 @@ cfg.TotalSteps, cfg.Seed = 80_000, 1
 res, err := dqn.Train(ctx, cartPole, cfg)
 ```
 
-**Gate, version 2** (`TestRainbowGate`, method 2 of [gates](gates.md)): cart-pole, 80,000 steps, greedy return over 100 episodes, seeds 101 to 110. Declared: IQM at least 400, and 70 % of the seeds at least 400. Result: **met at the margin**, IQM 457 [345, 498]; the seeds score 500, 500, 163, 270, 500, 444, 490, 500, 488 and 321, so exactly seven of ten reach 400, and the interval reaches below the threshold.
+**Gate, version 2** (`TestRainbowGate`, method 2 of [gates](gates.md)): cart-pole, 80,000 steps, greedy return over 100 episodes, seeds 101 to 110. Declared: IQM at least 400, and 70 % of the seeds at least 400. Result: **met at the margin**, IQM 457 [345, 498]; the seeds score 500, 500, 163, 270, 500, 444, 490, 500, 488 and 321, so exactly seven of ten reach 400, and the interval reaches below the threshold. More budget does not help (v0.41, development seeds 41 to 48): 6 of 8 seeds reached 400 at 80,000 steps (IQM 494) and 5 of 8 at 160,000 (IQM 418); like plain DQN, the preset forgets with longer training. The gate stays as it is; the categorical preset `dqn.RainbowCategorical` meets its gate on every seed.
 
 **Comparison** (`TestRainbowComparisonGate`): each single improvement on the same network, target update and learning rate, the same seeds and budget. Declared: the preset's IQM is at least 0.9 times the best single variant's. Result: **met**.
 

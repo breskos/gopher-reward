@@ -16,6 +16,15 @@ All notable changes to this project will be documented in this file.
   respect to all its weights, through `nn.Network.ParameterGradient`. Its gate
   is met (IQM 0.997 of the oracle on the bump task, every seed); over all
   rounds it earns less than the neural-linear model, which the guide says.
+- **More budget for the gates met at the margin or not met**, measured on fresh
+  development seeds: it meets TRPO on the unscaled pendulum in version 2 of its
+  gate (normalized values, 400,000 steps, every seed, IQM −154). It does not
+  help DQN and Rainbow on cart-pole (they forget with longer training), RND
+  (16 of 16 development seeds at the old budget) or the training-time clause of
+  constrained PPO (at 600,000 steps the unconstrained policy stays near the
+  centre too, so the limit stops binding); those are accepted as documented.
+  `gate.ThirdSeeds` (121 to 130) for a third version of a gate.
+- Examples `crossq` and `neural-bandit`; the examples check runs 23.
 - `export.ReadNetwork` reads `BatchNormalization`, of the inputs and of the
   sums, as gopher-learn writes it.
 - `internal/budget.MallocsOn` and `TestSeveralProcessorsAllocateNoMore`.

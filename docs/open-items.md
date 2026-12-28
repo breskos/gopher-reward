@@ -13,11 +13,11 @@ Status of 2026-12-28.
 
 ## 2. Decisions on gates that are not met, or met only at the margin
 
-Each of these is recorded as it ran; no gate was changed to make it pass. Where a learner was fixed, the gate ran again as a new version on fresh seeds and the old result stays recorded. The choice is to accept the limit as documented, or to fund more work.
+Decided on 2026-12-28: a gate that fails on its seeds or its budget, and not because the learner is wrong, is accepted as documented and ships. More budget was measured for each on fresh development seeds in v0.41; it met the unscaled TRPO gate in a new version and did not help the others. Each of these is recorded as it ran; no gate was changed to make it pass. Where a learner was fixed, the gate ran again as a new version on fresh seeds and the old result stays recorded. The choice is to accept the limit as documented, or to fund more work.
 
 | Gate | Result | Options | Where |
 | --- | --- | --- | --- |
-| Rainbow on cart-pole, v2 | met at the margin: IQM 457, exactly 70 % of the seeds; the interval reaches below 400; prioritized replay alone is as good | accept; or look into the seeds that lag (163, 270, 321) before calling the preset robust. The categorical preset (v0.40) met its own gate on every seed of the same set (IQM 500) | [dqn](dqn.md#rainbow) |
+| Rainbow on cart-pole, v2 | met at the margin: IQM 457, exactly 70 % of the seeds; the interval reaches below 400; prioritized replay alone is as good. Accepted (2026-12-28): more budget does not help (5 of 8 development seeds at 160,000 steps against 6 of 8 at 80,000) | none; use the categorical preset when it must be reliable | [dqn](dqn.md#rainbow) |
 | Constrained PPO v2 (training episodes) | accepted (2026-12-28): cost met; return IQM 0.78 of 0.8, the stochastic policy loses return while it learns to stay near the centre. v3 (final policy) is met. More budget does not help: at 600,000 steps the return is reached, but the unconstrained policy stays near the centre too, so the limit stops binding (development seeds 41 to 48) | none | [constraints](constraints.md#ppo) |
 | TRPO on the unscaled pendulum | v2 met (v0.41): with normalized values and 400,000 steps every seed of 111 to 120 reaches −200 (IQM −154); v1 at 200,000 steps missed it on three of five seeds | none | [policy gradients](policy-gradients.md) |
 | CrossQ | v3 met (v0.41): with batch normalization as in the paper, CrossQ is faster than SAC on every seed of 111 to 120 (medians 3,500 against 5,700 steps, 0.99 [0.97, 1.00]); v2 with layer norm was not met. The gate counts environment steps; a CrossQ update costs about 13 times a SAC update | none; with layer norm CrossQ stays experimental | [sac](sac.md#crossq-with-batch-normalization) |

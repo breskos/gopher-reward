@@ -15,22 +15,25 @@ import (
 // quantileKappa is the threshold of the Huber part of the quantile loss.
 const quantileKappa = 1.0
 
-// netShape describes how the raw outputs of the head become the quantile values
-// z[a*K+j] of every action a and quantile j, and from them the Q-values. Without
+// netShape describes how the raw outputs of the head become the values z[a*K+j]
+// of every action a and quantile (or atom) j, and from them the Q-values. Without
 // Dueling the raw outputs are the values. With Dueling the raw outputs are the N·K
 // advantages followed by K state values: z[a,j] = V[j] + A[a,j] − mean over
-// actions of A[·,j].
+// actions of A[·,j]. With a support (the categorical distribution) z holds the
+// logits of the atoms: the probabilities of action a are the softmax of its K
+// logits, and its Q-value is their expectation over the support.
 type netShape struct {
 	actions   int // N
-	quantiles int // K, at least one
+	quantiles int // K, at least one: the quantiles, or the atoms of the support
 	dueling   bool
-	z         int // N·K
-	raw       int // number of raw outputs: N·K, plus K with Dueling
+	z         int       // N·K
+	raw       int       // number of raw outputs: N·K, plus K with Dueling
+	support   []float64 // the atom values of the categorical distribution; nil otherwise
 }
 
-func newShape(actions, quantiles int, dueling bool) netShape {
+func newShape(actions, quantiles int, dueling bool, support []float64) netShape {
 	k := max(1, quantiles)
-	s := netShape{actions: actions, quantiles: k, dueling: dueling, z: actions * k, raw: actions * k}
+	s := netShape{actions: actions, quantiles: k, dueling: dueling, z: actions * k, raw: actions * k, support: support}
 	if dueling {
 		s.raw += k
 	}
@@ -77,9 +80,14 @@ func (s netShape) toRaw(dz, raw []float64) {
 	}
 }
 
-// qFromZ returns the value of every action: the mean over its quantiles.
+// qFromZ returns the value of every action: the mean over its quantiles, or the
+// expectation of its categorical distribution.
 func (s netShape) qFromZ(z, q []float64) {
 	k := s.quantiles
+	if s.support != nil {
+		expectations(z, s.support, s.actions, q)
+		return
+	}
 	for a := range s.actions {
 		var sum float64
 		for j := range k {
@@ -98,8 +106,29 @@ func (s netShape) best(z []float64, m []bool) int {
 	return argmax(q)
 }
 
+// zMatrix returns the matrix (N·K × raw) that maps the raw outputs to z. It is
+// linear, so a head with it is one linear layer.
+func (s netShape) zMatrix() [][]float64 {
+	m := make([][]float64, s.z)
+	for i := range m {
+		m[i] = make([]float64, s.raw)
+	}
+	e := make([]float64, s.raw)
+	z := make([]float64, s.z)
+	for r := range s.raw {
+		clear(e)
+		e[r] = 1
+		s.toZ(e, z)
+		for i := range s.z {
+			m[i][r] = z[i]
+		}
+	}
+	return m
+}
+
 // fold returns the matrix (N × raw) that maps the raw outputs to the values of
-// the actions. It is linear, so a head with it is one linear layer.
+// the actions. It is linear, so a head with it is one linear layer; it is not
+// used with a support, whose values are not linear in the outputs.
 func (s netShape) fold() [][]float64 {
 	m := make([][]float64, s.actions)
 	for a := range m {
@@ -141,7 +170,7 @@ type netLearner struct {
 
 // newNetLearner builds the trunk and the head from one randomly initialized network.
 func newNetLearner(cfg Config, inputs, actions int, rng *rand.Rand) (*netLearner, error) {
-	shape := newShape(actions, cfg.Quantiles, cfg.Dueling)
+	shape := newShape(actions, max(cfg.Quantiles, cfg.Atoms), cfg.Dueling, cfg.support())
 	full, err := nn.New(nn.Config{
 		Inputs:           inputs,
 		Hidden:           cfg.Hidden,
@@ -295,10 +324,25 @@ func blendSlice(p, q []float64, tau float64) {
 }
 
 // export folds the head into one linear layer with one output per action, which
-// is the mean of the quantiles of every action. The noise is not part of it.
+// is the mean of the quantiles of every action. The noise is not part of it. A
+// categorical learner has no such network; its export is categorical.
 func (n *netLearner) export() (*nn.Network, error) {
-	fold := n.shape.fold()
-	f, actions, raw := n.features, n.shape.actions, n.shape.raw
+	if n.shape.support != nil {
+		return nil, errors.New("dqn: a categorical value function is not one network; use Result.Categorical")
+	}
+	return n.linearHead(n.shape.fold()), nil
+}
+
+// categorical returns the trunk with the head folded to the N·K logits, and the
+// support. The noise is not part of it.
+func (n *netLearner) categorical() *Categorical {
+	return &Categorical{Net: n.linearHead(n.shape.zMatrix()), Support: slices.Clone(n.shape.support)}
+}
+
+// linearHead returns the trunk followed by one linear layer: the head's raw
+// outputs mapped by fold (outputs × raw).
+func (n *netLearner) linearHead(fold [][]float64) *nn.Network {
+	f, actions, raw := n.features, len(fold), n.shape.raw
 	head := n.head.Layers[0]
 	w := make([]float64, actions*f)
 	b := make([]float64, actions)
@@ -324,7 +368,7 @@ func (n *netLearner) export() (*nn.Network, error) {
 		Biases:     b,
 		Activation: nn.Linear,
 	})
-	return net, nil
+	return net
 }
 
 // quantileGradient returns, for the quantile values z of the action taken, the
@@ -389,6 +433,10 @@ func (n *netLearner) learn(batch []transition.Transition, weights []float64, tar
 	for i, tr := range batch {
 		ys[i] = make([]float64, k)
 		if tr.Done {
+			if s.support != nil {
+				project(ys[i], s.support, nil, tr.Reward, 0)
+				continue
+			}
 			for j := range ys[i] {
 				ys[i][j] = tr.Reward
 			}
@@ -418,6 +466,10 @@ func (n *netLearner) learn(batch []transition.Transition, weights []float64, tar
 			}
 			a = s.best(zo, nextMask)
 		}
+		if s.support != nil {
+			project(ys[i], s.support, softmax(zt[a*k:(a+1)*k]), tr.Reward, lp.gamma)
+			continue
+		}
 		for j := range k {
 			ys[i][j] = tr.Reward + lp.gamma*zt[a*k+j]
 		}
@@ -436,12 +488,15 @@ func (n *netLearner) learn(batch []transition.Transition, weights []float64, tar
 		a := int(tr.Action[0])
 		clear(dz)
 		w := weights[i]
-		if k == 1 {
+		switch {
+		case s.support != nil:
+			errs[i] = categoricalGradient(z[a*k:(a+1)*k], ys[i], w, dz[a*k:(a+1)*k])
+		case k == 1:
 			e := z[a] - ys[i][0]
 			g, _ := huberGradient(e, lp.huber)
 			dz[a] = w * g
 			errs[i] = e
-		} else {
+		default:
 			errs[i] = quantileGradient(z[a*k:(a+1)*k], ys[i], k, w, dz[a*k:(a+1)*k])
 		}
 		dR[i] = make([]float64, s.raw)

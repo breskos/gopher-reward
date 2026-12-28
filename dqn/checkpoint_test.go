@@ -56,11 +56,11 @@ func requireSameDQN(t *testing.T, want, got *Result) {
 		}
 	}
 	for _, x := range [][]float64{{0, 0, 0, 0}, {0.1, -0.2, 0.05, 0.3}} {
-		a, err := want.Q.Predict(x)
+		a, err := want.values().Predict(x)
 		if err != nil {
 			t.Fatal(err)
 		}
-		b, err := got.Q.Predict(x)
+		b, err := got.values().Predict(x)
 		if err != nil {
 			t.Fatal(err)
 		}

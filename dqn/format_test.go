@@ -5,7 +5,6 @@ import (
 	"context"
 	"testing"
 
-	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/envs"
 	"github.com/breskos/gopher-reward/internal/formattest"
 )
@@ -16,7 +15,7 @@ import (
 // end of its run, which needs the replay, the optimizer and the random sources.
 
 // qOutputs returns the Q-values of q on the probes of size dim.
-func qOutputs(t *testing.T, q *nn.Network, dim int) []float64 {
+func qOutputs(t *testing.T, q Values, dim int) []float64 {
 	t.Helper()
 	return formattest.Outputs(dim, func(obs []float64) []float64 {
 		v, err := q.Predict(obs)
@@ -63,7 +62,7 @@ func checkStoredDQN(t *testing.T, name string, cfg Config) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	formattest.Values(t, name+".q.json", qOutputs(t, res.Q, 4), 1e-9)
+	formattest.Values(t, name+".q.json", qOutputs(t, res.values(), 4), 1e-9)
 
 	cp, _ = ReadCheckpoint(bytes.NewReader(formattest.Read(t, name+".json")))
 	e, _ = envs.NewCartPole(nil)
@@ -89,6 +88,39 @@ func TestStoredCheckpointFormatV1WithEveryOption(t *testing.T) {
 	cfg.KeepBest, cfg.CheckEvery, cfg.CheckEpisodes = true, 100, 2
 	cfg.CheckEnv = cartPole
 	checkStoredDQN(t, "checkpoint-v1-every-option", cfg)
+}
+
+// The checkpoint of a categorical run (Atoms) with dueling and noisy layers.
+func TestStoredCheckpointFormatV1Categorical(t *testing.T) {
+	cfg := smallDQN(8)
+	cfg.Atoms, cfg.VMin, cfg.VMax, cfg.Dueling, cfg.Noisy, cfg.Prioritized = 11, 0, 50, true, true, true
+	checkStoredDQN(t, "checkpoint-v1-categorical", cfg)
+}
+
+// The stored value function of a categorical run, as Categorical.Write writes it.
+func TestStoredCategoricalFormatV1(t *testing.T) {
+	if *formattest.Update {
+		cfg := smallDQN(9)
+		cfg.Atoms, cfg.VMin, cfg.VMax = 7, 0, 30
+		e, err := envs.NewCartPole(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := Train(context.Background(), e, cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var buf bytes.Buffer
+		if err := res.Categorical.Write(&buf); err != nil {
+			t.Fatal(err)
+		}
+		formattest.Write(t, "categorical-v1.json", buf.Bytes())
+	}
+	c, err := ReadCategorical(bytes.NewReader(formattest.Read(t, "categorical-v1.json")))
+	if err != nil {
+		t.Fatalf("a stored categorical value function of version 1 no longer reads: %v", err)
+	}
+	formattest.Values(t, "categorical-v1.values.json", qOutputs(t, c, 4), 1e-9)
 }
 
 func TestStoredBranchCheckpointFormatV1(t *testing.T) {

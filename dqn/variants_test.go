@@ -17,10 +17,10 @@ import (
 func TestShapeIsLinearAndToRawIsItsTranspose(t *testing.T) {
 	rng := rand.New(rand.NewPCG(1, 2))
 	for _, s := range []netShape{
-		newShape(3, 1, false),
-		newShape(3, 1, true),
-		newShape(4, 5, false),
-		newShape(4, 5, true),
+		newShape(3, 1, false, nil),
+		newShape(3, 1, true, nil),
+		newShape(4, 5, false, nil),
+		newShape(4, 5, true, nil),
 	} {
 		raw := randomVector(rng, s.raw)
 		dz := randomVector(rng, s.z)
@@ -37,7 +37,7 @@ func TestShapeIsLinearAndToRawIsItsTranspose(t *testing.T) {
 // Dueling values are V + A − mean A: the advantages of an action set sum to zero
 // after centering, so adding a constant to all advantages changes nothing.
 func TestDuelingIgnoresTheMeanOfTheAdvantages(t *testing.T) {
-	s := newShape(4, 1, true)
+	s := newShape(4, 1, true, nil)
 	raw := []float64{1, 2, 3, 4, 0.5}
 	shifted := []float64{2, 3, 4, 5, 0.5}
 	z1 := make([]float64, s.z)

@@ -11,7 +11,9 @@ drives the reward), penalties for limits ([NewLimit], [NewForbid]), clipping
 Environments take a Reward, so the same function is used in tests and in
 production.
 
-gopher-reward is in an early stage. The [roadmap] lists what each version adds.
+gopher-reward has a stable API since v1.0.0: minor and patch versions do not
+break it, and the formats v1.0.0 writes stay readable. The [roadmap] says what
+works, with the gate behind each claim.
 The networks come from [github.com/breskos/gopher-learn]; like it,
 gopher-reward needs no cgo and nothing outside the standard library and
 gopher-learn.

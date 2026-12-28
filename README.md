@@ -8,7 +8,7 @@
 
 **Reinforcement learning for decisions inside Go services.** Pure Go, no cgo, no GPU, no Python process. The policies are small networks you can embed, save, check and export.
 
-> **Status:** early, not released. Versions v0.1.0 to v0.41.0 are in, none of them tagged yet; v0.38 builds the proposals of the [API review](docs/api-review.md), v0.41 moves to gopher-learn v0.21. The stable API (v1.0.0) will build on gopher-learn v0.21.0. Every learning claim is backed by a gate whose result, met or not, is listed in [docs/gates.md](docs/gates.md); [docs/open-items.md](docs/open-items.md) lists what is open before a release. The [roadmap](ROADMAP.md) says what works today and what does not, and describes each version; [CHANGELOG.md](CHANGELOG.md) says what has changed, and [docs/inventory.md](docs/inventory.md) lists every package with its tests and coverage.
+> **Status:** v1.0.0, the first release, with a stable API (2026-12-28). It builds on gopher-learn v0.21.0 and Go 1.24 or later. Every learning claim is backed by a gate whose result, met or not, is listed in [docs/gates.md](docs/gates.md); [docs/open-items.md](docs/open-items.md) lists the known limits and what comes next. The [roadmap](ROADMAP.md) says what works today and what does not, and describes each version; [CHANGELOG.md](CHANGELOG.md) says what has changed, and [docs/inventory.md](docs/inventory.md) lists every package with its tests and coverage.
 
 ### What works today, and what does not yet
 
@@ -42,6 +42,25 @@ The same library also covers the steps before and around that: estimating a poli
 - Model-based learning with learned world models of images.
 
 These are listed in [IDEAS.md](IDEAS.md) with the reason and what would have to change. The ideas that could still be built are listed there too.
+
+## Install
+
+```bash
+go get github.com/breskos/gopher-reward@v1.0.0
+```
+
+The module needs Go 1.24 or later and has one dependency, [gopher-learn](https://github.com/breskos/gopher-learn) (v0.21.0). It builds without cgo, for 32-bit platforms and for WebAssembly. The command line tool:
+
+```bash
+go install github.com/breskos/gopher-reward/cmd/gopher-reward@v1.0.0
+gopher-reward version
+```
+
+## Stability
+
+From v1.0.0 on, gopher-reward follows [semantic versioning](https://semver.org): a minor or patch version does not break the exported API of any package outside `internal/`, and every saved format (agents, checkpoints, statistics, logs, ONNX) that v1.0.0 writes stays readable by later 1.x versions. What may change in a minor version is behaviour that is not part of the API: the numbers a learner reaches, its defaults where a guide says they are being tuned, and the experimental options, which are marked as such in their doc comments (`sac.Config.CrossQ` without `BatchNorm`, `sac.Config.Quantiles`, `pg.Config.GSDE`, `pg.Config.Intrinsic`, the package `rnd`, `recurrent.DQNConfig.StoredState`). Their API stays; their claims are not backed by a met gate.
+
+The networks of the API are `*nn.Network` from gopher-learn v0.21.0. A breaking change there would need a new major version here; the [API review](docs/api-review.md#1-types-of-gopher-learn-in-the-public-api-decide-before-10) records that this risk is accepted.
 
 ## Start here
 

@@ -112,7 +112,7 @@ cd "$(mktemp -d)" && GOBIN=$PWD go install github.com/breskos/gopher-reward/cmd/
 
 1. **GitHub release** (notifies everyone who watches the repository's releases). Create it from the tag, titled `vX.Y.0 — <theme>`, with the version's changelog section as its notes, marked as the latest release:
    ```
-   awk '/^## \[X.Y.0\]/{on=1; next} /^## \[/{on=0} on' CHANGELOG.md > notes.md
+   awk '/^## \[X.Y.0\]/{on=1; next} /^## /{on=0} on' CHANGELOG.md > notes.md
    gh release create vX.Y.0 --verify-tag --title "vX.Y.0 — <theme>" --notes-file notes.md --latest
    ```
    The notes start with the sentence that names the theme and links the guide; links are relative to the repository, so they work on the release page.

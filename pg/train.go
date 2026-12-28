@@ -143,6 +143,9 @@ type Config struct {
 	// environment reports apart from its reward, such as the bonus of
 	// rnd.WrapIntrinsic (see env.IntrinsicReporter). Nil trains on the reward
 	// alone. Not with checkpoints yet.
+	//
+	// Experimental: on the sparse grid it is not better than the bonus added
+	// to the reward (docs/exploration.md).
 	Intrinsic *Intrinsic
 
 	// GSDE turns on state-dependent exploration for a Box action space, with PPO

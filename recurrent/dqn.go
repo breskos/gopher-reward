@@ -44,6 +44,9 @@ type DQNConfig struct {
 	// comes from the network at the time of acting, which has changed since; the
 	// burn-in moves it towards the state of the current network. No gradient
 	// flows into it. Both the online and the target network start from it.
+	//
+	// Experimental: at delay 100 the cue stays at chance with and without it
+	// (docs/temporal.md).
 	StoredState bool
 	// BatchSize is the number of windows per update. Default 16.
 	BatchSize int

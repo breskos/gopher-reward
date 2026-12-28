@@ -44,7 +44,7 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | v0.28.0 | Advantage-weighted behaviour cloning (MARWIL) | done: `offline.MARWIL`; gate met (6.8 times the return of cloning) |
 | v0.29.0 | Randomized ensembled double Q-learning (REDQ) | done: REDQ in `sac`; gate met (median 3,100 against 5,200 steps to −200, faster on every seed) |
 | v0.30.0 | Asynchronous actors and learner with V-trace | done: gate version 2 met (four actors 4.05 times the throughput of one with slow steps, and as good); version 1 tested a cheap environment, where the learner is the bottleneck |
-| v0.31.0 | Hyperparameter search without dependencies | done: `tune` with random search, TPE and median pruning; both gates met (toy 0.995; tuned SAC beats the default on every seed); tuned configurations for cart-pole and the grid goal are open |
+| v0.31.0 | Hyperparameter search without dependencies | done: `tune` with random search, TPE and median pruning; both gates met (toy 0.995; tuned SAC beats the default on every seed); tuned configurations for cart-pole and the grid goal followed in v0.40 |
 | v0.32.0 | Bandits with action features and neural bandits | done: shared LinUCB and a neural-linear model; both gates met |
 | v0.33.0 | Continuous bandit actions with adaptive partitions | done: `bandit.Interval`; gate met (regret 0.07 of a fixed grid's) |
 | v0.34.0 | Metrics for services: counters, gauges, histograms, exposition | done for the agent: package `metrics`, function-backed instruments and `agent.RegisterMetrics`; exports of training loops and labels are open |
@@ -53,6 +53,7 @@ Until v1.0.0 minor versions may change the API; every breaking change is listed 
 | v0.37.0 | State-dependent exploration for Gaussian policies | done: `pg.Config.GSDE`; gradients checked, pendulum gate met (IQM −173); not better than the default (−159), reported |
 | v0.38.0 | One shape for every learner | done: `Train(ctx, env, Config)` with `Config.Progress`, `Result.Policy()`, `ErrConfig`, `Write`/`Read` and `Save`/`Load`; the proposals of the API review |
 | v0.39.0 | gopher-learn v1.0; CrossQ with batch normalization; checkpoints for every learner but async | in progress: GAIL removed, checkpoints done; waits for gopher-learn v1.0 |
+| v0.40.0 | Work that needs no change in gopher-learn | done: C51 with its gate met (IQM 500, every seed); stored recurrent state (experimental); box actions for `async`; constraints for A2C and TRPO and several costs; the trunk-and-head learner and the log without per-sample allocations; tuned configurations for cart-pole and the grid goal, both gates met |
 | v1.0.0 | Stable API | planned after v0.39.0; no version is 1.0 until the breakdown is done |
 
 Performance and efficiency are gates of every version, not only of v0.15: each new algorithm comes with an allocation check per step and a benchmark in `bench_test.go` (see v0.15).
@@ -374,7 +375,7 @@ Goal: find a good configuration for a new environment without an external tool.
 - **Done in this version:** results saved as JSON; the best configuration is printed as Go code.
 - **Gate, toy objective, met (method 2):** TPE finds 0.995 of the optimum in 100 trials (IQM [0.989, 0.999], every seed); random search reached 0.63 to 0.98.
 - **Gate, SAC on the pendulum, met (method 2):** the configuration found on the development seeds 1 and 2 (`LearningRate` 0.002254, `Tau` 0.008371, `UpdatesPerStep` 3, `Warmup` 917, `BatchSize` 256) beats the default after 4,000 steps on every confirmation seed: median −156.7 against −263.4, probability of improvement 1.00 [1.00, 1.00].
-- **Not done yet, open:** tuned configurations for cart-pole and the grid goal.
+- **Done later (v0.40):** tuned configurations for cart-pole and the grid goal, both gates met.
 
 ## v0.32.0 — Bandits with action features and neural bandits
 
@@ -435,6 +436,17 @@ Goal: exploration noise that depends on the state, not one fixed noise per dimen
 - **Done:** GAIL removed (package, example, guide). Without a gradient penalty on the discriminator, which needs second derivatives that gopher-learn will not provide, it stayed unstable across seeds. Its results stay in [docs/gates.md](docs/gates.md) and in the v0.18 section above.
 - **Done:** checkpoints for ARS, every offline learner and the recurrent PPO and DQN; saving the feature and interval bandits; the experimental intrinsic value head (`pg.Config.Intrinsic`, `rnd.WrapIntrinsic`), with no gate since it was not better on the development seeds; the ope and normalization gates under method 2; the main learners' gates on linux/amd64.
 - **Planned:** `go.mod` on gopher-learn v1.0; CrossQ with batch normalization as in the paper, and a version 3 of its gate, declared before it runs, on fresh seeds.
+
+## v0.40.0 — Work that needs no change in gopher-learn
+
+Built while gopher-learn works on v1.0.
+
+- **Done:** the categorical return distribution (C51) in `dqn`, with its own value type `dqn.Categorical` and the preset `dqn.RainbowCategorical`. Its gate, declared before the run (method 2, seeds 101 to 110, IQM ≥ 400 and 70 % of the seeds), is **met**: IQM 500 [496, 500], every seed. See [docs/dqn.md](docs/dqn.md#categorical-distribution-c51).
+- **Done, experimental:** windows of recurrent DQN that start from the stored recurrent state. Correct by its tests; at delay 100 it stays at chance with and without it, so no claim is made. See [docs/temporal.md](docs/temporal.md#stored-state-experimental).
+- **Done:** box actions for `async`, checked on a tracking task; no gate, and it does not learn the pendulum. See [docs/async.md](docs/async.md#box-actions-v040).
+- **Done:** constraints for A2C and TRPO; several costs with a limit each in `pg` and `sac` (`env.WithCosts`, `Config.Constraints`). Tested for correctness; the gates stay those of one cost. See [docs/constraints.md](docs/constraints.md#several-costs-v040).
+- **Done:** the trunk-and-head learner of DQN and `transition.Log.Append` without per-sample allocations (Rainbow 565 → 24.5 per step, same results bit for bit); the throughput did not change measurably. See [docs/performance.md](docs/performance.md#v040-the-trunk-and-head-learner-and-the-log).
+- **Done:** tuned configurations for cart-pole and the grid goal, the open item of v0.31. Both gates, declared before their runs, are **met**: on cart-pole at 20,000 steps an IQM of 466 against 142 (probability of improvement 0.90 [0.70, 1.00]; one seed ends below the default), on the grid goal a success rate of 0.993 against 0.43 to 0.74. A first cart-pole search was a selection of lucky seeds and is recorded as such. See [docs/tune.md](docs/tune.md#tuned-configurations).
 
 ## v1.0.0 — Stable API
 

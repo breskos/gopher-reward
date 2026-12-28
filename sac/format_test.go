@@ -99,3 +99,16 @@ func TestStoredCheckpointFormatV1WithConstraint(t *testing.T) {
 	cfg.Constraint = &Constraint{Limit: 10, LearningRate: 0.05, KP: 0.1, Smoothing: 0.5}
 	checkStoredSAC(t, "checkpoint-v1-constraint", mk, cfg)
 }
+
+func TestStoredCheckpointFormatV1WithConstraints(t *testing.T) {
+	mk := func() (env.Env, error) {
+		p, err := envs.NewPendulum(nil)
+		if err != nil {
+			return nil, err
+		}
+		return env.WithCosts(p, 2, func(a, obs []float64) []float64 { return []float64{math.Abs(a[0]), math.Abs(obs[2])} })
+	}
+	cfg := smallSAC(8)
+	cfg.Constraints = []Constraint{{Limit: 10, LearningRate: 0.05}, {Limit: 20, LearningRate: 0.05, KP: 0.1, Smoothing: 0.5}}
+	checkStoredSAC(t, "checkpoint-v1-constraints", mk, cfg)
+}

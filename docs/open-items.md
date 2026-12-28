@@ -2,7 +2,7 @@
 
 What is open, in one place. Each item says who can close it and links the page with the details. The criteria for v1.0.0 are in [RELEASING.md](../RELEASING.md#criteria-for-v100); this list is the work towards them.
 
-Status of 2026-12-27.
+Status of 2026-12-28.
 
 ## 1. Before a release
 
@@ -17,7 +17,7 @@ Each of these is recorded as it ran; no gate was changed to make it pass. Where 
 
 | Gate | Result | Options | Where |
 | --- | --- | --- | --- |
-| Rainbow on cart-pole, v2 | met at the margin: IQM 457, exactly 70 % of the seeds; the interval reaches below 400; prioritized replay alone is as good | accept; or look into the seeds that lag (163, 270, 321) before calling the preset robust | [dqn](dqn.md#rainbow) |
+| Rainbow on cart-pole, v2 | met at the margin: IQM 457, exactly 70 % of the seeds; the interval reaches below 400; prioritized replay alone is as good | accept; or look into the seeds that lag (163, 270, 321) before calling the preset robust. The categorical preset (v0.40) met its own gate on every seed of the same set (IQM 500) | [dqn](dqn.md#rainbow) |
 | Constrained PPO v2 (training episodes) | cost met; return IQM 0.78 of 0.8: the stochastic policy loses return while it learns to stay near the centre. v3 (final policy) is met. | accept (v3 is the claim), or tune the training-time trade-off | [constraints](constraints.md#ppo) |
 | TRPO on the unscaled pendulum | three of five fresh seeds miss −200; the scaled gate is met | accept the scaled gate, or work on the value scale | [policy gradients](policy-gradients.md) |
 | CrossQ | v2 not met: with β₁ 0.5 and 256 units the median is 4,600 steps to −200 against 5,200 for SAC, but the probability of being faster, 0.74 [0.48, 0.95], is not above 0.5 at the lower end; paired, CrossQ needs about 10 % fewer steps, which ten seeds cannot show; layer norm stands in for the paper's batch norm | accept "probably faster, not shown"; or batch norm in gopher-learn, then a new version | [sac](sac.md) |
@@ -41,13 +41,11 @@ Each of these is recorded as it ran; no gate was changed to make it pass. Where 
 Every version of the roadmap up to v0.38 is built; v0.39 waits for gopher-learn v1.0. Gaps in what is built:
 
 - Metrics: no labels on histograms; the training loops report through `Config.Progress`, which `metrics.Training` turns into gauges. [metrics](metrics.md)
-- Constraints: only PPO and SAC; one cost per environment. [constraints](constraints.md)
+- Constraints: not for TD3 and the offline learners; the gates are for one cost with PPO and SAC, and A2C, TRPO and several costs are tested for correctness only. [constraints](constraints.md)
 - Checkpoints: `async` (not reproducible) and runs with `pg.Config.Intrinsic` have none; normalization statistics are saved separately (`ObsStats.Write`); a resume happens at update boundaries. [checkpoints](checkpoints.md)
-- Rainbow uses quantile returns, not the categorical distribution. [dqn](dqn.md)
 - Neural bandits: the neural-linear form only; NeuralUCB proper needs per-sample weight gradients from gopher-learn. [bandits](bandits.md#actions-described-by-features)
-- Recurrent DQN: windows start from a zero state, not a stored one. [temporal](temporal.md#recurrent-dqn)
-- `async`: one machine, discrete actions, runs are not reproducible. [async](async.md)
-- `tune`: tuned configurations for cart-pole and the grid goal. [tune](tune.md)
+- Recurrent DQN: windows from the stored state (v0.40) are experimental, with no claim; at delay 100 recurrent DQN stays at chance with and without them. [temporal](temporal.md#stored-state-experimental)
+- `async`: one machine, runs are not reproducible; box actions (v0.40) have no gate and do not learn the pendulum. [async](async.md#box-actions-v040)
 - RND: the intrinsic value head (v0.39) is experimental; on the development seeds it was not better than the added bonus, and no gate claims it. [exploration](exploration.md)
 
 ## 5. For v1.0.0
@@ -66,4 +64,5 @@ For orientation, what was open before and is closed now:
 - The API review, and its proposals 2 to 9 (v0.38).
 - The diagnosis of the gates that were not met; ARS, GAIL, RND and the asynchronous learner met in new versions on fresh seeds.
 - GAIL removed (v0.39): without a gradient penalty, which gopher-learn will not provide, it stayed unstable across seeds; its results stay in [gates](gates.md).
+- v0.40, the work that needs no change in gopher-learn: the categorical distribution (C51) with `dqn.Categorical` and `dqn.RainbowCategorical`, gate met; windows from the stored recurrent state; box actions for `async`; constraints for A2C and TRPO and several costs with a limit each in `pg` and `sac`; the trunk-and-head learner of DQN and `Log.Append` without per-sample allocations; tuned configurations for cart-pole and the grid goal, both gates met.
 - The remote branches: the three that were not merged were already in `main` (two with no difference, one with the same patch merged under another commit); every branch except `main` is deleted.

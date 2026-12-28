@@ -1,14 +1,16 @@
 // Package dqn trains a value network for discrete actions with deep Q-learning:
 // a replay buffer of past transitions, a target network that changes slowly,
 // and optionally the double estimate of the target, n-step returns, dueling
-// heads, distributional (quantile) values and noisy networks.
+// heads, distributional values (quantiles or a categorical distribution) and
+// noisy networks.
 //
 // The standard network maps an observation to one Q-value per action. Its update
 // is the gradient of the (Huber) loss on the Q-value of the action that was
 // taken, given to gopher-learn as nn.Network.TrainBatchGradient. The variants
 // use a trunk network and a linear head, which are trained the same way; when
 // the run ends, the variant is folded into one network with one output per
-// action, so Result.Q is an ordinary network for every configuration.
+// action, so Result.Q is an ordinary network for every configuration but the
+// categorical one, whose value function is Result.Categorical.
 //
 // The replay buffer is a transition.Log, so the transitions are the same ones
 // the evaluation and the off-policy estimators read.
@@ -49,7 +51,7 @@ type Config struct {
 	// TotalSteps is the number of environment steps; required.
 	TotalSteps int
 	// Hidden holds the neurons of each hidden layer. Default {64, 64}. The
-	// variants (Dueling, Quantiles, Noisy) need at least one hidden layer.
+	// variants (Dueling, Quantiles, Atoms, Noisy) need at least one hidden layer.
 	Hidden []int
 	// Gamma is the discount factor. Default 0.99.
 	Gamma float64
@@ -115,6 +117,18 @@ type Config struct {
 	// its mean. The quantile Huber loss has threshold 1. Zero or one learns the
 	// expected value.
 	Quantiles int
+	// Atoms, when above one, learns the distribution of the return as a
+	// categorical distribution over that many atoms, evenly spaced from VMin to
+	// VMax (C51, Bellemare et al., 2017; 51 is the value of the paper), and acts on
+	// its expectation. The target distribution is projected onto the atoms, and
+	// the loss is the cross-entropy; with Prioritized the priority is the
+	// Kullback-Leibler divergence, as in the Rainbow paper. It cannot be combined
+	// with Quantiles. The value function is Result.Categorical; Result.Q is nil.
+	Atoms int
+	// VMin and VMax bound the support of Atoms; both are required with Atoms. Set
+	// them to the smallest and largest discounted return the task can have:
+	// returns outside are clipped to the nearest atom.
+	VMin, VMax float64
 	// Noisy replaces the ε-greedy exploration by noisy linear output layers
 	// with learned noise (Fortunato et al., 2018): the weights of the head are
 	// the mean plus the standard deviation times factorised Gaussian noise, which
@@ -167,10 +181,13 @@ type Config struct {
 
 // Result is the outcome of a run.
 type Result struct {
-	// Q maps an observation to the Q-value of every action. Every variant is
-	// folded into this one network, so Greedy works on it for every
-	// configuration; Policy returns the policy to deploy.
+	// Q maps an observation to the Q-value of every action. Every variant but
+	// Atoms is folded into this one network, so Greedy works on it; Policy returns
+	// the policy to deploy. It is nil with Atoms.
 	Q *nn.Network
+	// Categorical is the value function of a run with Atoms; nil otherwise.
+	// Greedy works on it as on Q.
+	Categorical *Categorical
 	// Returns holds the return of every finished episode, in order.
 	Returns []float64
 	// Steps is the number of environment steps taken.
@@ -299,11 +316,16 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 		if cfg.KeepBest {
 			src = best
 		}
+		res.mask = cfg.ActionMask
+		if n, ok := src.(*netLearner); ok && n.shape.support != nil {
+			res.Categorical = n.categorical()
+			return res, err
+		}
 		net, exportErr := src.export()
 		if exportErr != nil {
 			return res, errors.Join(err, exportErr)
 		}
-		res.Q, res.mask = net, cfg.ActionMask
+		res.Q = net
 		return res, err
 	}
 
@@ -526,13 +548,14 @@ func (c Config) epsilon(steps int) float64 {
 }
 
 // variant reports whether the run uses a trunk with a head, which Dueling,
-// Quantiles and Noisy need.
+// Quantiles, Atoms and Noisy need.
 func (c Config) variant() bool {
-	return c.Dueling || c.Quantiles > 1 || c.Noisy
+	return c.Dueling || c.Quantiles > 1 || c.Atoms > 1 || c.Noisy
 }
 
-// Greedy returns the policy that plays the action with the highest Q-value.
-func Greedy(q *nn.Network) func(obs []float64) []float64 {
+// Greedy returns the policy that plays the action with the highest Q-value, of
+// Result.Q or of Result.Categorical.
+func Greedy(q Values) func(obs []float64) []float64 {
 	return func(obs []float64) []float64 {
 		qs, err := q.Predict(obs)
 		if err != nil {
@@ -600,6 +623,17 @@ func (c Config) withDefaults() (Config, error) {
 	if c.Quantiles < 0 {
 		return c, errors.New("dqn: Quantiles must not be negative")
 	}
+	if c.Atoms < 0 || c.Atoms == 1 {
+		return c, errors.New("dqn: Atoms must be zero (no categorical distribution) or at least 2; 51 is the usual choice")
+	}
+	if c.Atoms > 1 {
+		if c.Quantiles > 1 {
+			return c, errors.New("dqn: Atoms and Quantiles are two forms of the return distribution; set one of them")
+		}
+		if !(c.VMin < c.VMax) || math.IsInf(c.VMin, 0) || math.IsInf(c.VMax, 0) {
+			return c, errors.New("dqn: Atoms needs VMin < VMax, both finite: the smallest and largest discounted return of the task")
+		}
+	}
 	if c.Noisy {
 		if c.NoisySigma == 0 {
 			c.NoisySigma = 0.5
@@ -609,7 +643,7 @@ func (c Config) withDefaults() (Config, error) {
 		}
 	}
 	if c.variant() && len(c.Hidden) == 0 {
-		return c, errors.New("dqn: the dueling, distributional and noisy variants need at least one hidden layer; set Hidden to a size such as {64}")
+		return c, errors.New("dqn: the dueling, distributional (Quantiles, Atoms) and noisy variants need at least one hidden layer; set Hidden to a size such as {64}")
 	}
 	if c.KeepBest {
 		if c.CheckEnv == nil {

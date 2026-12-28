@@ -1,6 +1,42 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [Unreleased] v0.40.0, work that needs no change in gopher-learn
+
+### Added
+- **Categorical return distribution (C51)** in `dqn`: `Config.Atoms`, `VMin`
+  and `VMax`; the value function of such a run is the new `dqn.Categorical`
+  (`Predict`, `Distribution`, `Write`, `dqn.ReadCategorical`) in
+  `Result.Categorical`. `dqn.Values` is the interface that `Greedy` and
+  `MaskedGreedy` now take. `dqn.RainbowCategorical(vmin, vmax)` is the Rainbow
+  preset with 51 atoms; its gate is met on every confirmation seed (IQM 500).
+- **Stored recurrent state** for recurrent DQN (`DQNConfig.StoredState`,
+  experimental): the burn-in of a window starts from the state the actor had.
+  No claim that it learns better.
+- **Box actions in `async`**: a Gaussian policy with the V-trace ratio of its
+  densities. No gate.
+- **Constraints for A2C and TRPO**, and **several costs with a limit each**:
+  `env.WithCosts` and `env.CostsReporter`; `Config.Constraints` in `pg` and
+  `sac`, with `Iteration.Costs`, `Iteration.Lambdas`, `Result.Lambdas` and, in
+  `sac`, `Result.AllCosts`; `transition.Transition.Costs`.
+- **Tuned configurations** for DQN on cart-pole (20,000 steps) and for DQN
+  with the hindsight hook on the grid goal (5,000 steps), each with a gate
+  declared before its run and met: cart-pole IQM 466 against 142 (probability
+  of improvement 0.90 [0.70, 1.00], one seed below the default); grid goal
+  success 0.993 against 0.43 to 0.74. A first cart-pole search that did not
+  hold on held-out seeds is recorded in [docs/tune.md](docs/tune.md).
+- Stored formats for the categorical checkpoint and value function, for
+  recurrent DQN with stored states, and for `pg` and `sac` with two
+  constraints.
+
+### Changed
+- `dqn.Greedy` and `dqn.MaskedGreedy` take a `dqn.Values` instead of an
+  `*nn.Network`; a network still satisfies it, so calls do not change.
+- The trunk-and-head learner of DQN reuses its buffers and its predictions:
+  Rainbow allocates 24.5 times per step instead of 565, with the same results
+  bit for bit. A full `transition.Log` appends without allocating.
+- A `pg.Constraint` no longer needs `Method: pg.PPO`.
+
 ## [Unreleased] v0.39.0
 
 ### Added

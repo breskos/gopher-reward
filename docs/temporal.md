@@ -44,12 +44,32 @@ res, err := recurrent.TrainDQN(ctx, e, recurrent.DQNConfig{TotalSteps: 100_000, 
 sum, err := eval.RunStateful(ctx, test, res.Policy(), eval.Config{Episodes: 500, Seed: 1001}) // sum.MeanReturn is the accuracy
 ```
 
-Two differences from the published method: the windows start with a zero
-state rather than a stored one, and the gradient also flows back through the
-burn-in steps. On `envs.DelayedCue` with delay 30, recurrent DQN answered every
-cue after 100,000 steps on nine of ten confirmation seeds (seed 103 stayed at
-chance); feed-forward DQN without stacked observations stayed at chance on all
-ten (IQM 0.48). See [gates](gates.md).
+By default a window starts with a zero state, and the gradient also flows back
+through the burn-in steps; both differ from the published method. On
+`envs.DelayedCue` with delay 30, recurrent DQN answered every cue after 100,000
+steps on nine of ten confirmation seeds (seed 103 stayed at chance);
+feed-forward DQN without stacked observations stayed at chance on all ten (IQM
+0.48). See [gates](gates.md).
+
+### Stored state (experimental)
+
+`DQNConfig.StoredState` (v0.40) keeps the recurrent state before every step
+while acting and starts the burn-in of a replayed window from the state stored
+at its first step, as the published method does. The online and the target
+network both start from it; no gradient flows into it. The stored state comes
+from the network at the time of acting, so it is stale by the time it is
+replayed, and the burn-in moves it towards the state of the current network.
+The checkpoint stores the states with the episodes; a checkpoint with states
+resumes only with `StoredState`, and one without them only without.
+
+The tests check that a pass from a stored state equals stepping the cell from
+it, that the gradient through the window matches a numerical gradient, that the
+stored states are the ones the actor had, and that a run resumes bit for bit.
+There is no claim that it learns better. On `envs.DelayedCue` with delay 100
+(200,000 steps, development seeds 1 to 3) recurrent DQN stayed at chance with
+and without it (0.504 on all three): the stored state carries the cue only if
+the network has learned to encode it, and a window that does not reach back to
+the cue step gives no gradient to learn that encoding.
 
 ## Checkpoints
 

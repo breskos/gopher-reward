@@ -38,6 +38,13 @@ type DQNConfig struct {
 	// at zero BurnIn steps earlier (or at the episode's start). The gradient
 	// flows back through the burn-in steps too.
 	SeqLen, BurnIn int
+	// StoredState keeps the recurrent state of every step while acting, and
+	// starts the burn-in of a replayed window from the state stored at its first
+	// step instead of from zero (R2D2, Kapturowski et al., 2019). The stored state
+	// comes from the network at the time of acting, which has changed since; the
+	// burn-in moves it towards the state of the current network. No gradient
+	// flows into it. Both the online and the target network start from it.
+	StoredState bool
 	// BatchSize is the number of windows per update. Default 16.
 	BatchSize int
 	// BufferEpisodes bounds the episodes kept for replay. Default 2,000.
@@ -151,6 +158,9 @@ type storedEpisode struct {
 	actions  []int
 	rewards  []float64
 	terminal bool
+	// states holds, with StoredState, the recurrent state before each step: one
+	// per action, the first the zero state.
+	states []State
 }
 
 const rescaleEps = 1e-3
@@ -231,6 +241,9 @@ func trainDQN(ctx context.Context, e env.Env, cfg DQNConfig, from *DQNCheckpoint
 		s := online.newState()
 		ret := 0.0
 		for {
+			if cfg.StoredState {
+				ep.states = append(ep.states, append(State(nil), s...))
+			}
 			y, next, err := online.step(s, obs)
 			if err != nil {
 				return res, err
@@ -325,11 +338,15 @@ func dqnUpdate(buffer []storedEpisode, online, target cell, opt *adam, cfg DQNCo
 	}
 	for _, w := range ws {
 		xs := w.ep.obs[w.from : w.e+1]
-		ot, err := online.forward(xs)
+		var start State // zero, or the stored state of the window's first step
+		if cfg.StoredState {
+			start = w.ep.states[w.from]
+		}
+		ot, err := online.forwardFrom(start, xs)
 		if err != nil {
 			return 0, err
 		}
-		tt, err := target.forward(xs)
+		tt, err := target.forwardFrom(start, xs)
 		if err != nil {
 			return 0, err
 		}

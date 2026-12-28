@@ -52,7 +52,17 @@ type Checkpoint struct {
 	episodeCost   float64
 	costCritic    []byte // nil without a Constraint
 	costOpt       []byte
-	sde           *sdeFile // nil without GSDE
+	extraCosts    []costFile // the constraints after the first, with Constraints
+	sde           *sdeFile   // nil without GSDE
+}
+
+// costFile is the stored state of one constraint after the first.
+type costFile struct {
+	Lambda      float64   `json:"lambda"`
+	Dual        lag.State `json:"dual"`
+	EpisodeCost float64   `json:"episode_cost"`
+	CostCritic  []byte    `json:"cost_critic"`
+	CostOpt     []byte    `json:"cost_optimizer"`
 }
 
 // Steps returns the environment steps the run had taken.
@@ -94,6 +104,7 @@ type checkpointFile struct {
 	EpisodeCost   float64    `json:"episode_cost,omitempty"`
 	CostCritic    []byte     `json:"cost_critic,omitempty"`
 	CostOpt       []byte     `json:"cost_optimizer,omitempty"`
+	ExtraCosts    []costFile `json:"extra_costs,omitempty"`
 	SDE           *sdeFile   `json:"sde,omitempty"`
 }
 
@@ -106,7 +117,7 @@ func (c *Checkpoint) Write(w io.Writer) error {
 		Actor: c.actor, Critic: c.critic, ActorOpt: c.actorOpt, CriticOpt: c.criticOpt,
 		EnvRng: c.envRng, NetRng: c.netRng, BatchRng: c.batchRng, EnvState: c.envState,
 		Lambda: c.lambda, Dual: c.dual, EpisodeCost: c.episodeCost, CostCritic: c.costCritic, CostOpt: c.costOpt,
-		SDE: c.sde,
+		ExtraCosts: c.extraCosts, SDE: c.sde,
 	})
 }
 
@@ -168,7 +179,7 @@ func ReadCheckpoint(r io.Reader) (*Checkpoint, error) {
 		actor: f.Actor, critic: f.Critic, actorOpt: f.ActorOpt, criticOpt: f.CriticOpt,
 		envRng: f.EnvRng, netRng: f.NetRng, batchRng: f.BatchRng, envState: f.EnvState,
 		lambda: f.Lambda, dual: f.Dual, episodeCost: f.EpisodeCost, costCritic: f.CostCritic, costOpt: f.CostOpt,
-		sde: f.SDE,
+		extraCosts: f.ExtraCosts, sde: f.SDE,
 	}, nil
 }
 
@@ -188,7 +199,7 @@ type runState struct {
 	netSrc        *rand.PCG
 	batchSrc      *rand.PCG
 	e             env.Env
-	lg            *lagrange // nil without a Constraint
+	lg            *costSet  // nil without a constraint
 	sde           *sdeState // nil without GSDE
 }
 
@@ -220,15 +231,22 @@ func (s *runState) checkpoint() (*Checkpoint, error) {
 	var costCritic, costOpt []byte
 	var lambda, episodeCost float64
 	var dual *lag.State
+	var extra []costFile
 	if s.lg != nil {
-		st := s.lg.state
-		dual = &st
-		costCritic = netBytes(s.lg.critic)
-		costOpt, err = nn.MarshalOptimizer(s.lg.step.Optimizer)
-		if err != nil {
-			return nil, fmt.Errorf("pg: checkpoint: cost optimizer: %w", err)
+		for k, l := range s.lg.terms {
+			opt, err := nn.MarshalOptimizer(l.step.Optimizer)
+			if err != nil {
+				return nil, fmt.Errorf("pg: checkpoint: cost optimizer: %w", err)
+			}
+			if k == 0 {
+				st := l.state
+				dual = &st
+				costCritic, costOpt = netBytes(l.critic), opt
+				lambda, episodeCost = l.lambda, l.episodeCost
+				continue
+			}
+			extra = append(extra, costFile{Lambda: l.lambda, Dual: l.state, EpisodeCost: l.episodeCost, CostCritic: netBytes(l.critic), CostOpt: opt})
 		}
-		lambda, episodeCost = s.lg.lambda, s.lg.episodeCost
 	}
 	var sde *sdeFile
 	if s.sde != nil {
@@ -237,7 +255,8 @@ func (s *runState) checkpoint() (*Checkpoint, error) {
 	return &Checkpoint{
 		sde:    sde,
 		lambda: lambda, dual: dual, episodeCost: episodeCost, costCritic: costCritic, costOpt: costOpt,
-		method: s.cfg.Method, actions: s.actions, dim: s.dim, sizes: slices.Clone(s.sizes),
+		extraCosts: extra,
+		method:     s.cfg.Method, actions: s.actions, dim: s.dim, sizes: slices.Clone(s.sizes),
 		steps: s.res.Steps, update: s.update,
 		obs:           append([]float64(nil), s.obs...),
 		episodeReturn: s.episodeReturn,
@@ -348,37 +367,61 @@ func restoreGSDE(cfg Config, from *Checkpoint, actor *nn.Network, dim int) (*sde
 
 // restoreConstraint restores the constraint state of from. It returns nil when
 // the run has no constraint; a checkpoint with a constraint state and a run
-// without one, or the other way round, is an error.
-func restoreConstraint(cfg Config, from *Checkpoint, netRng *rand.Rand) (*lagrange, error) {
-	if (cfg.Constraint != nil) != (from.costCritic != nil) {
+// without one, a different number of constraints, or the other way round, is an
+// error.
+func restoreConstraint(cfg Config, from *Checkpoint, netRng *rand.Rand) (*costSet, error) {
+	cs := cfg.constraints()
+	if (cs != nil) != (from.costCritic != nil) {
 		return nil, errors.New("pg: checkpoint and config disagree on the Constraint: resume with the constraint the run was started with")
 	}
-	if cfg.Constraint == nil {
+	if cs == nil {
+		if len(from.extraCosts) > 0 {
+			return nil, errors.New("pg: checkpoint has the state of several constraints but none came with it")
+		}
 		return nil, nil
 	}
-	critic, err := restoreNetwork(from.costCritic, "cost critic")
+	if len(from.extraCosts) != len(cs)-1 {
+		return nil, fmt.Errorf("pg: checkpoint holds %d constraints, the config has %d; resume with the constraints the run was started with", len(from.extraCosts)+1, len(cs))
+	}
+	first := from.dual
+	if first == nil {
+		st := lag.FromLambda(from.lambda)
+		first = &st
+	}
+	files := append([]costFile{{Lambda: from.lambda, Dual: *first, EpisodeCost: from.episodeCost, CostCritic: from.costCritic, CostOpt: from.costOpt}}, from.extraCosts...)
+	set := &costSet{}
+	for k, f := range files {
+		lg, err := restoreTerm(cs[k], f, cfg, netRng)
+		if err != nil {
+			return nil, err
+		}
+		set.terms = append(set.terms, lg)
+	}
+	return set, nil
+}
+
+// restoreTerm restores one constraint.
+func restoreTerm(c Constraint, f costFile, cfg Config, netRng *rand.Rand) (*lagrange, error) {
+	critic, err := restoreNetwork(f.CostCritic, "cost critic")
 	if err != nil {
 		return nil, err
 	}
-	opt, err := nn.UnmarshalOptimizer(from.costOpt)
+	opt, err := nn.UnmarshalOptimizer(f.CostOpt)
 	if err != nil {
 		return nil, fmt.Errorf("pg: checkpoint cost optimizer: %w", err)
 	}
-	lg := newLagrange(*cfg.Constraint, critic, nn.Step{Optimizer: opt, LearningRate: cfg.LearningRate, ClipNorm: cfg.MaxGradNorm, Rand: netRng})
-	lg.state = lag.FromLambda(from.lambda)
-	if from.dual != nil {
-		lg.state = *from.dual
-	}
+	lg := newLagrange(c, critic, nn.Step{Optimizer: opt, LearningRate: cfg.LearningRate, ClipNorm: cfg.MaxGradNorm, Rand: netRng})
+	lg.state = f.Dual
 	if err := lg.state.Check("pg: checkpoint"); err != nil {
 		return nil, err
 	}
-	if lg.state.Lambda != from.lambda {
-		return nil, fmt.Errorf("pg: checkpoint multiplier %v differs from its controller state %v", from.lambda, lg.state.Lambda)
+	if lg.state.Lambda != f.Lambda {
+		return nil, fmt.Errorf("pg: checkpoint multiplier %v differs from its controller state %v", f.Lambda, lg.state.Lambda)
 	}
-	if from.episodeCost < 0 {
-		return nil, fmt.Errorf("pg: checkpoint episode cost %v is negative", from.episodeCost)
+	if f.EpisodeCost < 0 {
+		return nil, fmt.Errorf("pg: checkpoint episode cost %v is negative", f.EpisodeCost)
 	}
-	lg.lambda = from.lambda
-	lg.episodeCost = from.episodeCost
+	lg.lambda = f.Lambda
+	lg.episodeCost = f.EpisodeCost
 	return lg, nil
 }

@@ -58,10 +58,12 @@ func TestConstraintDefaultsAndChecks(t *testing.T) {
 		t.Fatalf("a valid constraint: %v", err)
 	}
 
-	cfg = smallConfig(A2C, 1)
-	cfg.Constraint = &Constraint{Limit: 5}
-	if _, err := Train(context.Background(), cartPoleWithCost(t), cfg); err == nil || !strings.Contains(err.Error(), "PPO") {
-		t.Errorf("A2C with a constraint: %v", err)
+	for _, m := range []Method{A2C, TRPO} {
+		cfg = smallConfig(m, 1)
+		cfg.Constraint = &Constraint{Limit: 5}
+		if _, err := Train(context.Background(), cartPoleWithCost(t), cfg); err != nil {
+			t.Errorf("%v with a constraint: %v", m, err)
+		}
 	}
 
 	cfg = smallConfig(PPO, 1)

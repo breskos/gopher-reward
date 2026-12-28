@@ -208,3 +208,39 @@ func TestStoredDQNCheckpointFormatV1(t *testing.T) {
 	})
 	formattest.Values(t, name+".outputs.json", out, 1e-9)
 }
+
+// TestStoredDQNCheckpointFormatV1StoredState is TestStoredDQNCheckpointFormatV1
+// for a run with StoredState: the stored episodes carry their recurrent states.
+func TestStoredDQNCheckpointFormatV1StoredState(t *testing.T) {
+	const name = "dqn-checkpoint-v1-stored-state"
+	cfg := smallDQN("lstm")
+	cfg.StoredState = true
+	if *formattest.Update {
+		_, cps := dqnCheckpointsOf(t, cfg, 3)
+		var buf bytes.Buffer
+		if err := cps[len(cps)/2].Write(&buf); err != nil {
+			t.Fatal(err)
+		}
+		formattest.Write(t, name+".json", buf.Bytes())
+	}
+	cp, err := ReadDQNCheckpoint(bytes.NewReader(formattest.Read(t, name+".json")))
+	if err != nil {
+		t.Fatalf("a stored checkpoint of version 1 no longer reads: %v", err)
+	}
+	if len(cp.Replay) == 0 || len(cp.Replay[0].States) == 0 {
+		t.Fatal("the stored checkpoint holds no recurrent states")
+	}
+	res, err := resumeDQN(t, cfg, cp)
+	if err != nil {
+		t.Fatalf("the stored checkpoint does not resume: %v", err)
+	}
+	c := res.Net.(cell)
+	out := formattest.Outputs(c.inputs(), func(obs []float64) []float64 {
+		y, _, err := c.step(c.newState(), obs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return y
+	})
+	formattest.Values(t, name+".outputs.json", out, 1e-9)
+}

@@ -277,8 +277,8 @@ func branchUpdate(batch []transition.Transition, q, target *nn.Network, step nn.
 // branchingCheck refuses the options that TrainBranching does not support.
 func (c Config) branchingCheck() error {
 	switch {
-	case c.Dueling || c.Noisy || c.Quantiles > 1:
-		return errors.New("dqn: TrainBranching does not support Dueling, Noisy or Quantiles yet")
+	case c.Dueling || c.Noisy || c.Quantiles > 1 || c.Atoms > 1:
+		return errors.New("dqn: TrainBranching does not support Dueling, Noisy, Quantiles or Atoms yet")
 	case c.Double:
 		return errors.New("dqn: TrainBranching does not support Double yet")
 	case c.Prioritized:

@@ -11,6 +11,8 @@ type cell interface {
 	newState() State
 	step(s State, x []float64) ([]float64, State, error)
 	forward(xs [][]float64) (*Trace, error)
+	// forwardFrom is forward from the state s; nil is the zero state.
+	forwardFrom(s State, xs [][]float64) (*Trace, error)
 	newGrads() cell
 	tensors() []*[]float64
 }

@@ -27,6 +27,9 @@ type Transition struct {
 	// Cost is the cost of the step, for constrained learning (see sac.Constraint).
 	// Zero when the environment reports no cost.
 	Cost float64 `json:"cost,omitempty"`
+	// Costs holds every cost of the step when the environment reports several
+	// (see sac.Config.Constraints); Cost is the first of them. Nil otherwise.
+	Costs []float64 `json:"costs,omitempty"`
 }
 
 // Log is a bounded log of transitions, the most recent ones are kept. Appending
@@ -66,25 +69,37 @@ func (l *Log) Len() int {
 // Append adds t to the log. When the log is full, the oldest transition is
 // dropped. It returns an error, and leaves the log unchanged, if t is invalid
 // or does not match the lengths of the log.
+//
+// Once the log is full, t is copied into the storage of the transition it
+// replaces, so a full log appends without allocating.
 func (l *Log) Append(t Transition) error {
 	if err := l.validate(t); err != nil {
 		return err
 	}
-	c := clone(t)
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.stateDim == 0 {
-		l.stateDim = len(c.State)
-		l.actionDim = len(c.Action)
+		l.stateDim = len(t.State)
+		l.actionDim = len(t.Action)
 	}
-	if len(c.State) != l.stateDim || len(c.Action) != l.actionDim {
+	if len(t.State) != l.stateDim || len(t.Action) != l.actionDim {
 		return fmt.Errorf("transition: lengths of state %d and action %d differ from the log's %d and %d",
-			len(c.State), len(c.Action), l.stateDim, l.actionDim)
+			len(t.State), len(t.Action), l.stateDim, l.actionDim)
 	}
 	if len(l.buf) < l.capacity {
-		l.buf = append(l.buf, c)
+		l.buf = append(l.buf, clone(t))
 		return nil
+	}
+	// Every way out of the log copies, so the oldest transition's slices are the
+	// log's own and can take the new values.
+	old := l.buf[l.next]
+	c := t
+	c.State = append(old.State[:0], t.State...)
+	c.Action = append(old.Action[:0], t.Action...)
+	c.NextState = append(old.NextState[:0], t.NextState...)
+	if t.Costs != nil {
+		c.Costs = append(old.Costs[:0], t.Costs...)
 	}
 	l.buf[l.next] = c
 	l.next = (l.next + 1) % l.capacity
@@ -153,6 +168,9 @@ func (l *Log) SampleInto(rng *rand.Rand, dst []Transition, n int) ([]Transition,
 		t.State = append(out[i].State[:0], src.State...)
 		t.Action = append(out[i].Action[:0], src.Action...)
 		t.NextState = append(out[i].NextState[:0], src.NextState...)
+		if src.Costs != nil {
+			t.Costs = append(out[i].Costs[:0], src.Costs...)
+		}
 		out[i] = t
 	}
 	return out, nil
@@ -179,6 +197,9 @@ func (l *Log) validate(t Transition) error {
 	if !finite(t.Reward) {
 		return fmt.Errorf("transition: reward %v is not finite; replace NaN and infinite rewards before logging", t.Reward)
 	}
+	if err := checkFinite("costs", t.Costs); err != nil {
+		return err
+	}
 	if !(t.Probability > 0 && t.Probability <= 1) {
 		return fmt.Errorf("transition: probability %v must be in (0, 1]; it is the probability with which the logging policy chose the action", t.Probability)
 	}
@@ -198,6 +219,7 @@ func clone(t Transition) Transition {
 	t.State = slices.Clone(t.State)
 	t.Action = slices.Clone(t.Action)
 	t.NextState = slices.Clone(t.NextState)
+	t.Costs = slices.Clone(t.Costs)
 	return t
 }
 

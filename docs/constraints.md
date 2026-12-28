@@ -2,7 +2,7 @@
 
 A reward alone does not say what a policy may do on the way. A constraint keeps the mean cost per episode at or below a limit while the policy maximizes the reward. A penalty in the reward trades the two off with a fixed weight; the constraint learns that weight as a Lagrange multiplier.
 
-Packages: `github.com/breskos/gopher-reward/pg` (PPO) and `github.com/breskos/gopher-reward/sac`, with the cost wrappers in `env`.
+Packages: `github.com/breskos/gopher-reward/pg` (PPO, A2C and TRPO) and `github.com/breskos/gopher-reward/sac`, with the cost wrappers in `env`.
 
 ![Constrained SAC](img/constrained-sac.svg)
 
@@ -45,6 +45,29 @@ res, err := sac.Train(ctx, e, sac.Config{
 
 PPO reports `Iteration.Cost`, the mean cost of the episodes that finished in each rollout, and `Iteration.Lambda`; SAC keeps the cost of every episode in `Result.Costs`. `Result.Lambda` holds the multiplier at the end. Without a constraint neither records costs; to measure the cost of an unconstrained run, wrap the environment so that it sums them (the gates below use `internal/gate.Record` for this).
 
+## Several costs (v0.40)
+
+`env.WithCosts(e, n, cost)` reports `n` costs per step, computed from the action and the observation the step reached; `Config.Constraints` in `pg` and `sac` takes one constraint per cost, in the same order. Each cost has its own critic and its own multiplier:
+
+```go
+e, err := env.WithCosts(pendulum, 2, func(action, obs []float64) []float64 {
+	speed := 0.0
+	if math.Abs(obs[2]) > 4 {
+		speed = 1
+	}
+	return []float64{math.Min(math.Abs(action[0]), 2) / 2, speed}
+})
+res, err := sac.Train(ctx, e, sac.Config{
+	TotalSteps:  60_000,
+	Constraints: []sac.Constraint{{Limit: 40, KP: 0.5, Smoothing: 0.9}, {Limit: 20}},
+})
+fmt.Println(res.Lambdas, len(res.AllCosts)) // a multiplier and the episode costs of each constraint
+```
+
+The policy is trained on `(A_reward − Σ_k λ_k·A_cost,k) / (1 + Σ_k λ_k)` (PPO, A2C, TRPO), the actor of SAC on the same combination of the critics' gradients. `pg` reports `Iteration.Costs` and `Iteration.Lambdas` per constraint, and `Result.Lambdas`; `sac` reports `Result.Lambdas` and `Result.AllCosts`, one row of episode costs per constraint. `Lambda`, `Cost` and `Costs` stay those of the first constraint. With one entry, `Constraints` gives the same run as `Constraint`, bit for bit; the tests check that, that each multiplier answers only to its own cost, that a second multiplier changes the actor's update, and that a run with two constraints resumes exactly. `transition.Transition.Costs` holds the costs of a step in the replay of SAC.
+
+The several-cost runs have no gate; the gates below are for one cost.
+
 ## How it works
 
 - A second critic predicts the discounted cost. For PPO its advantages are computed like the reward's, with the same γ and λ, and the policy is trained on `(A_reward − λ·A_cost) / (1 + λ)`. For SAC the actor follows `(dQ − λ·dQc) / (1 + λ)`, the reward critics' gradient less λ times the cost critic's.
@@ -65,11 +88,12 @@ A limit is useful only when the policy can keep it and still do its task. Two th
 
 ## Errors
 
-- `pg`: `Constraint` needs `Method: pg.PPO`. A2C and TRPO do not support it.
+- `pg` and `sac`: `Constraint` and `Constraints` together are refused, and `Constraints` needs as many entries as the environment reports costs (`env.CostsReporter`).
 - `sac`: quantile critics (TQC) and CrossQ are refused with a constraint.
-- The environment must report a cost (`env.CostReporter`); otherwise `Train` returns an error that names `env.WithCost`.
+- The environment must report a cost (`env.CostReporter`, or `env.CostsReporter` for several); otherwise `Train` returns an error that names `env.WithCost`.
+- `env.WithCosts` refuses a step whose cost function returns another number of costs, or a cost that is not finite.
 - A limit that is negative or not finite, a negative gain, or a smoothing outside [0, 1) is refused.
-- A checkpoint with a constraint resumes only with a constraint, and the other way round.
+- A checkpoint with a constraint resumes only with a constraint, and the other way round; a checkpoint with several resumes only with as many.
 
 ## Gates
 
@@ -125,6 +149,6 @@ Version 1 (limit 40 on the speed cost, seeds 1 to 3) passed both its clauses, bu
 
 ## Not included
 
-- Constraints for A2C, TRPO, TD3 and the offline learners.
-- Several costs with a limit each.
+- Constraints for TD3 and the offline learners.
+- Gates for several costs and for constrained A2C and TRPO: they are tested for correctness, not measured on a task.
 - Second-order projections and shields that never let a step exceed a limit.

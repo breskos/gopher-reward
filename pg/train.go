@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
+	"slices"
 
 	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/env"
@@ -129,10 +130,15 @@ type Config struct {
 	// OnCheckpoint receives each checkpoint. A non-nil error stops the run and is
 	// returned. It must be set when CheckpointEvery is positive.
 	OnCheckpoint func(*Checkpoint) error
-	// Constraint, for PPO, keeps the mean cost per episode at or below a limit
-	// with a Lagrange multiplier. The environment must report a cost (see
+	// Constraint keeps the mean cost per episode at or below a limit with a
+	// Lagrange multiplier. The environment must report a cost (see
 	// env.WithCost). Nil trains without a constraint.
 	Constraint *Constraint
+	// Constraints keeps several costs each at or below its own limit, one
+	// constraint per cost of an environment that reports several (see
+	// env.WithCosts), in the order of the costs. Each cost has its own critic and
+	// multiplier. Set Constraint or Constraints, not both.
+	Constraints []Constraint
 	// Intrinsic trains a value head of its own for an intrinsic reward that the
 	// environment reports apart from its reward, such as the bonus of
 	// rnd.WrapIntrinsic (see env.IntrinsicReporter). Nil trains on the reward
@@ -180,11 +186,15 @@ type Iteration struct {
 	// Epochs is the number of passes made over the rollout.
 	Epochs int
 	// Cost is the mean cost of the episodes that finished in this rollout, NaN
-	// when none did. It is zero without a Constraint.
+	// when none did. It is zero without a Constraint; with Constraints it is the
+	// first cost.
 	Cost float64
 	// Lambda is the Lagrange multiplier after this update; zero without a
-	// Constraint.
+	// Constraint; with Constraints the first one.
 	Lambda float64
+	// Costs and Lambdas hold the mean cost and the multiplier of every
+	// constraint, in order; nil without one.
+	Costs, Lambdas []float64
 	// Intrinsic is the mean intrinsic reward per step of this rollout; zero
 	// without Config.Intrinsic.
 	Intrinsic float64
@@ -204,8 +214,11 @@ type Result struct {
 	// Steps is the number of environment steps taken.
 	Steps int
 	// Lambda is the Lagrange multiplier at the end of the run; zero without a
-	// Constraint.
+	// Constraint; with Constraints the first one.
 	Lambda float64
+	// Lambdas holds the multiplier of every constraint at the end of the run;
+	// nil without one.
+	Lambdas []float64
 	// SDELogStd holds the learned log standard deviations of the state-dependent
 	// noise with Config.GSDE: one row per feature of the actor's last hidden
 	// layer, one column per action dimension. Nil without GSDE.
@@ -279,13 +292,23 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 	if cfg.ActionMask != nil && dim != 0 {
 		return nil, errors.New("pg: ActionMask needs a discrete action space; a Box has no actions to mask")
 	}
-	var cost env.CostReporter
+	var lastCosts func() []float64
 	if cfg.Constraint != nil {
 		r, ok := e.(env.CostReporter)
 		if !ok {
 			return nil, errors.New("pg: Constraint needs an environment that reports a cost; wrap it with env.WithCost")
 		}
-		cost = r
+		lastCosts = func() []float64 { return []float64{r.LastCost()} }
+	}
+	if len(cfg.Constraints) > 0 {
+		r, ok := e.(env.CostsReporter)
+		if !ok {
+			return nil, errors.New("pg: Constraints needs an environment that reports several costs; wrap it with env.WithCosts")
+		}
+		if r.Costs() != len(cfg.Constraints) {
+			return nil, fmt.Errorf("pg: %d Constraints for an environment that reports %d costs; give one constraint per cost", len(cfg.Constraints), r.Costs())
+		}
+		lastCosts = r.LastCosts
 	}
 	var reporter env.IntrinsicReporter
 	if cfg.Intrinsic != nil {
@@ -315,7 +338,7 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 		actorStep     nn.Step
 		criticStep    nn.Step
 		episodeReturn float64
-		lg            *lagrange  // nil without a Constraint
+		lg            *costSet   // nil without a constraint
 		sde           *sdeState  // nil without GSDE
 		in            *intrinsic // nil without Intrinsic
 	)
@@ -347,12 +370,15 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 		vn = valueScale{mean: 0, std: 1}
 		actorStep = nn.Step{Optimizer: nn.DefaultAdam(), LearningRate: cfg.LearningRate, ClipNorm: cfg.MaxGradNorm, Rand: netRng}
 		criticStep = nn.Step{Optimizer: nn.DefaultAdam(), LearningRate: cfg.LearningRate, ClipNorm: cfg.MaxGradNorm, Rand: netRng}
-		if cfg.Constraint != nil {
-			costCritic, err := newCritic(len(obs), cfg.Hidden, netRng)
-			if err != nil {
-				return nil, fmt.Errorf("pg: cost critic: %w", err)
+		if cs := cfg.constraints(); cs != nil {
+			lg = &costSet{last: lastCosts}
+			for _, c := range cs {
+				costCritic, err := newCritic(len(obs), cfg.Hidden, netRng)
+				if err != nil {
+					return nil, fmt.Errorf("pg: cost critic: %w", err)
+				}
+				lg.terms = append(lg.terms, newLagrange(c, costCritic, nn.Step{Optimizer: nn.DefaultAdam(), LearningRate: cfg.LearningRate, ClipNorm: cfg.MaxGradNorm, Rand: netRng}))
 			}
-			lg = newLagrange(*cfg.Constraint, costCritic, nn.Step{Optimizer: nn.DefaultAdam(), LearningRate: cfg.LearningRate, ClipNorm: cfg.MaxGradNorm, Rand: netRng})
 		}
 		if cfg.Intrinsic != nil {
 			intCritic, err := newCritic(len(obs), cfg.Hidden, netRng)
@@ -372,6 +398,9 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 		if err != nil {
 			return nil, err
 		}
+		if lg != nil {
+			lg.last = lastCosts
+		}
 		sde, err = restoreGSDE(cfg, from, actor, dim)
 		if err != nil {
 			return nil, err
@@ -380,7 +409,8 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 			res.SDELogStd = sde.LogStd()
 		}
 		if lg != nil {
-			res.Lambda = lg.lambda // a resume at the end of the run trains nothing more
+			res.Lambdas = lg.lambdas() // a resume at the end of the run trains nothing more
+			res.Lambda = res.Lambdas[0]
 		}
 		if obs == nil { // no environment snapshot: the episode in progress starts again
 			obs, err = e.Reset(envRng)
@@ -423,9 +453,9 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 				return res, err
 			}
 			value := vn.unscale(valueOut[0]) // read now: the next critic call reuses the buffer
-			costValue := 0.0
+			var costValues []float64
 			if lg != nil {
-				costValue, err = lg.value(pred, obs)
+				costValues, err = lg.values(pred, obs)
 				if err != nil {
 					return res, err
 				}
@@ -501,9 +531,9 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 			}
 			res.Steps++
 			episodeReturn += st.Reward
-			stepCost := 0.0
-			if cost != nil {
-				stepCost = cost.LastCost()
+			var stepCosts []float64
+			if lg != nil {
+				stepCosts = lg.last()
 			}
 
 			nextValue := 0.0
@@ -514,9 +544,9 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 				}
 				nextValue = vn.unscale(next[0])
 			}
-			nextCost := 0.0
+			var nextCosts []float64
 			if lg != nil && !st.Terminated {
-				nextCost, err = lg.value(pred, st.Observation)
+				nextCosts, err = lg.values(pred, st.Observation)
 				if err != nil {
 					return res, err
 				}
@@ -529,7 +559,7 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 				return res, err
 			}
 			if lg != nil {
-				if err := lg.add(step, stepCost, costValue, nextCost, st.Done()); err != nil {
+				if err := lg.add(step, stepCosts, costValues, nextCosts, st.Done()); err != nil {
 					return res, err
 				}
 			}
@@ -594,12 +624,14 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 			res.SDELogStd = sde.LogStd()
 		}
 		var costMean float64
+		var costMeans []float64
 		if lg != nil {
 			if err := lg.fit(cfg.Epochs, cfg.MiniBatch, batchRng); err != nil {
 				return res, err
 			}
-			costMean = lg.dual()
-			res.Lambda = lg.lambda
+			costMeans = lg.dual()
+			res.Lambdas = lg.lambdas()
+			costMean, res.Lambda = costMeans[0], res.Lambdas[0]
 		}
 		if in != nil {
 			if err := in.fit(cfg.Epochs, cfg.MiniBatch, batchRng); err != nil {
@@ -617,6 +649,8 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 				Epochs:     epochs,
 				Cost:       costMean,
 				Lambda:     res.Lambda,
+				Costs:      costMeans,
+				Lambdas:    slices.Clone(res.Lambdas),
 				Intrinsic:  intMean,
 			})
 		}
@@ -681,14 +715,25 @@ func (c Config) withDefaults() (Config, error) {
 		}
 	}
 	if c.Constraint != nil {
-		if c.Method != PPO {
-			return c, errors.New("pg: Constraint needs Method PPO; A2C and TRPO do not support a constraint yet")
+		if len(c.Constraints) > 0 {
+			return c, errors.New("pg: set Constraint for one cost or Constraints for several, not both")
 		}
 		cc, err := c.Constraint.withDefaults()
 		if err != nil {
 			return c, err
 		}
 		c.Constraint = &cc
+	}
+	if len(c.Constraints) > 0 {
+		cs := make([]Constraint, len(c.Constraints))
+		for k, con := range c.Constraints {
+			cc, err := con.withDefaults()
+			if err != nil {
+				return c, fmt.Errorf("pg: Constraints[%d]: %w", k, err)
+			}
+			cs[k] = cc
+		}
+		c.Constraints = cs
 	}
 	if c.Intrinsic != nil {
 		ic, err := c.Intrinsic.withDefaults()

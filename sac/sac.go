@@ -123,6 +123,12 @@ type Config struct {
 	// the environment must report the cost of each step (env.WithCost). Nil learns
 	// without a constraint. See [Constraint].
 	Constraint *Constraint
+	// Constraints keeps several costs each near its own limit, one constraint
+	// per cost of an environment that reports several (env.WithCosts), in the
+	// order of the costs. Each cost has its own critic with a target and its own
+	// multiplier; the actor follows (Q_reward − Σ λ_k·Q_cost,k) / (1 + Σ λ_k).
+	// Set Constraint or Constraints, not both.
+	Constraints []Constraint
 	// Progress, when not nil, is called after every finished training
 	// episode. It runs on the training goroutine; a slow callback slows the
 	// run.
@@ -144,8 +150,14 @@ type Result struct {
 	// without a constraint.
 	Lambda float64
 	// Costs holds the cost of every finished episode, in order; empty without a
-	// constraint.
+	// constraint. With Constraints it is the first cost.
 	Costs []float64
+	// Lambdas holds the multiplier of every constraint at the end of the run, and
+	// AllCosts the cost of every finished episode for every constraint, both in
+	// the order of the constraints; nil without a constraint. Lambdas[0] is
+	// Lambda and AllCosts[0] is Costs.
+	Lambdas  []float64
+	AllCosts [][]float64
 	// Updates is the number of gradient updates made.
 	Updates int
 	// Alpha is the final entropy temperature.
@@ -182,11 +194,22 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 	if err != nil {
 		return nil, cfgerr.Wrap(ErrConfig, err)
 	}
-	var cr env.CostReporter
-	if cfg.Constraint != nil {
-		if cr, ok = e.(env.CostReporter); !ok {
+	var lastCosts func() []float64 // the costs of the last step, one per constraint
+	if len(cfg.Constraints) > 0 {
+		r, ok := e.(env.CostsReporter)
+		if !ok {
+			return nil, errors.New("sac: Constraints needs an environment that reports several costs, such as env.WithCosts")
+		}
+		if r.Costs() != len(cfg.Constraints) {
+			return nil, fmt.Errorf("sac: %d Constraints for an environment that reports %d costs; give one constraint per cost", len(cfg.Constraints), r.Costs())
+		}
+		lastCosts = r.LastCosts
+	} else if cfg.Constraint != nil {
+		r, ok := e.(env.CostReporter)
+		if !ok {
 			return nil, errNoCostReport
 		}
+		lastCosts = func() []float64 { return []float64{r.LastCost()} }
 	}
 	dim := box.Dim()
 	low, high := box.Low(), box.High()
@@ -233,6 +256,7 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 		lambda     float64        // multiplier of the cost constraint
 		dual       lagrange.State // state of the multiplier's controller
 		epCost     float64        // cost of the episode in progress
+		extra      []*extraCost   // the constraints after the first, with Constraints
 	)
 	learnAlpha := cfg.Alpha == 0 // the temperature is learned unless Alpha is fixed
 	if from == nil {
@@ -278,6 +302,13 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 			}
 			tq = cq.Clone()
 			cqStep = nn.Step{Optimizer: nn.Adam(cfg.Beta1, 0.999, 1e-8), LearningRate: cfg.LearningRate, ClipNorm: cfg.MaxGradNorm, Rand: netRng}
+			for _, c := range cfg.extraConstraints() {
+				x, err := newExtraCost(c, od+dim, cfg, netRng)
+				if err != nil {
+					return nil, err
+				}
+				extra = append(extra, x)
+			}
 		}
 		buffer, err = transition.NewLog(cfg.BufferSize) // BufferSize is positive after the defaults
 		must.OK(err)
@@ -297,7 +328,7 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 		c1, c2, t1, t2 = rs.c1, rs.c2, rs.t1, rs.t2
 		step1, step2, actorStep = rs.step1, rs.step2, rs.actorStep
 		buffer, logAlpha, alphaOpt = rs.buffer, rs.logAlpha, rs.alphaOpt
-		cq, tq, cqStep, lambda, dual, epCost = rs.cq, rs.tq, rs.cqStep, rs.lambda, rs.dual, rs.epCost
+		cq, tq, cqStep, lambda, dual, epCost, extra = rs.cq, rs.tq, rs.cqStep, rs.lambda, rs.dual, rs.epCost, rs.extra
 		warmPrev, res, episode, episodeLog = rs.warmPrev, rs.res, rs.episode, rs.episodeLog
 		lastCP = from.Steps
 		if obs == nil { // no environment snapshot: the episode in progress starts again
@@ -310,7 +341,7 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 	}
 	for res.Steps < cfg.TotalSteps {
 		if err := ctx.Err(); err != nil {
-			res.Alpha, res.Lambda = math.Exp(logAlpha), lambda
+			res.Alpha, res.Lambda, res.Lambdas = math.Exp(logAlpha), lambda, lambdasOf(cfg, lambda, extra)
 			return res, err
 		}
 		if cfg.CheckpointEvery > 0 && res.Steps > 0 && res.Steps != lastCP && res.Steps%cfg.CheckpointEvery == 0 {
@@ -320,14 +351,14 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 				buffer: buffer, warmPrev: warmPrev, res: res, episode: episode, episodeLog: episodeLog,
 				envSrc: envSrc, netSrc: netSrc, exploreSrc: exploreSrc, batchSrc: batchSrc,
 				netRng: netRng, exploreRng: exploreRng, pred: pred, center: center, scale: scale, e: e,
-				cq: cq, tq: tq, cqStep: cqStep, lambda: lambda, dual: dual, epCost: epCost,
+				cq: cq, tq: tq, cqStep: cqStep, lambda: lambda, dual: dual, epCost: epCost, extra: extra,
 			}).checkpoint()
 			if err != nil {
-				res.Alpha, res.Lambda = math.Exp(logAlpha), lambda
+				res.Alpha, res.Lambda, res.Lambdas = math.Exp(logAlpha), lambda, lambdasOf(cfg, lambda, extra)
 				return res, err
 			}
 			if err := cfg.OnCheckpoint(cp); err != nil {
-				res.Alpha, res.Lambda = math.Exp(logAlpha), lambda
+				res.Alpha, res.Lambda, res.Lambdas = math.Exp(logAlpha), lambda, lambdasOf(cfg, lambda, extra)
 				return res, fmt.Errorf("sac: checkpoint: %w", err)
 			}
 			lastCP = res.Steps
@@ -361,15 +392,23 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 		res.Steps++
 		episode += st.Reward
 		cost := 0.0
-		if cr != nil {
-			cost = cr.LastCost()
+		var costs []float64 // every cost, with Constraints of more than one
+		if lastCosts != nil {
+			all := lastCosts()
+			cost = all[0]
 			epCost += cost
+			for k, x := range extra {
+				x.epCost += all[k+1]
+			}
+			if extra != nil {
+				costs = all
+			}
 		}
 		// Done means termination only: a truncated episode is bootstrapped from
 		// its last observation.
 		tr := transition.Transition{
 			State: obs, Action: action, Reward: st.Reward,
-			NextState: st.Observation, Done: st.Terminated, Probability: 1, Cost: cost,
+			NextState: st.Observation, Done: st.Terminated, Probability: 1, Cost: cost, Costs: costs,
 		}
 		if err := buffer.Append(tr); err != nil {
 			return res, fmt.Errorf("sac: transition: %w", err)
@@ -388,6 +427,10 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 				dual = cfg.Constraint.controller().Step(dual, epCost)
 				lambda = dual.Lambda
 				epCost = 0
+				for _, x := range extra {
+					x.finish()
+				}
+				res.AllCosts = allCostsOf(res.Costs, extra)
 			}
 			if cfg.Relabel != nil {
 				for _, extra := range cfg.Relabel(episodeLog) {
@@ -423,7 +466,7 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 					pred: pred, actor: actor, c1: c1, c2: c2, t1: t1, t2: t2,
 					step1: step1, step2: step2, actorStep: actorStep,
 					center: center, scale: scale, alpha: alpha, cfg: cfg, rng: exploreRng,
-					cq: cq, tq: tq, cqStep: cqStep, lambda: lambda,
+					cq: cq, tq: tq, cqStep: cqStep, lambda: lambda, extra: extra,
 				})
 			}
 			if err != nil {
@@ -451,10 +494,15 @@ func run(ctx context.Context, e env.Env, cfg Config, from *Checkpoint) (*Result,
 						return res, err
 					}
 				}
+				for _, x := range extra {
+					if err := x.tq.Blend(x.cq, cfg.Tau); err != nil {
+						return res, err
+					}
+				}
 			}
 		}
 	}
-	res.Alpha, res.Lambda = math.Exp(logAlpha), lambda
+	res.Alpha, res.Lambda, res.Lambdas = math.Exp(logAlpha), lambda, lambdasOf(cfg, lambda, extra)
 	return res, nil
 }
 
@@ -514,7 +562,8 @@ type update3 struct {
 	rng            *rand.Rand
 	cq, tq         *nn.Network // cost critic and its target, nil without a Constraint
 	cqStep         nn.Step
-	lambda         float64 // multiplier of the cost constraint
+	lambda         float64      // multiplier of the cost constraint
+	extra          []*extraCost // the constraints after the first
 }
 
 type updateStats struct {
@@ -538,6 +587,10 @@ func update(batch []transition.Transition, u update3) (updateStats, error) {
 	if u.cq != nil {
 		ysc = make([]float64, n)
 	}
+	yse := make([][]float64, len(u.extra)) // the cost targets of the other constraints
+	for k := range yse {
+		yse[k] = make([]float64, n)
+	}
 	states := make([][]float64, n)
 	x := make([]float64, len(batch[0].NextState)+dim) // scratch: next state and action
 	teps := make([]float64, dim)                      // scratch: noise of the target
@@ -546,6 +599,9 @@ func update(batch []transition.Transition, u update3) (updateStats, error) {
 		ys[i] = t.Reward
 		if ysc != nil {
 			ysc[i] = t.Cost
+		}
+		for k := range yse {
+			yse[k][i] = t.Costs[k+1]
 		}
 		if t.Done {
 			continue
@@ -565,6 +621,11 @@ func update(batch []transition.Transition, u update3) (updateStats, error) {
 			qc, err := u.pred.Predict(u.tq, x)
 			must.OK(err)
 			ysc[i] += u.cfg.Gamma * qc[0]
+		}
+		for k, xc := range u.extra {
+			qc, err := u.pred.Predict(xc.tq, x)
+			must.OK(err)
+			yse[k][i] += u.cfg.Gamma * qc[0]
 		}
 	}
 
@@ -596,6 +657,17 @@ func update(batch []transition.Transition, u update3) (updateStats, error) {
 		}
 		if _, err := u.cq.TrainBatchGradient(xs, gradCost, u.cqStep); err != nil {
 			return updateStats{}, fmt.Errorf("sac: cost critic: %w", err)
+		}
+	}
+	for k, xc := range u.extra {
+		ys := yse[k]
+		gradCost := func(i int, y, dz []float64) float64 {
+			e := y[0] - ys[i]
+			dz[0] = e
+			return 0.5 * e * e
+		}
+		if _, err := xc.cq.TrainBatchGradient(xs, gradCost, xc.step); err != nil {
+			return updateStats{}, fmt.Errorf("sac: cost critic %d: %w", k+2, err)
 		}
 	}
 
@@ -652,10 +724,22 @@ func update(batch []transition.Transition, u update3) (updateStats, error) {
 		if err != nil {
 			return updateStats{}, err
 		}
+		dqe := make([][][]float64, len(u.extra))
+		total := u.lambda
+		for k, xc := range u.extra {
+			if dqe[k], err = inputActionGradients(xc.cq, ax, dim); err != nil {
+				return updateStats{}, err
+			}
+			total += xc.lambda
+		}
 		for i := range dq {
 			eff := make([]float64, dim)
 			for j := range eff {
-				eff[j] = (dq[i][j] - u.lambda*dqc[i][j]) / (1 + u.lambda)
+				v := dq[i][j] - u.lambda*dqc[i][j]
+				for k, xc := range u.extra {
+					v -= xc.lambda * dqe[k][i][j]
+				}
+				eff[j] = v / (1 + total)
 			}
 			dq[i] = eff
 		}
@@ -755,6 +839,22 @@ func (c Config) withDefaults(dim int) (Config, error) {
 	}
 	if c.CheckpointEvery > 0 && c.OnCheckpoint == nil {
 		return c, errors.New("sac: CheckpointEvery needs OnCheckpoint, which receives the checkpoints")
+	}
+	if c.Constraint != nil && len(c.Constraints) > 0 {
+		return c, errors.New("sac: set Constraint for one cost or Constraints for several, not both")
+	}
+	if len(c.Constraints) > 0 {
+		cs := make([]Constraint, len(c.Constraints))
+		for k, con := range c.Constraints {
+			cc, err := con.withDefaults()
+			if err != nil {
+				return c, fmt.Errorf("sac: Constraints[%d]: %w", k, err)
+			}
+			cs[k] = cc
+		}
+		// The first constraint runs as Constraint; the others are extraConstraints.
+		c.Constraints = cs
+		c.Constraint = &c.Constraints[0]
 	}
 	if c.Constraint != nil {
 		if c.ensembleOn() {

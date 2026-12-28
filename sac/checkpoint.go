@@ -66,6 +66,22 @@ type Checkpoint struct {
 	Dual        *lagrange.State `json:"dual,omitempty"`
 	EpisodeCost float64         `json:"episode_cost,omitempty"`
 	Costs       []float64       `json:"costs,omitempty"`
+	// ExtraCosts holds the state of the constraints after the first, with
+	// Config.Constraints.
+	ExtraCosts []ExtraCostState `json:"extra_costs,omitempty"`
+}
+
+// ExtraCostState is the stored state of a constraint after the first: its cost
+// critic, target and optimizer, the multiplier and its controller, the cost of
+// the episode in progress and of the finished ones.
+type ExtraCostState struct {
+	CostCritic  []byte         `json:"cost_critic"`
+	CostTarget  []byte         `json:"cost_target"`
+	CostOpt     []byte         `json:"cost_optimizer"`
+	Lambda      float64        `json:"lambda"`
+	Dual        lagrange.State `json:"dual"`
+	EpisodeCost float64        `json:"episode_cost"`
+	Costs       []float64      `json:"costs,omitempty"`
 }
 
 // HasEnvState reports whether the checkpoint holds the state of the environment.
@@ -185,6 +201,7 @@ type runState struct {
 	lambda     float64
 	dual       lagrange.State
 	epCost     float64
+	extra      []*extraCost
 	e          env.Env
 }
 
@@ -243,6 +260,12 @@ func (s runState) checkpoint() (*Checkpoint, error) {
 		dual := s.dual
 		c.Dual = &dual
 		c.Costs = slices.Clone(s.res.Costs)
+		for _, x := range s.extra {
+			c.ExtraCosts = append(c.ExtraCosts, ExtraCostState{
+				CostCritic: netBytes(x.cq), CostTarget: netBytes(x.tq), CostOpt: optBytes(x.step),
+				Lambda: x.lambda, Dual: x.dual, EpisodeCost: x.epCost, Costs: slices.Clone(x.costs),
+			})
+		}
 	}
 	c.Env, err = env.SnapshotOf(s.e)
 	if errors.Is(err, errors.ErrUnsupported) {
@@ -357,6 +380,21 @@ func (c *Checkpoint) restore(e env.Env, cfg Config, dim int, s runState) (runSta
 		}
 		out.lambda, out.epCost = c.Lambda, c.EpisodeCost
 		out.res.Costs = slices.Clone(c.Costs)
+		extras := cfg.extraConstraints()
+		if len(c.ExtraCosts) != len(extras) {
+			return runState{}, fmt.Errorf("sac: checkpoint holds %d constraints, the config has %d; resume with the constraints the run was started with", len(c.ExtraCosts)+1, len(extras)+1)
+		}
+		for k, xs := range c.ExtraCosts {
+			x, err := restoreExtraCost(extras[k], xs, od+dim, cfg, s.netRng)
+			if err != nil {
+				return runState{}, err
+			}
+			out.extra = append(out.extra, x)
+		}
+		out.res.Lambdas = lambdasOf(cfg, out.lambda, out.extra)
+		out.res.AllCosts = allCostsOf(out.res.Costs, out.extra)
+	} else if len(c.ExtraCosts) > 0 {
+		return runState{}, errors.New("sac: checkpoint has the state of several constraints but the config has none")
 	}
 	if out.buffer, err = transition.RestoreLog(c.Buffer); err != nil {
 		return runState{}, fmt.Errorf("sac: checkpoint replay: %w", err)
@@ -411,4 +449,38 @@ func (c *Checkpoint) restore(e env.Env, cfg Config, dim int, s runState) (runSta
 	out.t1, out.t2 = targets[0], targets[1]
 	out.actorStep, out.step1, out.step2 = actorStep, steps[0], steps[1]
 	return out, nil
+}
+
+// restoreExtraCost restores a constraint after the first.
+func restoreExtraCost(con Constraint, xs ExtraCostState, inputs int, cfg Config, netRng *rand.Rand) (*extraCost, error) {
+	x := &extraCost{cfg: con}
+	var err error
+	if x.cq, err = readNet(xs.CostCritic, "cost critic"); err != nil {
+		return nil, err
+	}
+	if x.tq, err = readNet(xs.CostTarget, "cost target"); err != nil {
+		return nil, err
+	}
+	for _, n := range []*nn.Network{x.cq, x.tq} {
+		if err := checkShape(n, inputs, 1, "cost critic"); err != nil {
+			return nil, err
+		}
+	}
+	o, err := readOpt(xs.CostOpt, "cost critic")
+	if err != nil {
+		return nil, err
+	}
+	x.step = nn.Step{Optimizer: o, LearningRate: cfg.LearningRate, ClipNorm: cfg.MaxGradNorm, Rand: netRng}
+	x.dual = xs.Dual
+	if err := x.dual.Check("sac: checkpoint"); err != nil {
+		return nil, err
+	}
+	if x.dual.Lambda != xs.Lambda {
+		return nil, fmt.Errorf("sac: checkpoint multiplier %v differs from its controller state %v", xs.Lambda, x.dual.Lambda)
+	}
+	if math.IsNaN(xs.EpisodeCost) || math.IsInf(xs.EpisodeCost, 0) || xs.EpisodeCost < 0 {
+		return nil, fmt.Errorf("sac: checkpoint episode cost %v is not a finite cost", xs.EpisodeCost)
+	}
+	x.lambda, x.epCost, x.costs = xs.Lambda, xs.EpisodeCost, slices.Clone(xs.Costs)
+	return x, nil
 }

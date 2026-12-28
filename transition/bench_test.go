@@ -36,6 +36,28 @@ func BenchmarkLogAppend(b *testing.B) {
 	}
 }
 
+// BenchmarkLogAppendFull appends to a full log, which reuses the storage of the
+// transitions it drops.
+func BenchmarkLogAppendFull(b *testing.B) {
+	l, err := transition.NewLog(1000)
+	if err != nil {
+		b.Fatal(err)
+	}
+	t := transition.Transition{State: []float64{1, 2, 3, 4}, Action: []float64{0}, Reward: 1, NextState: []float64{2, 3, 4, 5}, Probability: 1}
+	for range 1000 {
+		if err := l.Append(t); err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		if err := l.Append(t); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 // BenchmarkLogSample draws a batch of 128 from a full log of 100,000 transitions,
 // the size of the replay buffer of the defaults.
 func BenchmarkLogSample(b *testing.B) {

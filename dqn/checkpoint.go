@@ -113,6 +113,9 @@ type learnerState struct {
 	EpsIn  []float64 `json:"eps_in,omitempty"`
 	EpsOut []float64 `json:"eps_out,omitempty"`
 	SigOpt []byte    `json:"sig_optimizer,omitempty"`
+	// Support holds the atoms of a categorical learner; it is checked against the
+	// configuration on resume.
+	Support []float64 `json:"support,omitempty"`
 }
 
 func netBytes(n *nn.Network) []byte {
@@ -134,7 +137,7 @@ func saveLearner(l learner) (learnerState, error) {
 	case *plainLearner:
 		return learnerState{Kind: "plain", Q: netBytes(v.q)}, nil
 	case *netLearner:
-		s := learnerState{Kind: "net", Trunk: netBytes(v.trunk), Head: netBytes(v.head), Noisy: v.noisy}
+		s := learnerState{Kind: "net", Trunk: netBytes(v.trunk), Head: netBytes(v.head), Noisy: v.noisy, Support: slices.Clone(v.shape.support)}
 		if v.noisy {
 			s.SigW, s.SigB = slices.Clone(v.sigW), slices.Clone(v.sigB)
 			s.EpsIn, s.EpsOut = slices.Clone(v.epsIn), slices.Clone(v.epsOut)
@@ -175,6 +178,12 @@ func restoreLearner(cfg Config, inputs, actions int, s learnerState) (learner, e
 		}
 		if l.head, err = readNet(s.Head, "head"); err != nil {
 			return nil, err
+		}
+		if !slices.Equal(s.Support, l.shape.support) {
+			return nil, errors.New("dqn: checkpoint and config disagree on the categorical support (Atoms, VMin, VMax)")
+		}
+		if out := l.head.Layers[len(l.head.Layers)-1].Outputs; out != l.shape.raw {
+			return nil, fmt.Errorf("dqn: checkpoint head has %d outputs, the config needs %d", out, l.shape.raw)
 		}
 		if l.noisy {
 			if len(s.SigW) != len(l.sigW) || len(s.SigB) != len(l.sigB) || len(s.EpsIn) != len(l.epsIn) || len(s.EpsOut) != len(l.epsOut) {

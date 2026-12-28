@@ -118,8 +118,8 @@ func TestTrainErrors(t *testing.T) {
 	if _, err := Train(ctx, func() (env.Env, error) { return nil, boom }, Config{TotalSteps: 10}); !errors.Is(err, boom) {
 		t.Errorf("a constructor error: %v", err)
 	}
-	if _, err := Train(ctx, func() (env.Env, error) { return envs.NewPendulum(nil) }, Config{TotalSteps: 10}); err == nil {
-		t.Error("a Box action space was accepted")
+	if _, err := Train(ctx, func() (env.Env, error) { return &multi{}, nil }, Config{TotalSteps: 10}); err == nil {
+		t.Error("a multi-discrete action space was accepted")
 	}
 	if _, err := Train(ctx, cartPole, Config{TotalSteps: 10, Hidden: []int{0}}); err == nil {
 		t.Error("a hidden layer of 0 was accepted")
@@ -246,3 +246,8 @@ func TestProgressReportsEveryUpdate(t *testing.T) {
 		t.Fatalf("reports count %d episodes and %d steps, the run %d and %d", episodes, last, len(res.Returns), res.Steps)
 	}
 }
+
+// multi is cart-pole with a multi-discrete action space, which async refuses.
+type multi struct{ failing }
+
+func (multi) ActionSpace() space.Space { m, _ := space.NewMultiDiscrete(2, 2); return m }

@@ -15,7 +15,11 @@
 // run to run, with any number of actors. This is the price of asynchrony.
 // For a reproducible run use package pg.
 //
-// Discrete action spaces only. Several machines are not supported.
+// Discrete action spaces and boxes. For a box the actor is a Gaussian policy: it
+// outputs the mean and the log standard deviation of every dimension, as in
+// package pg, and the sampled action is clipped to the box when the
+// environment takes it; the ratio of V-trace uses the densities of the sample.
+// Several machines are not supported.
 package async
 
 import (
@@ -32,6 +36,7 @@ import (
 	"github.com/breskos/gopher-reward/eval"
 	"github.com/breskos/gopher-reward/internal/cfgerr"
 	"github.com/breskos/gopher-reward/internal/must"
+	"github.com/breskos/gopher-reward/pg"
 	"github.com/breskos/gopher-reward/space"
 )
 
@@ -127,8 +132,9 @@ func (c Config) withDefaults() (Config, error) {
 
 // Result holds the trained networks and what the run measured.
 type Result struct {
-	// Actor maps an observation to the probabilities of the actions; Critic
-	// to the value.
+	// Actor maps an observation to the probabilities of the actions, or for a
+	// box to the mean and then the log standard deviation of every dimension;
+	// Critic to the value.
 	Actor, Critic *nn.Network
 	// Steps is the number of environment steps over all actors; Updates the
 	// number of learner updates.
@@ -143,12 +149,18 @@ type Result struct {
 	// Elapsed is the wall time of the run; StepsPerSecond the throughput.
 	Elapsed        time.Duration
 	StepsPerSecond float64
+
+	box *space.Box // the action space of a continuous run, for Policy
 }
 
 // Policy returns the policy to deploy, in the form eval.Run takes: the most
-// probable action of the actor. An observation the actor cannot take gives a
-// nil action, which eval.Run reports as an error of the environment.
+// probable action of the actor, or for a box its mean clipped to the box (as
+// pg.Mean). An observation the actor cannot take gives a nil action, which
+// eval.Run reports as an error of the environment; for a box it gives zeros.
 func (r *Result) Policy() eval.Policy {
+	if r.box != nil {
+		return pg.Mean(r.Actor, *r.box)
+	}
 	actor := r.Actor
 	return func(obs []float64) []float64 {
 		p, err := actor.Predict(obs)
@@ -169,7 +181,9 @@ type snapshot struct {
 type step struct {
 	obs, next  []float64
 	action     int
-	prob       float64 // under the snapshot that chose the action
+	prob       float64   // under the snapshot that chose the action
+	vec        []float64 // the sampled action of a box, before clipping
+	logp       float64   // its log-density under the snapshot
 	reward     float64
 	terminated bool
 	truncated  bool
@@ -199,13 +213,22 @@ func Train(ctx context.Context, newEnv func() (env.Env, error), cfg Config) (*Re
 			return nil, fmt.Errorf("async: environment %d: %w", i, err)
 		}
 	}
-	d, ok := envs[0].ActionSpace().(space.Discrete)
-	if !ok {
-		return nil, errors.New("async: the action space must be discrete")
+	var (
+		outputs int
+		outAct  = nn.Softmax
+		box     *space.Box
+	)
+	switch sp := envs[0].ActionSpace().(type) {
+	case space.Discrete:
+		outputs = sp.N()
+	case space.Box:
+		outputs, outAct, box = 2*sp.Dim(), nn.Linear, &sp
+	default:
+		return nil, errors.New("async: the action space must be discrete or a box")
 	}
 	obsDim := envs[0].ObservationSpace().Dim()
 	rng := rand.New(rand.NewPCG(cfg.Seed, 0xa5))
-	actor, err := nn.New(nn.Config{Inputs: obsDim, Hidden: cfg.Hidden, Outputs: d.N(), HiddenActivation: nn.Tanh, OutputActivation: nn.Softmax, Rand: rng})
+	actor, err := nn.New(nn.Config{Inputs: obsDim, Hidden: cfg.Hidden, Outputs: outputs, HiddenActivation: nn.Tanh, OutputActivation: outAct, Rand: rng})
 	if err != nil {
 		return nil, fmt.Errorf("async: actor: %w", err)
 	}
@@ -242,7 +265,7 @@ func Train(ctx context.Context, newEnv func() (env.Env, error), cfg Config) (*Re
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if err := runActor(runCtx, e, rand.New(rand.NewPCG(cfg.Seed, uint64(i)+1)), latest, claim, cfg.Unroll, queue); err != nil {
+			if err := runActor(runCtx, e, rand.New(rand.NewPCG(cfg.Seed, uint64(i)+1)), latest, claim, cfg.Unroll, box, queue); err != nil {
 				errs <- fmt.Errorf("async: actor %d: %w", i, err)
 				cancel()
 			}
@@ -253,7 +276,7 @@ func Train(ctx context.Context, newEnv func() (env.Env, error), cfg Config) (*Re
 		close(queue)
 	}()
 
-	res := &Result{}
+	res := &Result{box: box}
 	start := time.Now()
 	lagSum, fragments := 0, 0
 	var batch []fragment
@@ -274,7 +297,7 @@ func Train(ctx context.Context, newEnv func() (env.Env, error), cfg Config) (*Re
 				sum += r
 			}
 		}
-		if err := update(batch, actor, critic, actorStep, criticStep, cfg); err != nil {
+		if err := update(batch, actor, critic, actorStep, criticStep, cfg, box); err != nil {
 			return err
 		}
 		res.Updates++
@@ -325,7 +348,7 @@ func Train(ctx context.Context, newEnv func() (env.Env, error), cfg Config) (*Re
 }
 
 // runActor plays fragments with the latest snapshot until the budget is spent.
-func runActor(ctx context.Context, e env.Env, rng *rand.Rand, latest func() snapshot, claim func(int) int, unroll int, queue chan<- fragment) error {
+func runActor(ctx context.Context, e env.Env, rng *rand.Rand, latest func() snapshot, claim func(int) int, unroll int, box *space.Box, queue chan<- fragment) error {
 	obs, err := e.Reset(rng)
 	if err != nil {
 		return err
@@ -343,16 +366,33 @@ func runActor(ctx context.Context, e env.Env, rng *rand.Rand, latest func() snap
 			if err != nil {
 				return err
 			}
-			a := sample(rng, p)
-			st, err := e.Step([]float64{float64(a)})
+			var (
+				a    int
+				vec  []float64
+				lp   float64
+				move []float64
+			)
+			if box != nil {
+				vec = sampleGaussian(rng, p)
+				lp = gaussianLogp(p, vec)
+				move = clipToBox(vec, *box)
+			} else {
+				a = sample(rng, p)
+				move = []float64{float64(a)}
+			}
+			st, err := e.Step(move)
 			if err != nil {
 				return err
 			}
 			ret += st.Reward
-			f.steps = append(f.steps, step{
-				obs: append([]float64(nil), obs...), next: append([]float64(nil), st.Observation...), action: a, prob: math.Max(p[a], 1e-12),
-				reward: st.Reward, terminated: st.Terminated, truncated: st.Truncated,
-			})
+			stp := step{
+				obs: append([]float64(nil), obs...), next: append([]float64(nil), st.Observation...), action: a,
+				vec: vec, logp: lp, reward: st.Reward, terminated: st.Terminated, truncated: st.Truncated,
+			}
+			if box == nil {
+				stp.prob = math.Max(p[a], 1e-12)
+			}
+			f.steps = append(f.steps, stp)
 			obs = st.Observation
 			if st.Done() {
 				f.returns = append(f.returns, ret)
@@ -405,9 +445,10 @@ func vtrace(steps []step, values, nextValues, ratios []float64, gamma, rhoBar, c
 }
 
 // update makes one step on both networks from a batch of fragments.
-func update(batch []fragment, actor, critic *nn.Network, actorStep, criticStep nn.Step, cfg Config) error {
+func update(batch []fragment, actor, critic *nn.Network, actorStep, criticStep nn.Step, cfg Config, box *space.Box) error {
 	var xs [][]float64
 	var acts []int
+	var vecs [][]float64
 	var vsAll, advAll []float64
 	for _, f := range batch {
 		n := len(f.steps)
@@ -426,7 +467,12 @@ func update(batch []fragment, actor, critic *nn.Network, actorStep, criticStep n
 				return fmt.Errorf("async: next observation: %w", err)
 			}
 			values[t], next[t] = v[0], nv[0]
-			ratios[t] = math.Max(p[s.action], 1e-12) / s.prob
+			if box != nil {
+				ratios[t] = math.Exp(gaussianLogp(p, s.vec) - s.logp)
+				vecs = append(vecs, s.vec)
+			} else {
+				ratios[t] = math.Max(p[s.action], 1e-12) / s.prob
+			}
 			xs = append(xs, s.obs)
 			acts = append(acts, s.action)
 		}
@@ -434,7 +480,10 @@ func update(batch []fragment, actor, critic *nn.Network, actorStep, criticStep n
 		vsAll = append(vsAll, vs...)
 		advAll = append(advAll, adv...)
 	}
-	_, err := actor.TrainBatchGradient(xs, func(k int, y, dz []float64) float64 {
+	actorGrad := func(k int, y, dz []float64) float64 {
+		if box != nil {
+			return gaussianGrad(y, vecs[k], advAll[k], cfg.EntropyCoef, dz)
+		}
 		// Descend on −A·log π(a) − β·H(π), with the gradient with respect to
 		// the logits: −A·(onehot(a) − y) and β·y_i·(log y_i + H).
 		h := 0.0
@@ -454,7 +503,8 @@ func update(batch []fragment, actor, critic *nn.Network, actorStep, criticStep n
 			}
 		}
 		return -advAll[k]*math.Log(math.Max(y[acts[k]], 1e-12)) - cfg.EntropyCoef*h
-	}, actorStep)
+	}
+	_, err := actor.TrainBatchGradient(xs, actorGrad, actorStep)
 	if err != nil {
 		return fmt.Errorf("async: actor: %w", err)
 	}

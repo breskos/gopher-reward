@@ -69,3 +69,28 @@ func TestVariantAllocationBudget(t *testing.T) {
 		}
 	}
 }
+
+// The workers of gopher-learn's batch arithmetic allocate nothing per batch
+// (since gopher-learn v0.21; before, about 65 objects per step on twelve
+// processors): a run on four processors allocates as much as on one.
+func TestSeveralProcessorsAllocateNoMore(t *testing.T) {
+	if testing.Short() {
+		t.Skip("the budget trains a network")
+	}
+	const steps = 3000
+	run := func() {
+		e, err := envs.NewCartPole(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := dqn.Train(context.Background(), e, dqn.Config{TotalSteps: steps, Warmup: 500, Seed: 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	one := budget.Mallocs(run)
+	four := budget.MallocsOn(4, run)
+	if extra := (float64(four) - float64(one)) / steps; extra > 0.5 {
+		t.Fatalf("four processors allocate %.1f more times per step than one (%d against %d)", extra, four, one)
+	}
+	t.Logf("%d allocations on one processor, %d on four", one, four)
+}

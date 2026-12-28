@@ -1,6 +1,37 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [Unreleased] v0.41.0, gopher-learn v0.21
+
+### Added
+- **CrossQ with batch normalization** (`sac.Config.BatchNorm`), as in the
+  paper: the critics see (s, a) and (s', a') as one batch, the target comes
+  from the batch's statistics without a gradient. Version 3 of the CrossQ
+  gate is met: faster than SAC on every seed of 111 to 120 (medians 3,500
+  against 5,700 steps to −200; 0.99 [0.97, 1.00]). `sac.Config.CrossQ` with
+  batch normalization is no longer experimental; with layer normalization it
+  is.
+- **NeuralUCB** in `bandit` (`NewNeuralUCB`, `Width`, `Write`,
+  `ReadNeuralUCB`): the confidence bound on the gradient of the network with
+  respect to all its weights, through `nn.Network.ParameterGradient`. Its gate
+  is met (IQM 0.997 of the oracle on the bump task, every seed); over all
+  rounds it earns less than the neural-linear model, which the guide says.
+- `export.ReadNetwork` reads `BatchNormalization`, of the inputs and of the
+  sums, as gopher-learn writes it.
+- `internal/budget.MallocsOn` and `TestSeveralProcessorsAllocateNoMore`.
+- Stored formats for NeuralUCB, for networks with batch normalization in
+  ONNX, and for a CrossQ checkpoint with batch normalization.
+
+### Changed
+- `go.mod` requires gopher-learn v0.21.0 (was v0.15.0). The results of every
+  learner are the same bit for bit. Training allocates as much on twelve
+  processors as on one: DQN 12.6 per step instead of 77.6, SAC 235.5 instead
+  of 660.7.
+- `NeuralLinear` and `NeuralUCB` share their training loop; the results of
+  `NeuralLinear` do not change.
+- A SAC checkpoint is refused when its critics are normalized otherwise than
+  the config builds them.
+
 ## [Unreleased] v0.40.0, work that needs no change in gopher-learn
 
 ### Added

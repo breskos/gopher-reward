@@ -50,6 +50,7 @@ price carries over to its neighbours. `features[a]` is the vector of candidate
 | --- | --- | --- |
 | `NewSharedLinUCB(SharedConfig{Dim, Lambda, Alpha})` | one ridge model θ over the features | highest `θᵀf + α·√(fᵀA⁻¹f)` |
 | `NewNeuralLinear(NeuralConfig{Dim, Hidden, Alpha, ...})` | a network for the reward, and a ridge model on its last hidden layer | highest bound of the ridge head |
+| `NewNeuralUCB(NeuralConfig{Dim, Hidden, Alpha, ...})` (v0.41) | a network for the reward | highest `f(x) + α·√(Σ g²/Z)`, with `g` the gradient of the network with respect to all its weights |
 
 ```go
 l, _ := bandit.NewSharedLinUCB(bandit.SharedConfig{Dim: 4, Alpha: 2})
@@ -60,9 +61,28 @@ _ = l.Update(features[c.Action], reward)
 `NeuralLinear` trains its network every `TrainEvery` rewards on all rewards
 kept (at most `MaxData`) and then refits the head. It is the neural-linear form
 of a neural bandit: the confidence bound is taken on the last layer only.
-NeuralUCB proper puts it on the gradient of the network with respect to all
-its weights; the networks of gopher-learn give no per-sample weight gradients,
-so that form is not available.
+
+`NeuralUCB` is the neural bandit of Zhou, Li and Gu (2020). The bound of a
+candidate is `f(x) + α·√(Σ_j g_j²/Z_j)`, where `g = ∇θ f(x)` is the gradient
+of the network's output with respect to every weight and bias
+(`nn.Network.ParameterGradient` of gopher-learn v0.21) and `Z = λ + Σ g²` sums
+the squared gradients of the candidates whose rewards were learned. `Z` is the
+diagonal of the paper's matrix `λI + Σ g gᵀ`, which has one row per weight; the
+diagonal is the approximation the paper's own code uses. `Width(f)` returns the
+square root. The network trains as in `NeuralLinear`, with the same
+`NeuralConfig`; before its first training the mean is the untrained network's output.
+`Write` and `ReadNeuralUCB` store and restore it exactly.
+
+**Measured (v0.41, [gates](gates.md)).** On the bump task, NeuralUCB reached
+0.996 to 0.998 of the oracle's reward over the last 500 of 3,000 rounds on
+every confirmation seed (gate met, IQM 0.997). Over all 3,000 rounds, which
+counts what exploring costs, it reached 0.80 to 0.95 and the neural-linear
+model 0.96 to 0.97: the head of the neural-linear model learns from every
+reward, while the mean of NeuralUCB changes only when the network trains.
+Training every 10 rewards brought NeuralUCB to 0.94 to 0.96 on the development
+seeds, still below the neural-linear model. On this task the neural-linear
+model is the better choice; NeuralUCB is there for rewards whose structure the
+last layer cannot separate.
 
 **Logging and off-policy evaluation.** A decision with a fixed number of
 candidates is flattened into one context with `bandit.Flatten`; the

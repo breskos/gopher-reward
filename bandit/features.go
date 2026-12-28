@@ -202,11 +202,9 @@ func (c NeuralConfig) withDefaults() (NeuralConfig, error) {
 // Every TrainEvery rewards the network is trained on all rewards kept, and the
 // linear head is refitted on the new representation.
 //
-// NeuralUCB proper puts the confidence bound on the gradient of the network
-// with respect to all its weights. The networks of gopher-learn give no
-// per-sample weight gradients, so this model takes the bound on the last
-// layer only, the neural-linear form. It explores less well where the last
-// layer cannot separate what the data has not yet shown.
+// [NeuralUCB] puts the confidence bound on the gradient of the network with
+// respect to all its weights instead; this model takes it on the last layer
+// only, the neural-linear form.
 type NeuralLinear struct {
 	cfg     NeuralConfig
 	net     *nn.Network
@@ -335,30 +333,39 @@ func (n *NeuralLinear) Update(f []float64, reward float64) error {
 // train fits the network to the rewards kept, scaled by the largest absolute
 // reward, and refits the head on the new representation.
 func (n *NeuralLinear) train() error {
-	order := make([]int, len(n.xs))
-	for i := range order {
-		order[i] = i
-	}
-	for range n.cfg.Epochs {
-		n.rng.Shuffle(len(order), func(i, j int) { order[i], order[j] = order[j], order[i] })
-		for start := 0; start < len(order); start += n.cfg.BatchSize {
-			end := min(start+n.cfg.BatchSize, len(order))
-			xs := make([][]float64, 0, end-start)
-			ts := make([][]float64, 0, end-start)
-			for _, i := range order[start:end] {
-				xs = append(xs, n.xs[i])
-				ts = append(ts, []float64{n.ys[i] / n.scale})
-			}
-			if _, err := n.net.TrainBatchWith(xs, ts, n.step); err != nil {
-				return fmt.Errorf("bandit: train: %w", err)
-			}
-		}
+	if err := fitRewards(n.net, n.step, n.rng, n.cfg, n.xs, n.ys, n.scale); err != nil {
+		return err
 	}
 	n.head = n.newHead()
 	for i, x := range n.xs {
 		must.OK(n.head.Update(n.represent(x), n.ys[i]))
 	}
 	n.trained++
+	return nil
+}
+
+// fitRewards trains net for cfg.Epochs passes over the rewards ys of the
+// inputs xs, divided by scale, in shuffled minibatches drawn with rng.
+func fitRewards(net *nn.Network, step nn.Step, rng *rand.Rand, cfg NeuralConfig, xsAll [][]float64, ys []float64, scale float64) error {
+	order := make([]int, len(xsAll))
+	for i := range order {
+		order[i] = i
+	}
+	for range cfg.Epochs {
+		rng.Shuffle(len(order), func(i, j int) { order[i], order[j] = order[j], order[i] })
+		for start := 0; start < len(order); start += cfg.BatchSize {
+			end := min(start+cfg.BatchSize, len(order))
+			xs := make([][]float64, 0, end-start)
+			ts := make([][]float64, 0, end-start)
+			for _, i := range order[start:end] {
+				xs = append(xs, xsAll[i])
+				ts = append(ts, []float64{ys[i] / scale})
+			}
+			if _, err := net.TrainBatchWith(xs, ts, step); err != nil {
+				return fmt.Errorf("bandit: train: %w", err)
+			}
+		}
+	}
 	return nil
 }
 

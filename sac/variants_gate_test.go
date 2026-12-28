@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/envs"
 	"github.com/breskos/gopher-reward/internal/gate"
 )
@@ -40,9 +41,36 @@ func TestCrossQWithAdamBeta05IsFasterThanSACOnThePendulum(t *testing.T) {
 	if testing.Short() {
 		t.Skip("gate: trains twenty policies, run without -short")
 	}
+	crossQAgainstSAC(t, gate.ConfirmSeeds, Config{CrossQ: true, Beta1: 0.5, Hidden: []int{256, 256}})
+}
+
+// TestCrossQWithBatchNormIsFasterThanSACOnThePendulum is version 3 of the
+// gate, declared before the run under method 2 of docs/gates.md. It is version
+// 2 with one change: the critics are normalized with batch normalization as
+// in the CrossQ paper (Config.BatchNorm with the paper's batch
+// renormalization, r_max 3, d_max 5, warm-up 100,000 updates), not with layer
+// normalization. Within 25,000 steps the warm-up is not over, so the critics
+// use plain batch normalization throughout, as the paper's runs do at that
+// stage. β₁ 0.5 and 256-unit critics stay. It runs on the fresh seeds 111 to
+// 120, since version 2 spent the confirmation seeds; the score and the pass
+// rule are those of version 2: the probability that a CrossQ run needs fewer
+// steps to −200 than a SAC run has a 95 % interval whose lower end is above
+// 0.5. No development run of this setting preceded the declaration.
+func TestCrossQWithBatchNormIsFasterThanSACOnThePendulum(t *testing.T) {
+	if testing.Short() {
+		t.Skip("gate: trains twenty policies, run without -short")
+	}
+	bn := nn.BatchNorm{Inputs: true, RMax: 3, DMax: 5, Warmup: 100_000}
+	crossQAgainstSAC(t, gate.NextSeeds, Config{CrossQ: true, Beta1: 0.5, Hidden: []int{256, 256}, BatchNorm: &bn})
+}
+
+// crossQAgainstSAC trains SAC and the CrossQ config for 25,000 steps on each
+// seed and fails unless CrossQ is shown to need fewer steps to −200.
+func crossQAgainstSAC(t *testing.T, seeds []uint64, cross Config) {
+	t.Helper()
 	const budget = 25000
 	steps := func(cfg Config) ([]float64, error) {
-		return gate.Run(gate.ConfirmSeeds, func(seed uint64) (float64, error) {
+		return gate.Run(seeds, func(seed uint64) (float64, error) {
 			e, err := envs.NewPendulum(nil)
 			if err != nil {
 				return 0, err
@@ -64,7 +92,7 @@ func TestCrossQWithAdamBeta05IsFasterThanSACOnThePendulum(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	crossSteps, err := steps(Config{CrossQ: true, Beta1: 0.5, Hidden: []int{256, 256}})
+	crossSteps, err := steps(cross)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +108,7 @@ func TestCrossQWithAdamBeta05IsFasterThanSACOnThePendulum(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("steps to −200 per seed %v: SAC %v, CrossQ %v; medians SAC %.0f, CrossQ %.0f",
-		gate.ConfirmSeeds, sacSteps, crossSteps, gate.Median(sacSteps), gate.Median(crossSteps))
+		seeds, sacSteps, crossSteps, gate.Median(sacSteps), gate.Median(crossSteps))
 	t.Logf("probability that CrossQ is faster: %.2f [%.2f, %.2f]", iv.Point, iv.Low, iv.High)
 	if iv.Low <= 0.5 {
 		t.Errorf("CrossQ is not shown faster: probability %.2f, lower end %.2f is not above 0.5", iv.Point, iv.Low)

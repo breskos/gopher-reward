@@ -15,7 +15,7 @@ import (
 )
 
 // saveVersion is the version of the stored forms of SharedLinUCB,
-// NeuralLinear and Interval.
+// NeuralLinear, NeuralUCB and Interval.
 const saveVersion = 1
 
 // decodeStrict decodes one JSON value into v and refuses unknown fields.

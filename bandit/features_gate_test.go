@@ -91,3 +91,51 @@ func TestNeuralFeaturesGate(t *testing.T) {
 	}
 	gate.Assert(t, r)
 }
+
+// TestNeuralUCBGate is the gate of NeuralUCB (v0.41), declared before the run
+// under method 2. On the bump task of TestNeuralFeaturesGate, NeuralUCB
+// (defaults, Alpha 0.1) plays 3,000 rounds on each confirmation seed. The
+// score is its reward over the last 500 rounds divided by the oracle's; the
+// gate passes when the IQM is at least 0.9 and at least 70 % of the seeds are.
+// The reward over all 3,000 rounds, which counts the cost of exploring, is
+// reported for NeuralUCB and the neural-linear model. On the development seeds
+// 1 to 5 NeuralUCB reached 0.998 to 0.999 over the last 500 rounds; over all
+// rounds it reached 0.89 to 0.94 and the neural-linear model 0.97.
+func TestNeuralUCBGate(t *testing.T) {
+	if testing.Short() {
+		t.Skip("gate: trains twenty networks, run without -short")
+	}
+	type res struct{ last, all, linearAll float64 }
+	out, err := gate.Run(gate.ConfirmSeeds, func(seed uint64) (res, error) {
+		cfg := NeuralConfig{Dim: 3, Alpha: 0.1, Seed: seed}
+		u, err := NewNeuralUCB(cfg)
+		if err != nil {
+			return res{}, err
+		}
+		last, err := playBump(u, seed, 3000, 500)
+		if err != nil {
+			return res{}, err
+		}
+		u2, _ := NewNeuralUCB(cfg)
+		all, err := playBump(u2, seed, 3000, 3000)
+		if err != nil {
+			return res{}, err
+		}
+		l, _ := NewNeuralLinear(cfg)
+		linearAll, err := playBump(l, seed, 3000, 3000)
+		return res{last, all, linearAll}, err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var last, all, linearAll []float64
+	for _, r := range out {
+		last, all, linearAll = append(last, r.last), append(all, r.all), append(linearAll, r.linearAll)
+	}
+	t.Logf("seeds %v: NeuralUCB last 500 %v; all rounds NeuralUCB %v, neural-linear %v (reported)", gate.ConfirmSeeds, last, all, linearAll)
+	r, err := gate.Judge(gate.ConfirmSeeds, last, gate.Criterion{Name: "reward of NeuralUCB over the oracle's", Threshold: 0.9})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate.Assert(t, r)
+}

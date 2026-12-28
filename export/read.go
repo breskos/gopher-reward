@@ -17,9 +17,13 @@ import (
 const MaxModelBytes = 256 << 20
 
 // ReadNetwork reads a feed-forward network written by Network: the dense layers
-// (Gemm, with optional LayerNormalization and an activation), the output and the
-// optional labels. It is the inverse of Network up to float32 precision, which
-// the ONNX format stores the weights in.
+// (Gemm, with optional LayerNormalization or BatchNormalization and an
+// activation), the output and the optional labels. It is the inverse of Network
+// up to float32 precision, which the ONNX format stores the weights in, for
+// predictions. A batch normalization is read with its gain, shift, running
+// statistics and epsilon; its training settings (momentum, renormalization
+// limits and the count of its updates) are not in ONNX and take the defaults,
+// so continue training from the persist format, not from ONNX.
 func ReadNetwork(r io.Reader) (*nn.Network, error) {
 	b, err := io.ReadAll(io.LimitReader(r, MaxModelBytes+1))
 	if err != nil {
@@ -316,8 +320,9 @@ var activations = map[string]nn.Activation{
 	"Softmax": nn.Softmax,
 }
 
-// buildNetwork walks the nodes in the order Network writes them: each layer is a
-// Gemm, an optional LayerNormalization and an optional activation; the graph ends
+// buildNetwork walks the nodes in the order Network writes them: each layer is an
+// optional BatchNormalization of its inputs, a Gemm, an optional
+// LayerNormalization or BatchNormalization and an optional activation; the graph ends
 // with an Identity to "output" and an optional ArgMax to "label".
 func buildNetwork(nodes []node, inits map[string]tensor) (*nn.Network, error) {
 	cur := "input"
@@ -329,9 +334,20 @@ func buildNetwork(nodes []node, inits map[string]tensor) (*nn.Network, error) {
 		}
 		return node{}, false
 	}
+	var pending *nn.LayerBatchNorm // a batch normalization of the next layer's inputs
 	for i < len(nodes) {
 		n, _ := next(cur)
 		switch n.op {
+		case "BatchNormalization":
+			if pending != nil {
+				return nil, errors.New("export: two BatchNormalization nodes before a Gemm; the file was not written by export.WriteNetwork")
+			}
+			i++
+			bn, err := readBatchNorm(n, inits, true)
+			if err != nil {
+				return nil, err
+			}
+			pending, cur = bn, n.outputs[0]
 		case "Gemm":
 			i++
 			if len(n.inputs) != 3 || len(n.outputs) != 1 {
@@ -345,7 +361,8 @@ func buildNetwork(nodes []node, inits map[string]tensor) (*nn.Network, error) {
 			if !okW || !okB || len(w.dims) != 2 || len(bias.dims) != 1 {
 				return nil, errors.New("export: Gemm weights or biases are missing or malformed; the file is corrupt or was not written by export.WriteNetwork")
 			}
-			layer := &nn.Layer{Outputs: int(w.dims[0]), Inputs: int(w.dims[1]), Weights: w.floats, Biases: bias.floats, Activation: nn.Linear}
+			layer := &nn.Layer{Outputs: int(w.dims[0]), Inputs: int(w.dims[1]), Weights: w.floats, Biases: bias.floats, Activation: nn.Linear, Batch: pending}
+			pending = nil
 			cur = n.outputs[0]
 			if ln, ok := next(cur); ok && ln.op == "LayerNormalization" {
 				i++
@@ -359,6 +376,14 @@ func buildNetwork(nodes []node, inits map[string]tensor) (*nn.Network, error) {
 				}
 				layer.Norm, layer.Gain, layer.Shift = true, gain.floats, shift.floats
 				cur = ln.outputs[0]
+			}
+			if bn, ok := next(cur); ok && bn.op == "BatchNormalization" && layer.Batch == nil {
+				i++
+				b, err := readBatchNorm(bn, inits, false)
+				if err != nil {
+					return nil, err
+				}
+				layer.Batch, cur = b, bn.outputs[0]
 			}
 			if act, ok := next(cur); ok {
 				if a, known := activations[act.op]; known {
@@ -385,8 +410,11 @@ func buildNetwork(nodes []node, inits map[string]tensor) (*nn.Network, error) {
 			}
 			i++
 		default:
-			return nil, fmt.Errorf("export: unsupported operator %q; the reader knows Gemm, LayerNormalization, Sigmoid, Tanh, Relu, Softmax, Identity and ArgMax, the operators export.WriteNetwork writes", n.op)
+			return nil, fmt.Errorf("export: unsupported operator %q; the reader knows Gemm, LayerNormalization, BatchNormalization, Sigmoid, Tanh, Relu, Softmax, Identity and ArgMax, the operators export.WriteNetwork writes", n.op)
 		}
+	}
+	if pending != nil {
+		return nil, errors.New("export: a BatchNormalization is not followed by a Gemm; the file was not written by export.WriteNetwork")
 	}
 	if len(net.Layers) == 0 {
 		return nil, errors.New("export: the model has no layers; export a network with at least one layer")
@@ -395,4 +423,25 @@ func buildNetwork(nodes []node, inits map[string]tensor) (*nn.Network, error) {
 		return nil, errors.New("export: the graph does not end at the output; the file was not written by export.WriteNetwork")
 	}
 	return net, nil
+}
+
+// readBatchNorm reads a BatchNormalization node in inference mode: the input,
+// the gain, the shift, the running mean and variance, and epsilon.
+func readBatchNorm(n node, inits map[string]tensor, inputs bool) (*nn.LayerBatchNorm, error) {
+	if len(n.inputs) != 5 || len(n.outputs) != 1 {
+		return nil, errors.New("export: BatchNormalization needs an input, a gain, a shift, a mean, a variance and one output; the file was not written by export.WriteNetwork")
+	}
+	var vals [4][]float64
+	for k, name := range n.inputs[1:] {
+		t, ok := inits[name]
+		if !ok {
+			return nil, errors.New("export: BatchNormalization parameters are missing; the file is corrupt or was not written by export.WriteNetwork")
+		}
+		vals[k] = t.floats
+	}
+	cfg := nn.BatchNorm{Inputs: inputs, Momentum: nn.DefaultBatchNormMomentum, Eps: nn.DefaultBatchNormEps}
+	if e, ok := n.attrs["epsilon"]; ok {
+		cfg.Eps = e.f
+	}
+	return &nn.LayerBatchNorm{BatchNorm: cfg, Gain: vals[0], Shift: vals[1], Mean: vals[2], Var: vals[3]}, nil
 }

@@ -101,12 +101,24 @@ type Config struct {
 	// Zero takes 0.9. The CrossQ paper uses 0.5; see the guide.
 	Beta1 float64
 	// CrossQ removes the target networks: the Bellman target is computed by the
-	// critics themselves (see ensemble.go). The critics use layer normalization,
-	// not the batch normalization of the paper. Tau is not used.
+	// critics themselves (see ensemble.go). Tau is not used. Without BatchNorm
+	// the critics use layer normalization, a deviation from the paper.
 	//
-	// Experimental: CrossQ is not shown to be faster than SAC; its gate is not
-	// met (docs/gates.md). Batch normalization comes with gopher-learn v1.0.
+	// With BatchNorm, CrossQ reaches a return of −200 on the pendulum in fewer
+	// environment steps than SAC on every seed of its gate (docs/sac.md).
+	// Experimental without it: with layer normalization it is not shown to be
+	// faster.
 	CrossQ bool
+	// BatchNorm, with CrossQ, normalizes the critics with batch normalization as
+	// the paper does, in place of layer normalization: the critic of every update
+	// computes Q(s, a) and Q(s', a') as one batch of twice BatchSize rows, so both
+	// halves share the statistics of the batch, and the target comes from the
+	// (s', a') half without a gradient, the lowest of the critics. The actor's
+	// update reads the critics with their running statistics. The paper's setting
+	// is &nn.BatchNorm{Inputs: true, RMax: 3, DMax: 5, Warmup: 100_000}. Only with
+	// CrossQ and scalar critics; nil keeps layer normalization. The actor is not
+	// normalized.
+	BatchNorm *nn.BatchNorm
 	// Relabel, when set, is called at the end of every episode with the
 	// episode's transitions in order. The transitions it returns are added to the
 	// replay buffer after the episode's own. Hindsight experience replay uses it
@@ -788,6 +800,15 @@ func (c Config) withEnsemble() (Config, error) {
 	}
 	if c.Subset != 0 && !c.REDQ {
 		return c, errors.New("sac: Subset needs REDQ; set REDQ or leave Subset at 0")
+	}
+	if c.BatchNorm != nil {
+		if !c.CrossQ || c.Quantiles > 0 {
+			return c, errors.New("sac: BatchNorm needs CrossQ with scalar critics (Quantiles 0); it normalizes the critics in place of layer normalization")
+		}
+		bn := *c.BatchNorm
+		if _, err := nn.New(nn.Config{Inputs: 1, Hidden: []int{1}, Outputs: 1, BatchNorm: &bn}); err != nil {
+			return c, fmt.Errorf("sac: BatchNorm: %w", err)
+		}
 	}
 	if c.REDQ {
 		if c.Quantiles > 0 || c.CrossQ {

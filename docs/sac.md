@@ -61,7 +61,7 @@ The test checks seed 1 and requires at least −300.
 Two options change the critics. Both are off by default, and the classic twin critics stay bit for bit the same.
 
 - **`Quantiles`, `Critics`, `Drop` (TQC):** each critic outputs `Quantiles` values of its return distribution. The target pools the quantiles of all critics, drops the largest `Drop` values of each critic, and trains every critic by quantile Huber regression. The policy follows the mean over all quantiles. `Critics` defaults to 5, `Drop` to 2.
-- **`CrossQ`:** no target networks. The Bellman target comes from the critics themselves. The paper normalizes the critics with batch normalization; gopher-learn has only layer normalization, so the critics here use layer normalization. This is a deviation from the paper, and the results below are for this variant.
+- **`CrossQ`:** no target networks. The Bellman target comes from the critics themselves. The paper normalizes the critics with batch normalization. With `BatchNorm` (v0.41, gopher-learn v0.21) the critics here do too; without it they use layer normalization, a deviation from the paper, and the results up to v0.40 below are for that variant. See [CrossQ with batch normalization](#crossq-with-batch-normalization).
 
 ```go
 res, err := sac.Train(ctx, e, sac.Config{
@@ -141,6 +141,37 @@ CrossQ is faster on average by about 15 %, on four of the six seeds, slower on o
 On the mountain car the same CrossQ setting solves the same seeds as SAC (seeds 11, 13, 14 and 15 in 50,000 steps). The first episode that reaches the flag comes at episode 10 on seed 13 instead of 12, and at the same episode on the other seeds. That is the same speed within the noise, not faster. The measure counts episodes, because the episodes differ in length; a step count per run was not taken, so the mountain car part of the gate is not decided.
 
 TQC with the same optimizer and width does not gain on the pendulum (5,533 against 5,633 for SAC on the tuning seeds).
+
+### CrossQ with batch normalization
+
+`sac.Config.BatchNorm` (v0.41, gopher-learn v0.21) normalizes the critics of CrossQ with batch normalization, as the paper does, in place of layer normalization:
+
+```go
+bn := nn.BatchNorm{Inputs: true, RMax: 3, DMax: 5, Warmup: 100_000} // the paper's batch renormalization
+res, err := sac.Train(ctx, e, sac.Config{CrossQ: true, Beta1: 0.5, Hidden: []int{256, 256}, BatchNorm: &bn})
+```
+
+What an update does:
+
+1. Each critic sees one batch of twice `BatchSize` rows: the pairs (s, a) of the sampled transitions, then the pairs (s′, a′), with a′ drawn from the current policy. Both halves share the statistics of that batch, which is the point of the method: the critic is never evaluated on (s′, a′) with statistics it was not trained with.
+2. Before any critic changes, each critic's values of the (s′, a′) rows are taken with the statistics of that batch (`nn.Network.BatchInputGradients` with `nn.BatchStatistics`, which computes the same forward pass as training). The target of a row is `r + γ·(min over the critics − α·log π(a′|s′))`, held fixed.
+3. Each critic trains on the squared error of its (s, a) rows (`TrainBatchGradients`). The (s′, a′) rows get no gradient, but they count in the statistics.
+4. The actor reads the lowest critic with its running statistics, in evaluation mode, as in the paper.
+
+Only with `CrossQ` and scalar critics; the actor is not normalized. A checkpoint keeps the gain, the shift, the running statistics and the count of the updates of every critic (in the gopher-learn format v3), and it is refused when the config normalizes otherwise.
+
+The tests rebuild the critic update step by step from the method on copies of the critics, and the result must be the same bit for bit (`TestCrossQBatchNormCriticUpdateMatchesTheMethod`). They also check that the running mean is the step towards the mean of both halves, that a run repeats and resumes exactly from every checkpoint, and the refusals. Four deliberate faults were each caught: the gradient not doubled for the mean over n rows, the running statistics in place of the batch's for the target, the highest critic in place of the lowest, and a checkpoint resumed with another normalization.
+
+**Version 3 of the gate, met.** Version 2 with one change: the critics use batch normalization with the paper's settings in place of layer normalization (β₁ 0.5 and 256-unit critics stay; the warm-up of 100,000 updates is not over within 25,000 steps, so the critics use plain batch normalization throughout). Declared before the run, on the fresh seeds 111 to 120, with no development run of this setting before. Steps until the mean of five training episodes reaches −200:
+
+| Seed | 111 | 112 | 113 | 114 | 115 | 116 | 117 | 118 | 119 | 120 | Median |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| SAC | 5,800 | 6,000 | 5,800 | 6,800 | 6,200 | 5,600 | 5,000 | 4,600 | 4,800 | 4,800 | 5,700 |
+| CrossQ, batch norm | 4,200 | 4,000 | 3,400 | 4,600 | 3,000 | 2,800 | 3,600 | 2,800 | 2,800 | 4,000 | 3,500 |
+
+CrossQ is faster on every seed, by 800 to 3,200 steps (mean 2,020, about 36 %). The probability that a CrossQ run needs fewer steps is 0.99 [0.97, 1.00]; the gate asks for a lower end above 0.5. With layer normalization (version 2) the gain was about 10 % and not shown, so batch normalization is the part of the method that matters here. The test is `TestCrossQWithBatchNormIsFasterThanSACOnThePendulum` (`sac/variants_gate_test.go`).
+
+**What the gate does not say.** It counts environment steps, not time. SAC here has its default 64-unit critics; CrossQ has 256-unit critics and evaluates a batch twice as large, so one update costs about 54 ms against 4 ms for SAC on this machine (with ten runs in parallel), and a CrossQ run takes about 22 minutes against 2. CrossQ pays off where environment steps are expensive, not where computing is. The paper's 2048-unit critics were not tried; at 512 units an update takes about 170 ms. The mountain car was not run with batch normalization.
 
 ## REDQ
 

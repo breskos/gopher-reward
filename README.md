@@ -8,13 +8,13 @@
 
 **Reinforcement learning for decisions inside Go services.** Pure Go, no cgo, no GPU, no Python process. The policies are small networks you can embed, save, check and export.
 
-> **Status:** early, not released. Versions v0.1.0 to v0.38.0 are in, none of them tagged yet; v0.38 builds the proposals of the [API review](docs/api-review.md). The stable API (v1.0.0) waits for gopher-learn v1.0, since its network type is part of this API. Every learning claim is backed by a gate whose result, met or not, is listed in [docs/gates.md](docs/gates.md); [docs/open-items.md](docs/open-items.md) lists what is open before a release. The table below says what works today and what does not. The [roadmap](ROADMAP.md) describes each version, [CHANGELOG.md](CHANGELOG.md) what has changed, and [docs/inventory.md](docs/inventory.md) lists every package with its tests and coverage.
+> **Status:** early, not released. Versions v0.1.0 to v0.41.0 are in, none of them tagged yet; v0.38 builds the proposals of the [API review](docs/api-review.md), v0.41 moves to gopher-learn v0.21. The stable API (v1.0.0) will build on gopher-learn v0.21.0. Every learning claim is backed by a gate whose result, met or not, is listed in [docs/gates.md](docs/gates.md); [docs/open-items.md](docs/open-items.md) lists what is open before a release. The table below says what works today and what does not. The [roadmap](ROADMAP.md) describes each version, [CHANGELOG.md](CHANGELOG.md) what has changed, and [docs/inventory.md](docs/inventory.md) lists every package with its tests and coverage.
 
 ### What works today, and what does not yet
 
 | Area | Works | Not yet, or with a known limit | Guide |
 | --- | --- | --- | --- |
-| Main learners on ten seeds (method 2) | PPO, A2C, TRPO, DQN, SAC, TD3, DDPG, HER and ARS meet their gates on ten seeds used once; DQN at the margin (seven of ten), every seed with `KeepBest`; ARS on cart-pole after a bug fix, in version 3 on fresh seeds | "CrossQ is faster than SAC" is not met (an effect of about 10 %) | [gates](docs/gates.md) |
+| Main learners on ten seeds (method 2) | PPO, A2C, TRPO, DQN, SAC, TD3, DDPG, HER and ARS meet their gates on ten seeds used once; DQN at the margin (seven of ten), every seed with `KeepBest`; ARS on cart-pole after a bug fix, in version 3 on fresh seeds | CrossQ is faster than SAC in environment steps with batch normalization (every seed, v0.41), not with layer normalization; an update of CrossQ costs about 13 times one of SAC | [gates](docs/gates.md), [CrossQ](docs/sac.md#crossq-with-batch-normalization) |
 | Agents in production: decisions per request, delayed rewards, drift, guarded policy swap, metrics | Yes (v0.1 to v0.19, metrics in v0.34) | The agent's counts are saved with it since v0.39; older states start at zero | [agents](docs/agents.md) |
 | Judging an algorithm on several seeds (v0.21) | Interquartile mean, stratified bootstrap intervals, performance profiles, probability of improvement | Plots are not included | [stats](docs/stats.md) |
 | Off-policy evaluation (v0.22) | Importance sampling, self-normalized, sequential doubly robust, fitted Q evaluation; the chain gate is met | Confidence intervals for the sequential estimators are bootstrap intervals over episodes | [ope](docs/ope.md) |
@@ -28,10 +28,10 @@
 | REDQ (v0.29) | An ensemble of critics with targets from random subsets; reaches −200 on the pendulum in a median of 3,100 steps against 5,200 for SAC, faster on every seed | About 25 times the critic work per step; pays off when environment steps are expensive | [sac](docs/sac.md#redq) |
 | Asynchronous actors with V-trace (v0.30) | Actors and a learner on goroutines, discrete and box actions; lag and throughput reported | Gate version 2 met: with slow steps four actors run 4.05 times the steps of one and learn as well; on cheap environments the learner is the bottleneck and it is not faster than `pg`; not reproducible run to run; box actions (v0.40) have no gate and do not learn the pendulum | [async](docs/async.md) |
 | Hyperparameter search (v0.31) | Random search and TPE, median pruning, JSON, Go code; 99.5 % of a toy optimum in 100 trials | Tuned configurations with gates met: SAC on the pendulum (every seed), DQN with hindsight on the grid goal (every seed), DQN on cart-pole at 20,000 steps (IQM 466 against 142, one seed below the default) | [tune](docs/tune.md) |
-| Bandits with features and over intervals (v0.32, v0.33) | Shared LinUCB, a neural-linear model, an adaptive partition of an interval; all gates met | The neural model takes its bound on the last layer only (no full NeuralUCB) | [bandits](docs/bandits.md#actions-described-by-features) |
+| Bandits with features and over intervals (v0.32, v0.33, v0.41) | Shared LinUCB, a neural-linear model, NeuralUCB with the bound on the gradient of all weights, an adaptive partition of an interval; all gates met | Over all rounds of the bump task NeuralUCB earns less than the neural-linear model (0.80 to 0.95 of the oracle against 0.96 to 0.97) | [bandits](docs/bandits.md#actions-described-by-features) |
 | Recurrent DQN (v0.35) | Sequence replay with burn-in and value rescaling; answers the delayed cue at delay 30 on nine of ten seeds; windows from the stored recurrent state (v0.40, experimental) | No claim for the stored state: at delay 100 it stays at chance with and without it | [temporal](docs/temporal.md#recurrent-dqn) |
 | Exploration: RND and gSDE (v0.36, v0.37) | A novelty bonus for any learner; state-dependent noise for PPO and A2C | RND with `DecaySteps`: gate version 2 met at the margin (7 of 10 seeds reach the goal, the bonus finds it sooner); the intrinsic value head (v0.39) is experimental and not better on the development seeds; gSDE meets −200 on the pendulum but is not better than the default | [exploration](docs/exploration.md) |
-| Stable API (v1.0.0) | Not yet | The versions up to v0.38 are built, with the API review's proposals in (v0.38, [migration](CHANGELOG.md)); waits for gopher-learn v1.0 and a release | [roadmap](ROADMAP.md) |
+| Stable API (v1.0.0) | Not yet | The versions up to v0.41 are built, with the API review's proposals in (v0.38, [migration](CHANGELOG.md)); v1.0 builds on gopher-learn v0.21.0 and waits for a release | [roadmap](ROADMAP.md) |
 
 Every row with a gate reports the gate result, met or not, in its guide, in the roadmap and in [docs/gates.md](docs/gates.md). Gates are judged on ten seeds that are used once, against thresholds written down before the run; a gate is not changed to fit a result.
 
@@ -78,7 +78,7 @@ These are listed in [IDEAS.md](IDEAS.md) with the reason and what would have to 
 - `agent`: actions with probabilities and event IDs, rewards attached later, expiry of rewards that never arrive, training in the background, a guardrail with versions and rollback, a floor on exploration (`MinProbability`), save and load of the whole state. [Guide](docs/agents.md)
 - Drift detection with ADWIN on the rewards; retraining after a change uses only the events since the change. [Guide](docs/agents.md)
 - Bandits that learn one record at a time: epsilon-greedy, LinUCB and Thompson sampling, with the probability of every choice. [Guide](docs/bandits.md)
-- Bandits over candidates described by features (a shared LinUCB and a neural-linear model) and over a number in an interval, with an adaptive partition and the density of every choice. [Features](docs/bandits.md#actions-described-by-features), [interval](docs/bandits.md#actions-in-an-interval)
+- Bandits over candidates described by features (a shared LinUCB, a neural-linear model and NeuralUCB) and over a number in an interval, with an adaptive partition and the density of every choice. [Features](docs/bandits.md#actions-described-by-features), [interval](docs/bandits.md#actions-in-an-interval)
 
 ### Judging an algorithm
 
@@ -96,7 +96,7 @@ These are listed in [IDEAS.md](IDEAS.md) with the reason and what would have to 
 
 ### Learning from interaction
 
-- **Discrete and continuous control:** PPO, A2C, TRPO and augmented random search (ARS); SAC with TQC, CrossQ and REDQ; TD3 and DDPG; DQN with double, dueling, n-step, noisy, prioritized and quantile variants. [Policy gradients](docs/policy-gradients.md), [ARS](docs/ars.md), [SAC](docs/sac.md), [TD3](docs/td3.md), [DQN](docs/dqn.md)
+- **Discrete and continuous control:** PPO, A2C, TRPO and augmented random search (ARS); SAC with TQC, CrossQ (with batch normalization as in the paper) and REDQ; TD3 and DDPG; DQN with double, dueling, n-step, noisy, prioritized and quantile variants. [Policy gradients](docs/policy-gradients.md), [ARS](docs/ars.md), [SAC](docs/sac.md), [TD3](docs/td3.md), [DQN](docs/dqn.md)
 - **Memory:** stacked observations (`env.Stack`), recurrent PPO and recurrent DQN with sequence replay, with GRU and LSTM layers. [Guide](docs/temporal.md)
 - **Exploration:** state-dependent noise (gSDE) for PPO and A2C, and a novelty bonus by random network distillation for any learner. [Guide](docs/exploration.md)
 - **Asynchronous actors** with a V-trace learner, which report their policy lag and throughput. [Guide](docs/async.md)

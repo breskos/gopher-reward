@@ -91,7 +91,7 @@ A gate is a declared check with a threshold fixed before the run; the method and
 - **Fuzz test:** the reader of saved transition logs (`transition`). The checkpoint readers have corruption tests instead.
 - **Allocation budgets:** the hot paths of the algorithms and the agent have allocation budgets (`budget_test.go`), see [performance](performance.md).
 - **Race detector:** `go test -race -short ./...` passes; the agent's metrics and the metrics package are tested with many goroutines.
-- **Examples:** `go run ./internal/cmd/examplesets -check -out ../gopher-reward-data/examples` runs all 22 examples and compares their output with the stored output, byte for byte; all are the same. This check is not in the CI, because it needs the data repository and about 13 minutes.
+- **Examples:** `go run ./internal/cmd/examplesets -check -out ../gopher-reward-data/examples` runs all 23 examples and compares their output with the stored output, byte for byte; all are the same. This check is not in the CI, because it needs the data repository and about 13 minutes.
 - **Gates:** trained policies against a threshold; skipped under `-short`.
 
 ## Not counted here

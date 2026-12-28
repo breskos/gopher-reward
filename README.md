@@ -219,7 +219,7 @@ chain, _ := envs.NewChain(6, shaped)
 
 ## Examples
 
-The [examples](examples) need no data files to run. Some show a feature in a few lines, for example [cart-pole](examples/cartpole), [reward shaping](examples/reward-shaping) and [bandit off-policy evaluation](examples/bandit-ope). Each algorithm has its own example, and so do [constrained learning](examples/constraints) and [structured actions](examples/structured), each with its expected output in [gopher-reward-data](https://github.com/breskos/gopher-reward-data); `go run ./internal/cmd/examplesets -check -out ../gopher-reward-data/examples` runs all 22 and compares.
+The [examples](examples) need no data files to run. Some show a feature in a few lines, for example [cart-pole](examples/cartpole), [reward shaping](examples/reward-shaping) and [bandit off-policy evaluation](examples/bandit-ope). Each algorithm has its own example, and so do [constrained learning](examples/constraints) and [structured actions](examples/structured), each with its expected output in [gopher-reward-data](https://github.com/breskos/gopher-reward-data); `go run ./internal/cmd/examplesets -check -out ../gopher-reward-data/examples` runs all 23 and compares.
 
 ## Relation to gopher-learn
 

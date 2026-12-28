@@ -151,3 +151,10 @@ Five use cases with simulators whose values are known exactly or on a fine grid.
 - [maintenance](maintenance): DQN against the exact optimum; a threshold rule is as good. [Details](maintenance/README.md).
 - [hvac](hvac): SAC against the exact optimum from dynamic programming, and the thermostat. [Details](hvac/README.md).
 
+## CrossQ with batch normalization (sample efficiency)
+
+Trains SAC and CrossQ with batch-normalized critics on the pendulum and prints the steps each needs to reach −200. See [crossq](crossq) and [docs/sac.md](../docs/sac.md#crossq-with-batch-normalization).
+
+## Neural bandits (NeuralUCB and the neural-linear model)
+
+Plays a bandit with a non-linear reward over candidate features with both neural models and prints the share of the oracle's reward. See [neural-bandit](neural-bandit) and [docs/bandits.md](../docs/bandits.md#actions-described-by-features).

@@ -8,7 +8,7 @@ The networks, drift detection, evaluation and the persistence of networks come f
 
 Every version comes with quality tests on the environments of v0.1.0, whose best policy is known, and with a runnable example.
 
-Until v1.0.0 minor versions may change the API; every breaking change is listed in the [changelog](CHANGELOG.md) with migration notes. Patch versions never break the API.
+Since v1.0.0 (released 2026-12-28) the API is stable: minor and patch versions do not break it, and the formats v1.0.0 writes stay readable by every 1.x version. The versions before it were never tagged; the [changelog](CHANGELOG.md) lists every breaking change among them with migration notes.
 
 ## Status: what works today, and what does not yet
 
@@ -82,7 +82,8 @@ Every row with a gate reports the gate result, met or not, in its guide, in the 
 | v0.39.0 | gopher-learn v1.0; CrossQ with batch normalization; checkpoints for every learner but async | done: GAIL removed, checkpoints done; the gopher-learn work moved to v0.41 |
 | v0.40.0 | Work that needs no change in gopher-learn | done: C51 with its gate met (IQM 500, every seed); stored recurrent state (experimental); box actions for `async`; constraints for A2C and TRPO and several costs; the trunk-and-head learner and the log without per-sample allocations; tuned configurations for cart-pole and the grid goal, both gates met |
 | v0.41.0 | gopher-learn v0.21: CrossQ with batch normalization, NeuralUCB, the worker pool | done: CrossQ with batch normalization, gate version 3 met (faster than SAC on every seed, 0.99 [0.97, 1.00]); NeuralUCB, gate met; ONNX reads batch normalization; no allocations from the worker pool |
-| v1.0.0 | Stable API | planned after v0.41.0, on gopher-learn v0.21.0; no version is 1.0 until the breakdown is done |
+| v1.0.0 | Stable API | **released 2026-12-28**, on gopher-learn v0.21.0: the first tag, with everything from v0.1 to v0.41 |
+| 1.x | Additions without breaking changes | next: candidates in [docs/open-items.md](docs/open-items.md#4-features) and [IDEAS.md](IDEAS.md) |
 
 Performance and efficiency are gates of every version, not only of v0.15: each new algorithm comes with an allocation check per step and a benchmark in `bench_test.go` (see v0.15).
 
@@ -488,9 +489,11 @@ gopher-learn v0.21.0 delivered what this module asked for: batch gradients, batc
 
 ## v1.0.0 — Stable API
 
+Released on 2026-12-28 ([release notes](CHANGELOG.md#100--2026-12-28)).
+
 - No breaking changes without a major version, from v1.0.0 on.
 - Review of every exported name and of the `Config` fields before the freeze: done in v0.38 ([API review](docs/api-review.md)); v1.0 builds on gopher-learn v0.21.0 (decided 2026-12-28).
-- Experimental parts, with the open gates above, marked as such in their doc comments: done (`sac.Config.CrossQ` without `BatchNorm`, `Quantiles`, `pg.Config.GSDE`, package `rnd`).
+- Experimental parts, with the open gates above, marked as such in their doc comments: done (`sac.Config.CrossQ` without `BatchNorm`, `Quantiles`, `pg.Config.GSDE`, `pg.Config.Intrinsic`, `recurrent.DQNConfig.StoredState`, package `rnd`).
 - The changelog lists every breaking change since v0.1.0 with migration notes.
 - The benchmark comparison of v0.15 is current. The comparison stays outside the repository.
 

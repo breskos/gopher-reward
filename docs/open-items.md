@@ -1,14 +1,14 @@
-# Open items before a release
+# Open items and known limits
 
-What is open, in one place. Each item says who can close it and links the page with the details. The criteria for v1.0.0 are in [RELEASING.md](../RELEASING.md#criteria-for-v100); this list is the work towards them.
+What is open, in one place, since the release of v1.0.0. Each item says who can close it and links the page with the details. The criteria v1.0.0 met are in [RELEASING.md](../RELEASING.md#criteria-for-v100).
 
 Status of 2026-12-28.
 
-## 1. Before a release
+## 1. Release
 
-| Item | Why it blocks | Where |
+| Item | State | Where |
 | --- | --- | --- |
-| First tag | Nothing is tagged yet. The repository is public and the CI runs again (since 2026-12-27), so a 0.x release can be made now; v1.0.0 needs the items below. | [RELEASING.md](../RELEASING.md) |
+| v1.0.0 | Released on 2026-12-28, the first tag; the criteria of [RELEASING.md](../RELEASING.md#criteria-for-v100) are met: the API review is done, the main learners' gates ran under method 2, every package is at 95 % coverage, the examples print their stored outputs and every saved format has a read test against a stored file. | [CHANGELOG.md](../CHANGELOG.md) |
 | gopher-learn | Decided 2026-12-28: v1.0 builds on gopher-learn v0.21.0, which has everything this module needs (batch normalization, batch gradients, parameter gradients, the worker pool). Not a blocker; the accepted risk is that a breaking change of `nn.Network` in gopher-learn would need a new major version of gopher-reward. | [api-review](api-review.md#1-types-of-gopher-learn-in-the-public-api-decide-before-10) |
 
 ## 2. Decisions on gates that are not met, or met only at the margin
@@ -38,7 +38,7 @@ Decided on 2026-12-28: a gate that fails on its seeds or its budget, and not bec
 
 ## 4. Features
 
-Every version of the roadmap up to v0.41 is built. Gaps in what is built:
+Every version of the roadmap up to v1.0.0 is built. Gaps in what is built, candidates for 1.x versions:
 
 - Metrics: no labels on histograms; the training loops report through `Config.Progress`, which `metrics.Training` turns into gauges. [metrics](metrics.md)
 - Constraints: not for TD3 and the offline learners; the gates are for one cost with PPO and SAC, and A2C, TRPO and several costs are tested for correctness only. [constraints](constraints.md)
@@ -48,10 +48,10 @@ Every version of the roadmap up to v0.41 is built. Gaps in what is built:
 - `async`: one machine, runs are not reproducible; box actions (v0.40) have no gate and do not learn the pendulum. [async](async.md#box-actions-v040)
 - RND: the intrinsic value head (v0.39) is experimental; on the development seeds it was not better than the added bonus, and no gate claims it. [exploration](exploration.md)
 
-## 5. For v1.0.0
+## 5. v1.0.0, done
 
 - **API review:** done; proposals 2 to 9 are built in v0.38 ([api-review](api-review.md)), proposal 1 is decided: v1.0 on gopher-learn v0.21.0.
-- **Persistence:** every saved format has a read test against a stored file ([checkpoints](checkpoints.md#stored-formats)); the last 0.x version must store its files once more if a format changes.
+- **Persistence:** every saved format has a read test against a stored file ([checkpoints](checkpoints.md#stored-formats)); from v1.0.0 on these files are the formats that later 1.x versions must keep reading.
 - **External, in gopher-learn:** nothing open; batch normalization and the worker pool came with v0.21 ([performance](performance.md#v041-the-worker-pool-of-gopher-learn-v021)).
 
 ## Done in the last round

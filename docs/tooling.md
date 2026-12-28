@@ -11,6 +11,9 @@ gopher-reward eval -policy policy.json -log decisions.csv
 # An agent over HTTP. The state is loaded from agent.json when it exists and
 # saved there on Ctrl-C.
 gopher-reward serve -state agent.json -actions 2 -dim 3 -addr :8080
+
+# The versions the binary was built with: gopher-reward, gopher-learn and Go.
+gopher-reward version
 ```
 
 ### `eval`

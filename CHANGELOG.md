@@ -1,7 +1,48 @@
 # Change Log
 All notable changes to this project will be documented in this file.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows [semantic versioning](https://semver.org) from v1.0.0 on.
 
-## [Unreleased] v0.41.0, gopher-learn v0.21
+## [1.0.0] — 2026-12-28
+
+The first release, with a stable API: reinforcement learning in pure Go for agents that keep learning inside a Go service. It contains all the work of the development versions v0.1.0 to v0.41.0 below, which were never tagged. Requires Go 1.24 or later and gopher-learn v0.21.0.
+
+### Highlights
+
+- **Agents in production** (`agent`): decisions with their probabilities, rewards that arrive later, drift detection, a policy swap that is guarded by an off-policy check on the data the old policy collected, persistence and metrics.
+- **Learners with one shape**: `Train(ctx, env, Config)`, `Config.Progress`, `Result.Policy()`, `Write`/`Read` and checkpoints that resume bit for bit.
+  - Policy gradients (`pg`): PPO, A2C and TRPO on discrete, continuous and multi-discrete actions, with action masks, constraints and gSDE.
+  - Value-based (`dqn`): DQN with double, dueling, n-step, noisy, prioritized, quantile and categorical variants, the Rainbow presets and branching DQN.
+  - Continuous control: SAC with TQC, CrossQ (with batch normalization) and REDQ (`sac`); TD3 and DDPG (`td3`); augmented random search (`ars`).
+  - Goals, memory and exploration: hindsight replay (`her`), GRU and LSTM policies and recurrent DQN (`recurrent`), random network distillation (`rnd`).
+  - Offline learning (`offline`): behaviour cloning, MARWIL, CQL, IQL, BCQ, TD3+BC.
+  - Asynchronous actors with V-trace (`async`).
+- **Bandits** (`bandit`): epsilon-greedy, LinUCB and Thompson sampling; shared LinUCB, a neural-linear model and NeuralUCB over action features; an adaptive partition of an interval.
+- **Evaluation you can trust**: off-policy estimators (`ope`), interquartile means, bootstrap intervals and performance profiles across seeds (`stats`), and quality gates on environments whose best policy is known ([docs/gates.md](docs/gates.md)).
+- **Tooling**: ONNX export and reading of dense, GRU and LSTM networks with layer and batch normalization (`export`), hyperparameter search (`tune`), metrics in the exposition format (`metrics`), and the `gopher-reward` command (`train`, `eval`, `serve`, `version`).
+- **Embeddable**: no cgo, no GPU, no dependency besides the standard library and gopher-learn; builds for 32-bit platforms and WebAssembly.
+
+### Compatibility
+
+- From this version on, a minor or patch version does not break the exported API of any package outside `internal/`, and the formats this version writes (agents, bandits, checkpoints, statistics, logs, ONNX) stay readable; each has a read test against a stored file.
+- Options marked *Experimental* in their doc comments keep their API, but no met gate backs their claims: `sac.Config.CrossQ` without `BatchNorm`, `sac.Config.Quantiles`, `pg.Config.GSDE`, `pg.Config.Intrinsic`, `recurrent.DQNConfig.StoredState` and the package `rnd`.
+- Coming from an untagged development version: the breaking changes and their migration are listed below, most of them in v0.38.0.
+
+### Known limits
+
+The [status table of the roadmap](ROADMAP.md#status-what-works-today-and-what-does-not-yet) lists them by area, and [docs/open-items.md](docs/open-items.md) has the gate decisions. In short: DQN and the quantile Rainbow preset meet their cart-pole gates at the margin (`KeepBest` and the categorical preset meet them on every seed), constrained PPO loses return near the limit while it trains, RND meets its gate at the margin, and CrossQ is faster than SAC in environment steps only with batch normalization, at about 13 times the cost per update.
+
+### Added since v0.41.0
+
+- `gopher-reward version` prints the versions of gopher-reward, gopher-learn and Go the binary was built with.
+- [SECURITY.md](SECURITY.md): supported versions and how to report a vulnerability.
+- The README has install and stability sections.
+- `pg.Config.Intrinsic` and `recurrent.DQNConfig.StoredState` are marked experimental in their doc comments, as their guides already said.
+
+## Development versions before 1.0.0
+
+The versions below were built one after another on `main` and never tagged; they are kept as the record of what changed and of every gate result.
+
+## v0.41.0, gopher-learn v0.21
 
 ### Added
 - **CrossQ with batch normalization** (`sac.Config.BatchNorm`), as in the
@@ -41,7 +82,7 @@ All notable changes to this project will be documented in this file.
 - A SAC checkpoint is refused when its critics are normalized otherwise than
   the config builds them.
 
-## [Unreleased] v0.40.0, work that needs no change in gopher-learn
+## v0.40.0, work that needs no change in gopher-learn
 
 ### Added
 - **Categorical return distribution (C51)** in `dqn`: `Config.Atoms`, `VMin`
@@ -77,7 +118,7 @@ All notable changes to this project will be documented in this file.
   bit for bit. A full `transition.Log` appends without allocating.
 - A `pg.Constraint` no longer needs `Method: pg.PPO`.
 
-## [Unreleased] v0.39.0
+## v0.39.0
 
 ### Added
 - **Checkpoints for the remaining learners**, with the same exactness as the
@@ -119,10 +160,10 @@ All notable changes to this project will be documented in this file.
   only at the margin, with three of ten seeds far from the expert. Its results
   stay in [docs/gates.md](docs/gates.md) and the roadmap as the record.
 
-## [Unreleased] v0.38.0, one shape for every learner; gate fixes
+## v0.38.0, one shape for every learner; gate fixes
 
 **Breaking.** The proposals of the [API review](docs/api-review.md) are in,
-without deprecated aliases: there has been no tagged release yet, so callers
+without deprecated aliases: there had been no tagged release yet, so callers
 move once. Every learner now trains with `Train(ctx, env, Config)` and
 reports progress through `Config.Progress`; every result gives the policy to
 deploy with `Policy()`; every package marks a rejected configuration with
@@ -169,7 +210,7 @@ deploy with `Policy()`; every package marks a rejected configuration with
 ### Gates
 - RND version 2 with `DecaySteps` met at the margin; the asynchronous learner version 2 (throughput with slow steps, and no loss of quality) met. The diagnosis of every gate that was not met, a bug or a gate that asked the wrong thing, is in [docs/gates.md](docs/gates.md#new-versions-after-the-diagnosis-seeds-111-to-120-declared-2026-12-27). CrossQ is still not shown faster than SAC; the effect is about 10 % and the comparison is correct.
 
-## [Unreleased] v0.28.0 to v0.37.0, gates of the main learners under method 2, read tests
+## v0.28.0 to v0.37.0, gates of the main learners under method 2, read tests
 
 No breaking API changes. New packages `async`, `rnd` and `tune`; new learners and options in `offline`, `sac`, `bandit`, `recurrent`, `pg` and `envs`.
 
@@ -191,7 +232,7 @@ No breaking API changes. New packages `async`, `rnd` and `tune`; new learners an
 - **Gates of the main learners under method 2** (ten confirmation seeds, IQM and a share of 70 %), declared before their run: PPO, A2C, TRPO (cart-pole and scaled pendulum), DQN, DQN with `KeepBest`, branching DQN, SAC, CrossQ, TD3, DDPG, ARS, GAIL, HER and the observation offset. All main learners meet them (DQN at the margin; with `KeepBest` every seed reaches 500); not met are ARS on cart-pole (IQM 418 against 475), GAIL (IQM −66.4 against −50) and CrossQ against SAC (0.74 [0.48, 0.95]). Results are in [docs/gates.md](docs/gates.md). The method-1 versions of these gates are kept there.
 - The method-2 gates recorded before (Rainbow, its comparison, constrained PPO and SAC, multi-discrete PPO) were run again and gave the same results.
 
-## [Unreleased] Gates, version 2 of the method
+## Gates, version 2 of the method
 
 ### Added
 - **Package `internal/gate`:** confirmation seeds 101 to 110 (and 111 to 120 for a gate's next version), a pass rule on the interquartile mean with its bootstrap interval and a share of 70 % of the seeds, a report with every seed's score, and `Record`, a wrapper that records the return and the cost of every episode without changing the run. The method and every gate result, met or not, are in [docs/gates.md](docs/gates.md).
@@ -212,7 +253,7 @@ No breaking API changes. New packages `async`, `rnd` and `tune`; new learners an
 ### Dependencies
 - `go.mod` requires the tagged gopher-learn v0.15.0 instead of a pseudo-version of a master commit. The packages gopher-reward uses (`nn`, `drift`, `onnx`, `persist`) give the same results: every short test passes and all 22 examples print their stored output.
 
-## [Unreleased] v0.34.0 Metrics
+## v0.34.0 Metrics
 
 ### Added
 - **Package `metrics`:** counters, gauges and histograms in a registry, written in the text exposition format by `Registry.Write` and served by `Registry.Handler`; names and help texts are validated. `NewCounterFunc` and `NewGaugeFunc` read a value that another type keeps when the registry is written. No dependencies. Guide: [docs/metrics.md](docs/metrics.md).
@@ -221,12 +262,12 @@ No breaking API changes. New packages `async`, `rnd` and `tune`; new learners an
 ### Known limits
 - No labels; the counts of `agent.Stats` start at zero when an agent is loaded.
 
-## [Unreleased] v0.27.0 Rainbow as one configuration
+## v0.27.0 Rainbow as one configuration
 
 ### Added
 - **`dqn.Rainbow()`:** double, dueling, three-step returns, noisy layers, prioritized replay and 51 quantiles in one configuration. Guide: [docs/dqn.md](docs/dqn.md#rainbow).
 
-## [Unreleased] v0.26.0 Structured spaces (learners)
+## v0.26.0 Structured spaces (learners)
 
 ### Added
 - **`dqn.TrainBranching` and `dqn.ResumeBranching`:** branching DQN for multi-discrete actions, one block of outputs per dimension, with checkpoints (`dqn.BranchCheckpoint`, `Config.OnBranchCheckpoint`) that resume bit for bit. Guide: [docs/branching.md](docs/branching.md).
@@ -236,7 +277,7 @@ No breaking API changes. New packages `async`, `rnd` and `tune`; new learners an
 ### Known limits
 - Action masks are not supported together with multi-discrete actions in `pg`.
 
-## [Unreleased] v0.25.0 Constrained reinforcement learning (SAC and the PID controller)
+## v0.25.0 Constrained reinforcement learning (SAC and the PID controller)
 
 ### Added
 - **`sac.Config.Constraint`:** Lagrangian SAC with a cost critic; the actor follows `(dQ − λ·dQc) / (1 + λ)`. The constraint state is in checkpoints.
@@ -246,7 +287,7 @@ No breaking API changes. New packages `async`, `rnd` and `tune`; new learners an
 ### Known limits
 - A2C and TRPO do not support a constraint; quantile critics and CrossQ are refused with one.
 
-## [Unreleased] v0.26.0 Structured spaces (part: spaces)
+## v0.26.0 Structured spaces (part: spaces)
 
 ### Added
 - **`space.MultiDiscrete`, `space.MultiBinary`:** a value per dimension (integers in range, or flags), with one-hot encoding per dimension.
@@ -256,7 +297,7 @@ No breaking API changes. New packages `async`, `rnd` and `tune`; new learners an
 - Algorithms do not train on multi-discrete actions yet (PPO and branching DQN are open within v0.26); `pg.Train` rejects them.
 - The `space.Space` interface did not change, so the change is not breaking.
 
-## [Unreleased] v0.25.0 Constrained reinforcement learning (PPO)
+## v0.25.0 Constrained reinforcement learning (PPO)
 
 ### Added
 - **`env.WithCost` and `env.CostReporter`:** a cost per step next to the reward; snapshots delegate to the wrapped environment.
@@ -266,7 +307,7 @@ No breaking API changes. New packages `async`, `rnd` and `tune`; new learners an
 - Only PPO supports a constraint. Soft actor-critic (`sac`) is open.
 - Gate result: the cost clause holds on seeds 1 to 3 (12 to 27 against a limit of 40). The return clause does not: the constrained return is 17 to 33 % below the unconstrained one. The gate is kept as written and reported as not met.
 
-## [Unreleased] v0.24.0 Checkpoints and resume (dqn, sac, td3)
+## v0.24.0 Checkpoints and resume (dqn, sac, td3)
 
 ### Added
 - **`dqn.Resume`, `sac.Resume`, `td3.Resume`** with `Config.CheckpointEvery` and `Config.OnCheckpoint`: a run resumes bit for bit from any of its checkpoints. The replay log is saved (`transition.Log.State` and `transition.RestoreLog`), with the priority tree of prioritized replay, the n-step window, the temperature, and the random sources. Guide: [docs/checkpoints.md](docs/checkpoints.md).
@@ -275,7 +316,7 @@ No breaking API changes. New packages `async`, `rnd` and `tune`; new learners an
 ### Known limits
 - Coverage of `sac` (93 %), `dqn` (93 %) and `td3` (83 %) is below the 95 % target; the gaps are older code paths.
 
-## [Unreleased] v0.24.0 Checkpoints and resume (pg)
+## v0.24.0 Checkpoints and resume (pg)
 
 ### Added
 - **`pg.Checkpoint`, `pg.Resume`, `pg.ReadCheckpoint`:** `pg.Config.CheckpointEvery` with `OnCheckpoint` writes a checkpoint every N updates; `Resume` continues a run from one. A checkpoint holds the networks, the optimizers, the random sources, the counters, the returns and, for an environment with a snapshot, the episode in progress. Guide: [docs/checkpoints.md](docs/checkpoints.md).
@@ -285,7 +326,7 @@ No breaking API changes. New packages `async`, `rnd` and `tune`; new learners an
 - Only `pg` (PPO, A2C, TRPO) supports checkpoints. `dqn`, `sac` and `td3` follow when their replay logs can be saved.
 - Without an environment snapshot a resume starts a new episode.
 
-## [Unreleased] v0.23.0 Observation normalization
+## v0.23.0 Observation normalization
 
 ### Added
 - **`env.NormalizeObs`:** a wrapper that centres, scales and clips observations with running statistics (`env.ObsStats`, Welford's update, exact merge of parallel statistics), with a frozen mode for serving and a versioned, validated save and load. Guide: [docs/normalization.md](docs/normalization.md).
@@ -293,17 +334,17 @@ No breaking API changes. New packages `async`, `rnd` and `tune`; new learners an
 ### Known limits
 - The first clause of the normalization gate is not met: PPO solves cart-pole scaled by 1000 without normalization on seeds 1 and 2 and reaches 495.1 on seed 3. The second clause (with normalization equal to the unscaled run) is met.
 
-## [Unreleased] v0.22.0 Sequential off-policy evaluation
+## v0.22.0 Sequential off-policy evaluation
 
 ### Added
 - **Episode estimators in `ope`:** `PDIS`, `SelfNormalized`, `SequentialDR`, `DirectMethod` and `FQE` (fitted Q evaluation with `nn`), with `Episodes` to split a log at `Done`. Gate on a tabular chain with a known value over 50 logs: differences of at most 0.02 for the estimators, FQE within 0.1 %. Guide: [docs/ope.md](docs/ope.md#sequential-estimates).
 
-## [Unreleased] v0.21.0 Evaluation across seeds
+## v0.21.0 Evaluation across seeds
 
 ### Added
 - **Package `stats`:** the interquartile mean, stratified bootstrap intervals, performance profiles with bands, the probability of improvement and the optimality gap for score matrices of tasks by runs. No dependencies. Guide: [docs/stats.md](docs/stats.md).
 
-## [Unreleased] Release candidate of the documentation (v0.20)
+## Release candidate of the documentation (v0.20)
 
 ### Added
 - **`sac.Config.Beta1`:** the Adam first moment; the CrossQ paper uses 0.5. With 0.5 and 256 units CrossQ is faster than SAC on the pendulum (gate on fresh seeds 81 to 86).
@@ -320,7 +361,7 @@ No breaking API changes. New packages `async`, `rnd` and `tune`; new learners an
 - **CrossQ (v0.16):** the pendulum gate is met for the paper's setting only (β₁ 0.5, 256 units); on the mountain car it is equal to SAC, not faster. The default CrossQ is slower. TQC is not faster.
 - **GAIL (v0.18):** seed 15 of the tuning seeds still fails under every setting tried, including normalized returns and 300,000 policy steps.
 
-## [Unreleased] Completion of v0.16 to v0.19
+## Completion of v0.16 to v0.19
 
 ### Added
 - **Online HER:** `td3.Config.Relabel` and `sac.Config.Relabel` are called at the end of every episode with its transitions; the transitions they return go into the replay buffer. `her.Hook` builds the function for the point goal. On the gate seeds 41 to 43 TD3 with the hook reaches 0.95 to 1.00 success, without it 0.00 to 0.01.
@@ -338,7 +379,7 @@ No breaking API changes. New packages `async`, `rnd` and `tune`; new learners an
 - **GAIL (v0.18):** seed 15 of the tuning seeds fails under every setting tried. The gate on seeds 1 to 3 passes.
 - **HER (v0.19):** the sac hook is tested for its mechanics but not measured; dqn has no hook.
 
-## [Unreleased] Goal-conditioned learning (HER)
+## Goal-conditioned learning (HER)
 
 ### Added
 - **`envs.GoalEnv` and `envs.PointGoal`:** an environment whose observation holds a state and a desired goal, with the achieved goal, the goal replacement and a reward that can be recomputed for any goal. The point environment moves in [−1, 1]² and has a sparse reward (0 within 0.05 of the goal, −1 elsewhere).
@@ -349,7 +390,7 @@ No breaking API changes. New packages `async`, `rnd` and `tune`; new learners an
 - HER runs on stored episodes and an offline learner. The `td3`, `sac` and `dqn` learners create their replay buffers internally and do not accept transitions from outside, so HER in their online loop is not built.
 - The goal tolerance was tightened from 0.1 to 0.05 after tuning, because at 0.1 the baseline without HER already succeeded.
 
-## [Unreleased] GAIL
+## GAIL
 
 ### Added
 - **`gail` package:** generative adversarial imitation learning. `gail.Collect` records an expert's state-action pairs; `gail.Train` runs `pg.Train` on the environment with the discriminator's reward −log(1 − D(s, a)) and updates the discriminator after every rollout. (The guide was removed with the package in v0.39.)
@@ -359,7 +400,7 @@ No breaking API changes. New packages `async`, `rnd` and `tune`; new learners an
 - GAIL is unstable across seeds. Over the tuning seeds the discriminator size and learning rate decide whether the policy learns; the chosen 16-neuron discriminator was the most robust of those tried, not a universal setting.
 - Discrete actions are not encoded: the demonstrations need one number per action dimension.
 
-## [Unreleased] TRPO and ARS
+## TRPO and ARS
 
 ### Added
 - **`pg.TRPO` and `pg.Config.MaxKL`:** trust-region policy optimization. One natural-gradient step per rollout, limited by the mean KL divergence (default 0.01) and a backtracking line search. The surrogate, the KL and the conjugate gradient are checked against finite differences.
@@ -370,7 +411,7 @@ No breaking API changes. New packages `async`, `rnd` and `tune`; new learners an
 - **ARS on the pendulum:** the gate is not met. Seeds 1 and 2 reach −161 and −197; seed 3 reaches −243 (threshold −200). The gate test logs the numbers and skips with the failing seeds. The likely cause, not yet tested, is that all candidates of an iteration share one start state and each return is one episode; the analysis and the next experiments are in [docs/ars.md](docs/ars.md#how-the-pendulum-gate-was-reached).
 - **TRPO on the pendulum:** it needs the reward scaling. Without it, the same seeds reach −257, −222 and −161 at 200,000 steps. On seeds 4 to 6 the scaled setting reaches −169, −173 and −207.
 
-## [Unreleased] Test coverage and error handling
+## Test coverage and error handling
 
 ### Changed
 - **Training divergence is an error, not a panic.** When a gradient or a loss is not finite, `sac`, `td3` and `offline` return an error that wraps `nn.ErrNonFinite`, and the message names the stage that failed. Before, the classic, ensemble and discrete SAC learners and TD3 panicked on it.
@@ -387,7 +428,7 @@ No breaking API changes. New packages `async`, `rnd` and `tune`; new learners an
 - Tests for divergence (`sac`, `td3`, `offline`), zero-width layers, cancellation inside each loop, failing files and writers, and the gates behind every error return.
 - Two `offline` branches stay uncovered: the divergence in the IQL policy and in the continuous IQL actor. No learning rate reaches them before the value networks fail.
 
-## [Unreleased] TQC and CrossQ
+## TQC and CrossQ
 
 ### Added
 - **`sac.Config.Quantiles`, `Critics`, `Drop` (TQC):** truncated quantile critics. Each critic outputs quantiles, the target pools and truncates them, and the policy follows the mean over all quantiles.
@@ -397,7 +438,7 @@ No breaking API changes. New packages `async`, `rnd` and `tune`; new learners an
 ### Known limits
 - On the pendulum at 25,000 steps, TQC and CrossQ are not measurably faster than SAC over three seeds. On the mountain car no variant is solved at 50,000 steps. The v0.16 gate is not met; see [docs/sac.md](docs/sac.md#variants-tqc-and-crossq).
 
-## [Unreleased] Performance
+## Performance
 
 ### Added
 - Benchmarks (`bench_test.go`) for the environment steps, the replay log, the sum tree and the training of every algorithm.
@@ -410,21 +451,21 @@ No breaking API changes. New packages `async`, `rnd` and `tune`; new learners an
 - SAC, discrete SAC, TD3, DQN and PPO evaluate the networks of a batch through `internal/infer`, which keeps one predictor per network, and SAC and TD3 reuse their update buffers.
 - The GRU and LSTM keep the gates of an episode in one buffer and reuse their backward-pass vectors.
 
-## [Unreleased] ONNX export of recurrent layers
+## ONNX export of recurrent layers
 
 ### Added
 - **`export.SaveGRU`, `export.SaveLSTM`, `export.GRU`, `export.LSTM`:** write the GRU and the LSTM as ONNX, with their states as inputs and outputs. The GRU and the LSTM gates are converted to the ONNX conventions.
 - **`export.LoadGRU`, `export.ReadGRU`, `export.LoadLSTM`, `export.ReadLSTM`:** read them back; the round trip reproduces the steps to float32 precision.
 - The ONNX Runtime check: the models in `gopher-reward-data/export/recurrent` run in ONNX Runtime 1.19 with a largest difference of about 1e-7 (`verify_onnxruntime.py`).
 
-## [Unreleased] Action masks
+## Action masks
 
 ### Added
 - **`Config.ActionMask`** in `pg` (PPO and A2C), `dqn` (every variant) and the new **`sac.TrainDiscrete`** with `sac.DiscreteConfig.ActionMask`. Masked actions get probability zero, are never played, and are excluded from the targets. Evaluate with `pg.MaskedGreedy`, `dqn.MaskedGreedy` or `sac.GreedyDiscrete`. See [docs/masks.md](docs/masks.md).
 - **`sac.TrainDiscrete`:** soft actor-critic for discrete actions, with a learned temperature (target entropy 0.98·log n).
 - **`internal/mask`:** the shared mask helpers.
 
-## [Unreleased] Offline learning
+## Offline learning
 
 ### Added
 - **`offline`:** behaviour cloning for discrete and continuous actions; `TrainDiscrete` with CQL, IQL and BCQ; `TrainContinuousIQL`. Learned from random cart-pole play, CQL reaches 160 and IQL 499 against 21 for behaviour cloning. See [docs/offline.md](docs/offline.md).
@@ -435,14 +476,14 @@ No breaking API changes. New packages `async`, `rnd` and `tune`; new learners an
 ### Changed
 - **`td3`:** the online and the offline paths share one updater. The online results are unchanged (TD3 −180.9, DDPG −178.3 after 15,000 steps).
 
-## [Unreleased] Continuous control complete
+## Continuous control complete
 
 ### Added
 - **`td3`:** twin delayed deep deterministic policy gradients with target smoothing and delayed policy updates; `Config.DDPG` is the DDPG preset. Tested on the pendulum (TD3 −181, DDPG −178 after 15,000 steps, seed 1). See [docs/td3.md](docs/td3.md).
 - **`recurrent`:** PPO with a Gaussian policy for `space.Box` actions on top of the GRU and LSTM cells, with one learned log deviation per action dimension. `recurrent.Evaluate` acts with the clipped mean.
 - **`envs.NewDelayedTarget`:** the continuous memory task; the recurrent Gaussian policy answers the cue exactly with delay 5.
 
-## [Unreleased] DQN building blocks
+## DQN building blocks
 
 ### Added
 - **`dqn.Config.NSteps`:** n-step returns; with the default of one the stored transitions are the same as before.
@@ -451,7 +492,7 @@ No breaking API changes. New packages `async`, `rnd` and `tune`; new learners an
 - **`dqn.Config.Noisy`** and `NoisySigma`: noisy networks, which replace ε-greedy exploration.
 - Every variant learns cart-pole (`TestVariantsLearnCartPole`); the default results and the example output are unchanged (`examplesets -check`).
 
-## [Unreleased] Recurrent policies, synthetic data and the ONNX reader
+## Recurrent policies, synthetic data and the ONNX reader
 
 ### Added
 - **`recurrent`:** GRU and LSTM layers with backpropagation through time over whole episodes, checked against finite differences; a recurrent PPO (`recurrent.Train`, `Config.Cell` = `gru` or `lstm`) that solves `envs.DelayedCue` with delays 5 and 30 (1.000 on 500 episodes).
@@ -464,19 +505,19 @@ No breaking API changes. New packages `async`, `rnd` and `tune`; new learners an
 - The `recurrent` training is PPO with clipping and GAE, replacing the single-step actor-critic.
 - The data repository's inventory files were regenerated: the generator uses a start stock of 2, the committed files had 10.
 
-## [Unreleased] Second continuous environment and parallel environments
+## Second continuous environment and parallel environments
 
 ### Added
 - **`gopher-reward train`:** `-algo ppo` and `-algo a2c` on any built-in environment, `-scale` for the reward, and the mountain car as `-env mountaincar`.
 - **`envs.NewMountainCar`:** the continuous mountain car with a sparse goal, tested for its reward, goal, limit and reproducibility.
 - **`env.Pool`:** several independent environments stepped in parallel, with per-environment random sources and error reporting. Benchmarks in `envs` show when it pays off.
 
-## [Unreleased] Prioritized replay
+## Prioritized replay
 
 ### Added
 - **`dqn.Config.Prioritized`:** prioritized replay with importance weights, `PriorityAlpha` and `PriorityBeta`. Off by default, so the uniform results are unchanged. The sum tree is `internal/sumtree`.
 
-## [Unreleased] Continuous policy gradients
+## Continuous policy gradients
 
 ### Added
 - **`pg`:** PPO and A2C with a Gaussian policy for `space.Box` actions: the network outputs the mean and the log standard deviation, the sampled action is clipped to the bounds, and `pg.Mean` gives the deterministic policy. The losses and gradients are in `pg/head.go` and checked against numerical derivatives. PPO solves the pendulum with the reward scaled by 0.1.
@@ -485,7 +526,7 @@ No breaking API changes. New packages `async`, `rnd` and `tune`; new learners an
 ### Changed
 - `pg.Train` accepts a `space.Box` as well as a discrete action space.
 
-## [Unreleased] Use cases
+## Use cases
 
 ### Added
 - **`internal/usecase`:** five simulators with known truths: pricing (bandits, off-policy judgement), churn (retention offers, randomized and targeted logs), inventory and maintenance (finite MDPs solved exactly by value iteration, `Solve` and `EvaluatePolicy`), and HVAC (a continuous-action room, with its optimum from dynamic programming on a temperature grid).
@@ -496,7 +537,7 @@ No breaking API changes. New packages `async`, `rnd` and `tune`; new learners an
 ### Fixed in the measurements
 - The bandit defaults for the exploration (LinUCB bonus and Thompson scale 0.5) are too small for rewards up to 10. The use case uses 5 for both, chosen on seeds 1 to 5 and checked on seeds 6 to 10.
 
-## [Unreleased] DQN robustness
+## DQN robustness
 
 ### Added
 - **`dqn`:** `KeepBest` returns the best checkpoint of the greedy policy, judged on separate check episodes, instead of the last network. On fresh seeds 61 to 84 on cart-pole it solved 24 of 24 runs, against 16 of 24 without it.
@@ -505,7 +546,7 @@ No breaking API changes. New packages `async`, `rnd` and `tune`; new learners an
 ### Documented
 - Why cart-pole runs fail: they reach the maximum and then forget it. Single-knob changes (target τ, exploration, buffer, learning rate, batch, discount, learning-rate decay) did not improve the success rate on fresh seeds. See [docs/dqn.md](docs/dqn.md).
 
-## [0.8.0] Unreleased
+## v0.8.0
 
 Interop and tooling, in progress. See [docs/tooling.md](docs/tooling.md).
 
@@ -513,7 +554,7 @@ Interop and tooling, in progress. See [docs/tooling.md](docs/tooling.md).
 - **`cmd/gopher-reward`:** `eval` estimates a saved bandit policy's value offline (IPS, SNIPS, DR) on a CSV log; `serve` runs an agent over HTTP (`/act`, `/reward`, `/status`) with its state loaded and saved from a file; `train` trains DQN on cart-pole or SAC on the pendulum and writes the network.
 - **`export`:** ONNX export of networks, a wrapper of gopher-learn's writer.
 
-## [0.7.0] Unreleased
+## v0.7.0
 
 Continuous control, in progress: soft actor-critic. See [docs/sac.md](docs/sac.md).
 
@@ -521,28 +562,28 @@ Continuous control, in progress: soft actor-critic. See [docs/sac.md](docs/sac.m
 - **`sac`:** `Train` learns a squashed Gaussian policy with two critics, target critics, replay, the reparameterized actor gradient and a learned entropy temperature. `Deterministic` acts with the mean.
 - **`envs.NewPendulum`:** the swing-up problem with continuous torque and the Gym cost as default reward.
 
-## [0.6.0] Unreleased
+## v0.6.0
 
 Temporal context, in progress: stacked observations. See [docs/temporal.md](docs/temporal.md).
 
 ### Added
 - **`env.Stack`:** wraps an environment with a Box observation space so that each observation is the last k observations, oldest first. DQN scores 1.000 on a two-step memory task with it and 0.487 without.
 
-## [0.5.0] Unreleased
+## v0.5.0
 
 Agents in production, in progress. See [docs/agents.md](docs/agents.md). Exploration limits are in: `MinProbability` gives every action a floor in the served probabilities. Agents are complete for the roadmap of v0.5.
 
 ### Added
 - **`agent`:** `Act` serves decisions with event IDs, `Reward` attaches the reward later and updates the live policy, ADWIN drift detection on the rewards, `Retrain` in the background with a SNIPS guardrail on the newest events, versions and `Rollback`, and `Run` for periodic retraining. `Outcome` turns the outcome the application observed into a reward with `Config.Reward`; `Expiry` and `DefaultReward` reward decisions that never get a reward. `MinProbability` floors the served probabilities and the agent draws the action with its own saved random source. `Agent.Save` and `agent.Load` keep the state across restarts; `bandit.Save` and `bandit.Load` store the bandit learners with their random source.
 
-## [0.4.0] Unreleased
+## v0.4.0
 
 Value-based learning: DQN with a replay buffer, a target network and the double estimate. See [docs/dqn.md](docs/dqn.md). Not yet robust: cart-pole is solved for about half of the 16 seeds tested.
 
 ### Added
 - **`dqn`:** `Train` learns the Q-values of a discrete-action environment with ε-greedy exploration, a replay buffer (`transition.Log`), a target network (hard copy or soft update), the Huber loss on the taken action's Q-value and optionally the double estimate of the target (`Targets`). Gradients come from gopher-learn (`TrainBatchGradient`). `dqn.Greedy` gives the evaluation policy.
 
-## [0.3.0] Unreleased
+## v0.3.0
 
 Policy gradients: A2C and PPO for discrete actions. See [docs/policy-gradients.md](docs/policy-gradients.md).
 
@@ -553,7 +594,7 @@ Policy gradients: A2C and PPO for discrete actions. See [docs/policy-gradients.m
 - **Example [policy-gradient](examples/policy-gradient):** PPO and A2C on cart-pole with the greedy evaluation.
 - **Dependency:** [gopher-learn](https://github.com/breskos/gopher-learn) at master (2b212ea), for the gradient training of networks.
 
-## [0.2.0] Unreleased
+## v0.2.0
 
 Contextual bandits and off-policy evaluation. See [docs/bandits.md](docs/bandits.md) and [docs/ope.md](docs/ope.md).
 
@@ -563,7 +604,7 @@ Contextual bandits and off-policy evaluation. See [docs/bandits.md](docs/bandits
 - **`internal/linalg`:** ridge regression with Sherman-Morrison updates.
 - **Example [bandit-ope](examples/bandit-ope):** three learners on a contextual bandit, then a policy judged on a log of another without running it.
 
-## [0.1.0] Unreleased
+## v0.1.0
 
 Environments, rewards and transitions. See the [roadmap](ROADMAP.md#v010--environments-rewards-and-transitions).
 
@@ -576,3 +617,5 @@ Environments, rewards and transitions. See the [roadmap](ROADMAP.md#v010--enviro
 - **`eval`:** `Run` plays a `Policy` for episodes with return, length and running mean, records the steps in a `transition.Log` and stops on context cancellation; `Prequential` tracks the reward of a stream. See [docs/evaluation.md](docs/evaluation.md).
 - **Examples:** [cartpole](examples/cartpole) and [reward-shaping](examples/reward-shaping), both without data files.
 - **Project:** module `github.com/breskos/gopher-reward`, package documentation, roadmap, contribution and release guides, CI (tests with the race detector and coverage on Go 1.24 and the latest Go, golangci-lint, 32-bit tests and builds without cgo for ARM, RISC-V and WebAssembly), issue and pull request templates, Dependabot.
+
+[1.0.0]: https://github.com/breskos/gopher-reward/releases/tag/v1.0.0

@@ -3,6 +3,7 @@ package dqn
 import (
 	"bytes"
 	"context"
+	"io"
 	"math"
 	"math/rand/v2"
 	"strings"
@@ -382,7 +383,7 @@ func TestCategoricalLearnsATwoStepChain(t *testing.T) {
 	}
 	weights := []float64{1, 1, 1, 1}
 	lp := learnParams{gamma: cfg.Gamma, step: newStep(cfg, rng), rng: rng}
-	var target learner = q.clone()
+	target := q.clone()
 	for i := range 1500 {
 		if _, err := q.learn(batch, weights, target, lp); err != nil {
 			t.Fatal(err)
@@ -398,5 +399,35 @@ func TestCategoricalLearnsATwoStepChain(t *testing.T) {
 		if math.Abs(v1[a]-1) > 0.03 || math.Abs(v0[a]-0.9) > 0.03 {
 			t.Fatalf("action %d: Q(s0) %.3f, Q(s1) %.3f; want 0.9 and 1", a, v0[a], v1[a])
 		}
+	}
+}
+
+// An incomplete value function returns errors instead of panicking.
+func TestIncompleteCategoricalReturnsErrors(t *testing.T) {
+	net := smallNet(t, 6)
+	var nilC *Categorical
+	for name, c := range map[string]*Categorical{
+		"nil":       nilC,
+		"zero":      {},
+		"no layers": {Net: &nn.Network{}, Support: []float64{0, 1}},
+		"one atom":  {Net: net, Support: []float64{0}},
+		"misfit":    {Net: net, Support: []float64{0, 1, 2, 3}},
+	} {
+		if _, err := c.Predict([]float64{0, 0, 0, 0}); err == nil {
+			t.Errorf("%s: Predict accepted it", name)
+		}
+		if _, err := c.Distribution([]float64{0, 0, 0, 0}); err == nil {
+			t.Errorf("%s: Distribution accepted it", name)
+		}
+		if c.Actions() != 0 {
+			t.Errorf("%s: %d actions", name, c.Actions())
+		}
+		if err := c.Write(io.Discard); err == nil {
+			t.Errorf("%s: Write accepted it", name)
+		}
+	}
+	ok := &Categorical{Net: net, Support: []float64{0, 1, 2}}
+	if ok.Actions() != 2 {
+		t.Fatalf("%d actions, want 2", ok.Actions())
 	}
 }

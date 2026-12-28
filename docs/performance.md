@@ -60,7 +60,7 @@ Replay micro-benchmarks (`go test -bench . ./transition/ ./envs/ ./internal/sumt
 
 | Operation | Time | Allocations |
 |---|---|---|
-| `Log.Append` (4 state values) | 130–150 ns | 3 |
+| `Log.Append` (4 state values; v0.40, a full log) | 40–45 ns (105–150 before) | 0 (3 before) |
 | `Log.Sample`, batch 128 from 100,000 | 7.5 µs | 385 |
 | `Log.SampleInto`, batch 128 from 100,000 | 2.0 µs | 0 |
 | Sum tree update, 100,000 leaves | 70–80 ns | 0 |
@@ -75,10 +75,15 @@ A CPU profile of TD3 on the pendulum (`go test -bench TrainPendulum -cpuprofile`
 
 Where the time goes in the training loops, in order: the batch forward and backward passes of `nn` (`dot`, `axpy`, `forwardRows`, `gradientRows`); the single-observation predictions of the loops, which are now allocation-free but still computed one sample at a time; and the environment step, which is a few dozen nanoseconds and negligible.
 
+## v0.40: the trunk-and-head learner and the log
+
+- **Trunk-and-head learner of DQN** (dueling, quantile, categorical and noisy variants): it called `Predict` per sample and allocated the values, targets and gradients of every sample. It now predicts through `internal/infer` and keeps its buffers between updates. The arithmetic is the same: a Rainbow, a categorical Rainbow, a dueling-double and a masked quantile run gave the same values, bit for bit, before and after. Per environment step on one processor, 3,000 steps of cart-pole: Rainbow 565 → 24.5 allocations, categorical Rainbow 769 → 24.5, dueling 440 → 20.7. `TestVariantAllocationBudget` holds them at 35.
+- **`Log.Append`**: a full log copies a new transition into the storage of the one it drops, which no caller can hold, since every way out of the log copies. Appending to a full log takes 40 to 45 ns with no allocation, against 105 to 115 ns and three allocations before (`BenchmarkLogAppend`, `BenchmarkLogAppendFull`). A log that is not yet full still copies each transition once.
+
+The throughput did not change measurably. Three interleaved runs of `BenchmarkTrainCartPoleRainbow` (5,000 steps) gave 285, 269 and 271 steps a second before and 270, 264 and 262 after; the plain learner, whose code did not change, ran at 4,100 to 5,230 in the same runs. As for the plain learner, the batch arithmetic of `nn` is where the time goes, not the allocations.
+
 ## Not yet done
 
-- The trunk-and-head learner of DQN (dueling, distributional and noisy variants) still calls `Predict` per sample. Its allocations are higher than those of the plain learner; the budget covers the plain learner only.
-- `Log.Append` allocates three slices per transition, because the log owns its copies. A ring of preallocated transitions would remove them, at the cost of a fixed capacity per state size.
 - Batch training in `nn` allocates per goroutine (see above).
 
 ## Budgets of v0.17 to v0.19

@@ -67,7 +67,10 @@ An environment that implements `env.Snapshotter` saves the episode in progress. 
 - `td3`: the policy and its target, the critics and their targets, the optimizer states, the count of critic updates that sets when the policy is updated, the replay log, and the random sources.
 
 - `dqn.TrainBranching`: a checkpoint of its own type, `dqn.BranchCheckpoint`, with the network and its target, the optimizer, the replay log, the action sizes and the four random sources; see [branching](branching.md#checkpoints).
-- `sac` with a `Constraint`: also the cost critics and their targets with their optimizers, the multiplier, the state of its controller and the cost of the episode in progress.
+- `sac` with a `Constraint`: also the cost critics and their targets with their optimizers, the multiplier, the state of its controller and the cost of the episode in progress. With `Constraints` (v0.40), the same for every further constraint (`Checkpoint.ExtraCosts`), and the costs of each stored transition in the replay log.
+- `pg` with `Constraints` (v0.40): every cost critic with its optimizer and every controller; the first as with `Constraint`, the others in `extra_costs`.
+- `dqn` with `Atoms` (v0.40): the support of the categorical distribution; a checkpoint resumes only with the same support and number of atoms.
+- `env.WithCosts`: the environment snapshot holds the last costs of every kind.
 
 A checkpoint written before the controller state was saved holds only the multiplier; it still resumes, with the controller started from that multiplier as its integral. A controller state that does not give the stored multiplier, a negative integral or multiplier, and a negative episode cost are refused.
 
@@ -79,7 +82,7 @@ Each has `CheckpointEvery` and `OnCheckpoint` in its configuration, a `Resume` n
 
 - `ars` (`ars.Resume`, `ars.ReadCheckpoint`): the policy, the running statistics of the observations (count, sums and sums of squares), the random source and the counters, taken after an iteration. Every episode of an iteration ends inside it and the next starts from a reset drawn from the random source, so no environment state is needed; the number of workers may differ on resume.
 - `offline` (`ResumeBehaviourCloning`, `ResumeDiscrete`, `ResumeContinuousIQL`, `ResumeMARWIL`, one `offline.Checkpoint` type with a `Kind`): every network of the learner, targets included, the optimizer state of each, the random source, the step count and, for MARWIL, the running scale of the advantages. A checkpoint is taken after a gradient step and resumes on the same log. BCQ fits its behaviour model again before it resumes; that fit depends only on the seed and the log.
-- `recurrent` (`Resume` and `ResumeDQN`): the parameter tensors of every cell, the Adam state of each, the log standard deviations of a Gaussian policy with their optimizer, the returns, the counters and the random source; recurrent DQN also its target network and the stored episodes of its replay. Recurrent PPO takes a checkpoint after an update, recurrent DQN after an episode and its updates; both start the next episode from a reset, so no environment state is needed.
+- `recurrent` (`Resume` and `ResumeDQN`): the parameter tensors of every cell, the Adam state of each, the log standard deviations of a Gaussian policy with their optimizer, the returns, the counters and the random source; recurrent DQN also its target network and the stored episodes of its replay, with `StoredState` (v0.40) the recurrent state before every stored step. Recurrent PPO takes a checkpoint after an update, recurrent DQN after an episode and its updates; both start the next episode from a reset, so no environment state is needed.
 
 `pg.Config.Intrinsic` (the intrinsic value head of v0.39) is refused together with `CheckpointEvery` and with `Resume`: its critic is not part of the checkpoint yet.
 
@@ -107,9 +110,10 @@ The same property as for the others: a run resumed from any of its checkpoints, 
 
 Every saved format has a read test against a file stored in the repository
 (`*/testdata/formats/`), written once by the version that introduced the
-format: the checkpoints of `pg` (plain, constrained, multi-discrete, gSDE),
-`dqn` (plain, every option, branching), `sac` (plain, quantile ensemble, REDQ, constraint) and
-`td3`; of `ars`, the eight `offline` learners and `recurrent` (GRU, LSTM, Gaussian, recurrent DQN); saved bandit learners (the shared LinUCB, the neural-linear model and the interval bandit too) and agents; observation statistics; transition
+format: the checkpoints of `pg` (plain, constrained, multi-discrete, gSDE, A2C with two constraints),
+`dqn` (plain, every option, branching, categorical, and the `dqn.Categorical` value
+function), `sac` (plain, quantile ensemble, REDQ, one constraint, two constraints) and
+`td3`; of `ars`, the eight `offline` learners and `recurrent` (GRU, LSTM, Gaussian, recurrent DQN, recurrent DQN with stored states); saved bandit learners (the shared LinUCB, the neural-linear model and the interval bandit too) and agents; observation statistics; transition
 logs; and networks in the JSON and ONNX forms of `export`. The test reads the
 stored file with the current reader, checks the fields, resumes or rebuilds
 from it, and compares the outputs on fixed probe inputs with the outputs

@@ -102,3 +102,16 @@ func TestStoredCheckpointFormatV1GSDE(t *testing.T) {
 	mk := func() (env.Env, error) { return envs.NewPendulum(nil) }
 	checkStoredPG(t, "checkpoint-v1-gsde", mk, 3, true, gsdeConfig(6))
 }
+
+func TestStoredCheckpointFormatV1Constraints(t *testing.T) {
+	mk := func() (env.Env, error) {
+		p, err := envs.NewPendulum(nil)
+		if err != nil {
+			return nil, err
+		}
+		return env.WithCosts(p, 2, func(a, obs []float64) []float64 { return []float64{a[0] * a[0], obs[2] * obs[2]} })
+	}
+	cfg := smallConfig(A2C, 5)
+	cfg.Constraints = []Constraint{{Limit: 1, LearningRate: 0.05}, {Limit: 5, LearningRate: 0.05, KP: 0.1, Smoothing: 0.5}}
+	checkStoredPG(t, "checkpoint-v1-constraints", mk, 3, true, cfg)
+}

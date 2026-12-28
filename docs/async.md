@@ -18,8 +18,8 @@ policy := res.Policy()
 
 The policy lag of a fragment is the number of learner updates between its
 snapshot and the update that uses it; `Result.MeanLag` and `Result.MaxLag`
-report it, with the throughput in `Result.StepsPerSecond`. Discrete actions
-only, one machine.
+report it, with the throughput in `Result.StepsPerSecond`. Discrete and box
+action spaces (below), one machine; multi-discrete spaces are refused.
 
 **Not reproducible.** The actors and the learner race, so a run varies a little
 from run to run, with any number of actors. Use package `pg` for runs that
@@ -53,3 +53,23 @@ of 500 against 500.
 
 Use `async` when a step of the environment is expensive, a simulator or a
 service call. On cheap environments it is not faster than `pg`.
+
+## Box actions (v0.40)
+
+For a box action space the policy network outputs a mean and a log standard
+deviation per dimension (the log standard deviation is clamped to [−5, 2]),
+as in package `pg`. An actor samples a Gaussian action, sends the environment
+the action clipped to the box, and stores the unclipped action and its log
+density under its snapshot. The learner's ratio is
+`exp(log π(a|x) − log μ(a|x))`, clipped as for discrete actions; the entropy
+bonus is that of the Gaussian. `Result.Policy()` returns the mean, clipped to
+the box.
+
+The gradient of the log density is checked against a numerical one. The test
+`TestContinuousActorLearnsToTrack` trains four actors on a one-dimensional task
+whose reward is minus the squared distance of the action to a target in the
+observation: after 60,000 steps the greedy return was −0.08 per episode, where
+answering 0 gives −6.7. On the pendulum (rewards scaled by 0.1, 300,000 steps,
+development seeds 1 to 3) it stayed at the level of a random policy (−1,598,
+−1,610, −1,561), as A2C does in package `pg`: one on-policy step per batch is
+not enough for the swing-up at that budget. There is no gate for box actions.

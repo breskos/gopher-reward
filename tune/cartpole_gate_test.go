@@ -44,6 +44,10 @@ var tunedCartPole = dqn.Config{
 // episodes (evaluation seed 1001). The gate passes when the probability that a
 // tuned run returns more than a default run has a 95 % bootstrap interval whose
 // lower end is above 0.5. Both sets of scores and their IQMs are reported.
+//
+// Result of the declared run: met, probability 0.90 [0.70, 1.00]. Tuned: IQM
+// 466 [350, 500], seven seeds at 499 or 500, 106 = 297, 109 = 276, 107 = 62.9;
+// default: IQM 142 [132, 161], every seed between 122 and 187.
 func TestTunedCartPoleGate(t *testing.T) {
 	if testing.Short() {
 		t.Skip("gate: trains twenty policies, run without -short")

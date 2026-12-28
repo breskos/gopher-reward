@@ -22,6 +22,10 @@ import (
 // On the development seeds 4 to 8 it scored 500.0, 494.0, 475.6, 500.0 and
 // 466.3; the categorical distribution alone (Atoms 51, one-step targets) scored
 // 9.4, 62.3, 20.7, 10.0 and 82.2 there.
+//
+// Result of the declared run: met, IQM 500 [496, 500], every seed at 400 or
+// more (103: 478, all others 500); probability 0.76 of beating the quantile
+// preset, which scored 162.6 to 500 on the same seeds.
 func TestRainbowCategoricalGate(t *testing.T) {
 	if testing.Short() {
 		t.Skip("gate: trains ten Rainbow policies, run without -short")

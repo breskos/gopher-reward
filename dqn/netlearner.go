@@ -104,13 +104,9 @@ func (s netShape) qFromZInto(z, q, p []float64) {
 	}
 }
 
-// best returns the allowed action with the highest value for the quantile values
-// z; a nil mask allows every action.
-func (s netShape) best(z []float64, m []bool) int {
-	return s.bestInto(z, m, make([]float64, s.actions), make([]float64, s.quantiles))
-}
-
-// bestInto is best with the buffers q (of the actions) and p (of the quantiles).
+// bestInto returns the allowed action with the highest value for the quantile
+// values z; a nil mask allows every action. q (of the actions) and p (of the
+// quantiles) are its buffers.
 func (s netShape) bestInto(z []float64, m []bool, q, p []float64) int {
 	s.qFromZInto(z, q, p)
 	mask.Apply(q, m)

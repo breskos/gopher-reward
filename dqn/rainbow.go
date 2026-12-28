@@ -32,11 +32,10 @@ func Rainbow() Config {
 // vmax, which must bound the discounted returns of the task. Everything else is
 // Rainbow's. The value function of a run is Result.Categorical.
 //
-// On cart-pole (vmin 0, vmax 100) its gate is in the Rainbow section of
-// docs/dqn.md. The categorical distribution on its own, with one-step targets,
-// learned cart-pole poorly on the development seeds: the values of most states
-// lie close to the largest discounted return, where the clipped support piles
-// the mass on the top atom.
+// On cart-pole (vmin 0, vmax 100) its gate is met (see the Rainbow section of
+// docs/dqn.md). The categorical distribution on its own, with one-step targets,
+// learned cart-pole poorly at 80,000 steps on the development seeds, as the
+// quantiles on their own do: the combination is what learns at this budget.
 func RainbowCategorical(vmin, vmax float64) Config {
 	c := Rainbow()
 	c.Quantiles, c.Atoms, c.VMin, c.VMax = 0, 51, vmin, vmax

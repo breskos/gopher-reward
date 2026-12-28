@@ -155,6 +155,14 @@ These ran when they were declared and were run once more on 2026-12-27, after v0
 | Constrained SAC, pendulum torque cost | `sac` `TestConstraintGate` | 2 | 101–110 | binds, cost ≤ 40, normalized return ≥ 0.8 | **met**: unconstrained cost IQM 77.4, constrained 39.2 (80 %), return IQM 1.00 |
 | PPO on multi-discrete actions (dials) | `pg` `TestMultiDiscreteGate` | 1 | 101–110 | greedy return IQM ≥ 9 of 10 | **met**: IQM 10, all seeds |
 
+### Gates of v0.40, method 2
+
+| Gate | Test | Version | Seeds | Threshold | Result |
+| --- | --- | --- | --- | --- | --- |
+| Categorical Rainbow (C51) on cart-pole | `dqn` `TestRainbowCategoricalGate` | 1 | 101–110 | greedy return IQM ≥ 400, 70 % of seeds | **met**: IQM 500 [496, 500], every seed (103 = 478, the others 500); probability 0.76 of beating the quantile preset, logged only |
+| Tuned grid-goal configuration (DQN with the hindsight hook) | `tune` `TestTunedGridGate` | 1 | 101–110 | tuned success IQM ≥ 0.9, 70 % of seeds; probability of improvement over the default, lower end > 0.5 | **met**: IQM 0.993 [0.987, 0.997], every seed (0.975 to 1.000); the default 0.430 to 0.740; probability 1.00 [1.00, 1.00] |
+| Tuned cart-pole configuration (DQN, 20,000 steps) | `tune` `TestTunedCartPoleGate` | 1 | 101–110 | probability of improvement over the default, lower end > 0.5 | **met**: 0.90 [0.70, 1.00]; tuned IQM 466 [350, 500], seven seeds at 499 or 500, 107 = 62.9; default IQM 142 [132, 161] |
+
 ### Method 1, kept for the record
 
 A threshold on each of a few seeds. The learner gates among them were replaced by the method-2 gates above; their old results stay here:

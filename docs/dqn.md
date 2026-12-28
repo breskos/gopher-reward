@@ -118,8 +118,25 @@ Four switches build on the standard learner. Each is off by default, so the defa
 - **`Dueling`:** the head outputs a state value and an advantage per action, combined as V + A − mean A. The network is one trunk and one head; the result is folded back into one network with one output per action.
 - **`Quantiles`:** QR-DQN. The head outputs `Quantiles` values per action, trained with the quantile Huber loss; the policy acts on their mean.
 - **`Noisy`:** noisy linear head with factorised Gaussian noise (`NoisySigma`, default 0.5), resampled for each action and each update. It replaces the ε-greedy exploration.
+- **`Atoms`:** the categorical return distribution (C51, see below). The head outputs `Atoms` logits per action on a fixed support from `VMin` to `VMax`.
 
-`Result.Q` is always a network with one output per action: the variants are folded into it after training, so `Greedy`, the export and the saved networks work as before. Dueling, quantile and noisy variants need at least one hidden layer.
+`Result.Q` is a network with one output per action: the dueling, quantile and noisy variants are folded into it after training, so `Greedy`, the export and the saved networks work as before. Dueling, quantile, noisy and categorical variants need at least one hidden layer.
+
+### Categorical distribution (C51)
+
+With `Atoms` set (at least 2), the learner keeps a probability distribution over the return of every action, on `Atoms` points evenly spaced from `VMin` to `VMax`. The head gives one logit per action and point; a softmax per action gives the probabilities, and the value of an action is the expectation over the support. The target of a step is the distribution of `r + γⁿ·z` for the next state's best action, projected back onto the support: a value between two points splits its mass between them, and a value outside the support is clipped to its end. The loss is the cross-entropy between the projected target and the distribution of the action taken; with prioritized replay, the priority of a transition is that cross-entropy minus the target's entropy (the Kullback-Leibler divergence).
+
+The expectation is not a linear function of the outputs, so this network cannot be folded into one with an output per action. A run returns `Result.Categorical` instead of `Result.Q`:
+
+| Piece | What it does |
+| --- | --- |
+| `Categorical.Net`, `Categorical.Support` | the network with `actions × atoms` logits, action by action, and the support |
+| `Categorical.Predict(obs)` | the expected return of every action |
+| `Categorical.Distribution(obs)` | the probabilities of every action's atoms |
+| `Categorical.Write`, `dqn.ReadCategorical` | save and load, format version 1 |
+| `dqn.Values` | the interface of `Predict`, which `*nn.Network` and `*Categorical` both satisfy; `Greedy` and `MaskedGreedy` take it |
+
+`Result.Policy()` works for both. The checkpoint stores the support and refuses a configuration with another one. `Atoms` cannot be combined with `Quantiles` or with action branching. Choose `VMin` and `VMax` to bound the discounted returns of the task: a return outside them is clipped, and the values near the clipped end lose their resolution.
 
 Cart-pole, seed 1, 40,000 steps, Double DQN with a soft target (τ 0.01), greedy return over 50 episodes:
 
@@ -134,7 +151,7 @@ These are single seeds with a fixed budget; the quantile variant is the slowest 
 
 ## Rainbow
 
-`dqn.Rainbow()` returns one configuration with every improvement of this package switched on: double estimates, dueling networks, three-step returns, noisy layers (σ 0.5), prioritized replay (α 0.6, β 0.4) and 51 quantiles, on hidden layers of 64 and 64, a soft target update (τ 0.01) and a learning rate of 1e-3. The quantiles stand in for the categorical distribution of the original Rainbow agent. Set `TotalSteps` and `Seed` on the result:
+`dqn.Rainbow()` returns one configuration with every improvement of this package switched on: double estimates, dueling networks, three-step returns, noisy layers (σ 0.5), prioritized replay (α 0.6, β 0.4) and 51 quantiles, on hidden layers of 64 and 64, a soft target update (τ 0.01) and a learning rate of 1e-3. The quantiles stand in for the categorical distribution of the original Rainbow agent; `dqn.RainbowCategorical` has that distribution (see below). Set `TotalSteps` and `Seed` on the result:
 
 ```go
 cfg := dqn.Rainbow()
@@ -159,6 +176,17 @@ res, err := dqn.Train(ctx, cartPole, cfg)
 
 On cart-pole the combination is better than every single improvement except prioritized replay, which alone is as good or better: the probability that a run of the preset beats a run of prioritized replay is 0.37. Quantiles alone learn slowly at this budget, as in the variants above. The preset is a sound default for a new problem; for cart-pole, prioritized replay alone is enough.
 
+**Categorical preset.** `dqn.RainbowCategorical(vmin, vmax)` is the preset with 51 atoms from `vmin` to `vmax` in place of the quantiles, as in the original agent; everything else is the same. Its result is `Result.Categorical`.
+
+```go
+cfg := dqn.RainbowCategorical(0, 100) // cart-pole: returns of up to 1/(1−0.99) = 100
+cfg.TotalSteps, cfg.Seed = 80_000, 1
+```
+
+**Gate** (`TestRainbowCategoricalGate`, v0.40, method 2, declared before the run): `RainbowCategorical(0, 100)`, cart-pole, 80,000 steps, greedy return over 100 episodes, seeds 101 to 110. Declared: IQM at least 400, and 70 % of the seeds at least 400. Result: **met**, IQM 500 [496, 500]; every seed reaches 500 except 103 (478). The probability that it beats the quantile preset on the same seeds is 0.76; that comparison was logged for information and is not part of the gate.
+
+Development, seeds 4 to 8 (not the gate's): the categorical preset scored 500.0, 494.0, 475.6, 500.0 and 466.3. The categorical distribution alone (one-step targets, no other improvement, VMin 0, VMax 100) scored 9.4, 62.3, 20.7, 10.0 and 82.2, and on seeds 4 to 6 double estimates (9.4, 99.7, 9.4), a learning rate of 2.5e-4 (139.0, 231.5, 11.4) and a wider support with a hard target (135.3, 18.0, 24.8) did not change that; 51 quantiles alone scored 134.5, 149.5 and 51.0 there. As with the quantiles, the distribution alone learns slowly at this budget, and the combination is what learns. A test on a two-step chain (`TestCategoricalLearnsATwoStepChain`) checks that the learned distribution is the exact one.
+
 Version 1 asked for 400 on each of the seeds 1 to 3 and was not met (449.5, 500.0, 143.0); it also named a comparison on the grid goal, which cannot be run as written: the preset uses three-step returns, and the relabelling hook that makes the grid learnable needs one-step returns.
 
 ## Hindsight replay
@@ -169,7 +197,7 @@ Version 1 asked for 400 on each of the seeds 1 to 3 and was not met (449.5, 500.
 
 - Stability without checkpoint selection: the learning itself still collapses on about a third of seeds. `KeepBest` hides that from the final result; it does not remove it.
 - Results on other environments: all numbers here are cart-pole.
-- Rainbow is robust only at the margin of its gate: three of ten seeds stay below 400 (see [Rainbow](#rainbow)); the categorical distribution of the original agent is not built.
+- The quantile Rainbow is robust only at the margin of its gate: three of ten seeds stay below 400 (see [Rainbow](#rainbow)). The categorical preset met its gate on every seed; it has been measured on cart-pole only.
 - The hindsight hook takes one-step returns only; with `NSteps` above 1 it is refused (see above).
 
 See [the roadmap](../ROADMAP.md#v040--value-based-learning-dqn-with-a-replay-buffer) and [the changelog](../CHANGELOG.md).

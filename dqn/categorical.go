@@ -34,14 +34,41 @@ type Categorical struct {
 	Support []float64
 }
 
-// Actions returns the number of actions.
+// Actions returns the number of actions, or 0 for a value function that is not
+// complete (see Predict).
 func (c *Categorical) Actions() int {
+	if c.check() != nil {
+		return 0
+	}
 	return c.Net.Layers[len(c.Net.Layers)-1].Outputs / len(c.Support)
+}
+
+// check reports a value function that cannot predict: no network, a support of
+// fewer than two atoms, or outputs that are not a multiple of the atoms.
+func (c *Categorical) check() error {
+	if c == nil || c.Net == nil || len(c.Net.Layers) == 0 {
+		return errors.New("dqn: categorical value function without a network")
+	}
+	if len(c.Support) < 2 {
+		return fmt.Errorf("dqn: categorical support has %d atoms, at least 2 are needed", len(c.Support))
+	}
+	if out := c.Net.Layers[len(c.Net.Layers)-1].Outputs; out == 0 || out%len(c.Support) != 0 {
+		return fmt.Errorf("dqn: categorical network has %d outputs, not a multiple of the %d atoms", out, len(c.Support))
+	}
+	return nil
+}
+
+// logits runs the network after the checks.
+func (c *Categorical) logits(obs []float64) ([]float64, error) {
+	if err := c.check(); err != nil {
+		return nil, err
+	}
+	return c.Net.Predict(obs)
 }
 
 // Distribution returns for every action the probabilities of the atoms.
 func (c *Categorical) Distribution(obs []float64) ([][]float64, error) {
-	logits, err := c.Net.Predict(obs)
+	logits, err := c.logits(obs)
 	if err != nil {
 		return nil, err
 	}
@@ -55,8 +82,11 @@ func (c *Categorical) Distribution(obs []float64) ([][]float64, error) {
 
 // Predict returns the Q-value of every action: the expectation of its
 // distribution over the support.
+//
+// A value function without a network, with fewer than two atoms, or with a
+// network whose outputs are not a multiple of the atoms returns an error.
 func (c *Categorical) Predict(obs []float64) ([]float64, error) {
-	logits, err := c.Net.Predict(obs)
+	logits, err := c.logits(obs)
 	if err != nil {
 		return nil, err
 	}
@@ -77,6 +107,9 @@ type categoricalState struct {
 
 // Write stores the value function as JSON: the support and the network.
 func (c *Categorical) Write(w io.Writer) error {
+	if err := c.check(); err != nil {
+		return err
+	}
 	return json.NewEncoder(w).Encode(categoricalState{Version: categoricalVersion, Support: c.Support, Net: netBytes(c.Net)})
 }
 

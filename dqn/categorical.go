@@ -138,6 +138,12 @@ func (c Config) support() []float64 {
 // softmax returns the softmax of x.
 func softmax(x []float64) []float64 {
 	p := make([]float64, len(x))
+	softmaxInto(x, p)
+	return p
+}
+
+// softmaxInto writes the softmax of x to p.
+func softmaxInto(x, p []float64) {
 	m := math.Inf(-1)
 	for _, v := range x {
 		m = math.Max(m, v)
@@ -150,15 +156,19 @@ func softmax(x []float64) []float64 {
 	for i := range p {
 		p[i] /= sum
 	}
-	return p
 }
 
 // expectations writes to q the expectation over the support of the softmax of
 // each action's logits.
 func expectations(logits, support []float64, actions int, q []float64) {
+	expectationsInto(logits, support, actions, q, make([]float64, len(support)))
+}
+
+// expectationsInto is expectations with p as the buffer of the probabilities.
+func expectationsInto(logits, support []float64, actions int, q, p []float64) {
 	k := len(support)
 	for a := range actions {
-		p := softmax(logits[a*k : (a+1)*k])
+		softmaxInto(logits[a*k:(a+1)*k], p)
 		var e float64
 		for j, pj := range p {
 			e += pj * support[j]
@@ -206,7 +216,13 @@ func spread(m, support []float64, v, mass float64) {
 // Kullback-Leibler divergence of the prediction p from the target m, which sets
 // the priority (as in the Rainbow paper).
 func categoricalGradient(logits, m []float64, w float64, dz []float64) float64 {
-	p := softmax(logits)
+	return categoricalGradientInto(logits, m, w, dz, make([]float64, len(logits)))
+}
+
+// categoricalGradientInto is categoricalGradient with p as the buffer of the
+// probabilities.
+func categoricalGradientInto(logits, m []float64, w float64, dz, p []float64) float64 {
+	softmaxInto(logits, p)
 	var kl float64
 	for j, pj := range p {
 		dz[j] = w * (pj - m[j])

@@ -49,3 +49,42 @@ func TestLogKeepsTheCostsOfATransition(t *testing.T) {
 		t.Fatal("a NaN cost was accepted")
 	}
 }
+
+// A full log copies each new transition into the storage of the one it drops:
+// the values are the new ones, the caller's slices stay the caller's, earlier
+// snapshots keep their values, and costs come and go with the transition.
+func TestFullLogReusesTheStorageOfDroppedTransitions(t *testing.T) {
+	l, err := NewLog(2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mk := func(v float64, costs []float64) Transition {
+		return Transition{State: []float64{v, v}, Action: []float64{v}, NextState: []float64{v + 1, v + 1}, Reward: v, Probability: 1, Costs: costs}
+	}
+	for _, tr := range []Transition{mk(1, []float64{1, 1}), mk(2, nil)} {
+		if err := l.Append(tr); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := l.Snapshot()
+	in := mk(3, nil)
+	if err := l.Append(in); err != nil {
+		t.Fatal(err)
+	}
+	in.State[0], in.NextState[0], in.Action[0] = 99, 99, 99
+	in2 := mk(4, []float64{4, 4})
+	if err := l.Append(in2); err != nil {
+		t.Fatal(err)
+	}
+	in2.Costs[0] = 99
+	got := l.Snapshot()
+	if got[0].State[0] != 3 || got[0].NextState[0] != 4 || got[0].Action[0] != 3 || got[0].Reward != 3 || got[0].Costs != nil {
+		t.Fatalf("first transition after the wrap %+v", got[0])
+	}
+	if got[1].State[0] != 4 || got[1].Costs[0] != 4 {
+		t.Fatalf("second transition after the wrap %+v", got[1])
+	}
+	if before[0].State[0] != 1 || before[0].Costs[0] != 1 || before[1].State[0] != 2 {
+		t.Fatalf("an earlier snapshot changed: %+v", before)
+	}
+}

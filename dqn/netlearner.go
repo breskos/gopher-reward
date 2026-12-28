@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/breskos/gopher-learn/nn"
+	"github.com/breskos/gopher-reward/internal/infer"
 	"github.com/breskos/gopher-reward/internal/mask"
 	"github.com/breskos/gopher-reward/transition"
 )
@@ -83,9 +84,15 @@ func (s netShape) toRaw(dz, raw []float64) {
 // qFromZ returns the value of every action: the mean over its quantiles, or the
 // expectation of its categorical distribution.
 func (s netShape) qFromZ(z, q []float64) {
+	s.qFromZInto(z, q, make([]float64, s.quantiles))
+}
+
+// qFromZInto is qFromZ with p, of the length of the quantiles, as a buffer for
+// the probabilities of the atoms.
+func (s netShape) qFromZInto(z, q, p []float64) {
 	k := s.quantiles
 	if s.support != nil {
-		expectations(z, s.support, s.actions, q)
+		expectationsInto(z, s.support, s.actions, q, p)
 		return
 	}
 	for a := range s.actions {
@@ -100,8 +107,12 @@ func (s netShape) qFromZ(z, q []float64) {
 // best returns the allowed action with the highest value for the quantile values
 // z; a nil mask allows every action.
 func (s netShape) best(z []float64, m []bool) int {
-	q := make([]float64, s.actions)
-	s.qFromZ(z, q)
+	return s.bestInto(z, m, make([]float64, s.actions), make([]float64, s.quantiles))
+}
+
+// bestInto is best with the buffers q (of the actions) and p (of the quantiles).
+func (s netShape) bestInto(z []float64, m []bool, q, p []float64) int {
+	s.qFromZInto(z, q, p)
 	mask.Apply(q, m)
 	return argmax(q)
 }
@@ -166,6 +177,35 @@ type netLearner struct {
 	epsIn      []float64 // factorised noise of the inputs
 	epsOut     []float64 // factorised noise of the outputs
 	sigOpt     nn.Optimizer
+
+	cache *infer.Cache // single-observation predictions of the trunk and the head
+	buf   scratch      // buffers reused by every call; not shared with clones
+}
+
+// scratch holds the buffers of the learner's predictions and updates, so that
+// they allocate once and not per sample. The arithmetic is the same.
+type scratch struct {
+	z, zt, zo, dz []float64 // values of the actions: the learner's, the target's, the double estimate's, their gradient
+	q             []float64 // the value of every action
+	p             []float64 // the probabilities of the atoms of one action
+	hs, ys        []float64 // per sample of a batch: the trunk's features, the targets
+	dR, dH        []float64 // per sample: the gradients of the raw outputs and of the features
+}
+
+// grow returns b with length n, reusing its storage when it is large enough.
+func grow(b []float64, n int) []float64 {
+	if cap(b) < n {
+		return make([]float64, n)
+	}
+	return b[:n]
+}
+
+// pred returns the learner's prediction cache.
+func (n *netLearner) pred() *infer.Cache {
+	if n.cache == nil {
+		n.cache = infer.NewCache()
+	}
+	return n.cache
 }
 
 // newNetLearner builds the trunk and the head from one randomly initialized network.
@@ -224,8 +264,11 @@ func noiseFunc(x float64) float64 {
 
 // raw returns the raw outputs of the head for the features h, with the noise term
 // if noise is set.
+//
+// The returned slice belongs to the prediction cache: it is overwritten by the
+// next prediction of the head.
 func (n *netLearner) raw(h []float64, noise bool) ([]float64, error) {
-	out, err := n.head.Predict(h)
+	out, err := n.pred().Predict(n.head, h)
 	if err != nil {
 		return nil, err
 	}
@@ -243,27 +286,50 @@ func (n *netLearner) raw(h []float64, noise bool) ([]float64, error) {
 	return out, nil
 }
 
-// zValues returns the quantile values for the features h.
+// zValues returns the quantile values for the features h, in a new slice.
 func (n *netLearner) zValues(h []float64, noise bool) ([]float64, error) {
+	z := make([]float64, n.shape.z)
+	return z, n.zInto(h, noise, z)
+}
+
+// zInto writes the quantile values for the features h to z.
+func (n *netLearner) zInto(h []float64, noise bool, z []float64) error {
 	raw, err := n.raw(h, noise)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	z := make([]float64, n.shape.z)
 	n.shape.toZ(raw, z)
-	return z, nil
+	return nil
+}
+
+// features returns the trunk's features of obs. The slice belongs to the
+// prediction cache.
+func (n *netLearner) featuresOf(obs []float64) ([]float64, error) {
+	return n.pred().Predict(n.trunk, obs)
+}
+
+// act returns the best allowed action for obs, with the noise if noise is set.
+func (n *netLearner) act(obs []float64, m []bool, noise bool) (int, error) {
+	h, err := n.featuresOf(obs)
+	if err != nil {
+		return 0, err
+	}
+	n.buf.z = grow(n.buf.z, n.shape.z)
+	if err := n.zInto(h, noise, n.buf.z); err != nil {
+		return 0, err
+	}
+	return n.bestOf(n.buf.z, m), nil
+}
+
+// bestOf is shape.best with the learner's buffers.
+func (n *netLearner) bestOf(z []float64, m []bool) int {
+	n.buf.q = grow(n.buf.q, n.shape.actions)
+	n.buf.p = grow(n.buf.p, n.shape.quantiles)
+	return n.shape.bestInto(z, m, n.buf.q, n.buf.p)
 }
 
 func (n *netLearner) greedy(obs []float64, m []bool) (int, error) {
-	h, err := n.trunk.Predict(obs)
-	if err != nil {
-		return 0, err
-	}
-	z, err := n.zValues(h, false)
-	if err != nil {
-		return 0, err
-	}
-	return n.shape.best(z, m), nil
+	return n.act(obs, m, false)
 }
 
 func (n *netLearner) noisyAct(obs []float64, m []bool, rng *rand.Rand) (int, error) {
@@ -271,15 +337,7 @@ func (n *netLearner) noisyAct(obs []float64, m []bool, rng *rand.Rand) (int, err
 		return n.greedy(obs, m)
 	}
 	n.sampleNoise(rng)
-	h, err := n.trunk.Predict(obs)
-	if err != nil {
-		return 0, err
-	}
-	z, err := n.zValues(h, true)
-	if err != nil {
-		return 0, err
-	}
-	return n.shape.best(z, m), nil
+	return n.act(obs, m, true)
 }
 
 func (n *netLearner) clone() learner {
@@ -418,20 +476,34 @@ func (n *netLearner) learn(batch []transition.Transition, weights []float64, tar
 		t.sampleNoise(lp.rng)
 	}
 
+	f := n.features
+	buf := &n.buf
+	buf.hs = grow(buf.hs, cnt*f)
+	buf.ys = grow(buf.ys, cnt*k)
+	buf.dR = grow(buf.dR, cnt*s.raw)
+	buf.dH = grow(buf.dH, cnt*f)
+	buf.z = grow(buf.z, s.z)
+	buf.zt = grow(buf.zt, s.z)
+	buf.zo = grow(buf.zo, s.z)
+	buf.dz = grow(buf.dz, s.z)
+	buf.q = grow(buf.q, s.actions)
+	buf.p = grow(buf.p, k)
+
 	states := make([][]float64, cnt)
 	hs := make([][]float64, cnt)
 	for i, tr := range batch {
 		states[i] = tr.State
-		h, err := n.trunk.Predict(tr.State)
+		h, err := n.featuresOf(tr.State)
 		if err != nil {
 			return nil, err
 		}
-		hs[i] = h
+		hs[i] = buf.hs[i*f : (i+1)*f]
+		copy(hs[i], h)
 	}
 
 	ys := make([][]float64, cnt)
 	for i, tr := range batch {
-		ys[i] = make([]float64, k)
+		ys[i] = buf.ys[i*k : (i+1)*k]
 		if tr.Done {
 			if s.support != nil {
 				project(ys[i], s.support, nil, tr.Reward, 0)
@@ -442,32 +514,33 @@ func (n *netLearner) learn(batch []transition.Transition, weights []float64, tar
 			}
 			continue
 		}
-		hn, err := t.trunk.Predict(tr.NextState)
+		hn, err := t.featuresOf(tr.NextState)
 		if err != nil {
 			return nil, err
 		}
-		zt, err := t.zValues(hn, t.noisy)
-		if err != nil {
+		zt := buf.zt
+		if err := t.zInto(hn, t.noisy, zt); err != nil {
 			return nil, err
 		}
 		var nextMask []bool
 		if lp.mask != nil {
 			nextMask = lp.mask(tr.NextState)
 		}
-		a := s.best(zt, nextMask)
+		a := s.bestInto(zt, nextMask, buf.q, buf.p)
 		if lp.double {
-			ho, err := n.trunk.Predict(tr.NextState)
+			ho, err := n.featuresOf(tr.NextState)
 			if err != nil {
 				return nil, err
 			}
-			zo, err := n.zValues(ho, n.noisy)
-			if err != nil {
+			zo := buf.zo
+			if err := n.zInto(ho, n.noisy, zo); err != nil {
 				return nil, err
 			}
-			a = s.best(zo, nextMask)
+			a = s.bestInto(zo, nextMask, buf.q, buf.p)
 		}
 		if s.support != nil {
-			project(ys[i], s.support, softmax(zt[a*k:(a+1)*k]), tr.Reward, lp.gamma)
+			softmaxInto(zt[a*k:(a+1)*k], buf.p)
+			project(ys[i], s.support, buf.p, tr.Reward, lp.gamma)
 			continue
 		}
 		for j := range k {
@@ -477,8 +550,8 @@ func (n *netLearner) learn(batch []transition.Transition, weights []float64, tar
 
 	dR := make([][]float64, cnt)
 	errs := make([]float64, cnt)
-	z := make([]float64, s.z)
-	dz := make([]float64, s.z)
+	z := buf.z
+	dz := buf.dz
 	for i, tr := range batch {
 		raw, err := n.raw(hs[i], n.noisy)
 		if err != nil {
@@ -490,7 +563,7 @@ func (n *netLearner) learn(batch []transition.Transition, weights []float64, tar
 		w := weights[i]
 		switch {
 		case s.support != nil:
-			errs[i] = categoricalGradient(z[a*k:(a+1)*k], ys[i], w, dz[a*k:(a+1)*k])
+			errs[i] = categoricalGradientInto(z[a*k:(a+1)*k], ys[i], w, dz[a*k:(a+1)*k], buf.p)
 		case k == 1:
 			e := z[a] - ys[i][0]
 			g, _ := huberGradient(e, lp.huber)
@@ -499,17 +572,17 @@ func (n *netLearner) learn(batch []transition.Transition, weights []float64, tar
 		default:
 			errs[i] = quantileGradient(z[a*k:(a+1)*k], ys[i], k, w, dz[a*k:(a+1)*k])
 		}
-		dR[i] = make([]float64, s.raw)
+		dR[i] = buf.dR[i*s.raw : (i+1)*s.raw]
 		s.toRaw(dz, dR[i])
 	}
 
 	// The gradient with respect to the trunk's features, through the head and the
 	// noise term, taken before the head changes.
-	f := n.features
 	headW := n.head.Layers[0].Weights
 	dH := make([][]float64, cnt)
 	for i := range cnt {
-		dh := make([]float64, f)
+		dh := buf.dH[i*f : (i+1)*f]
+		clear(dh)
 		for r, g := range dR[i] {
 			row := headW[r*f : (r+1)*f]
 			for j, w := range row {

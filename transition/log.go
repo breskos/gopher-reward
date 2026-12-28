@@ -69,25 +69,37 @@ func (l *Log) Len() int {
 // Append adds t to the log. When the log is full, the oldest transition is
 // dropped. It returns an error, and leaves the log unchanged, if t is invalid
 // or does not match the lengths of the log.
+//
+// Once the log is full, t is copied into the storage of the transition it
+// replaces, so a full log appends without allocating.
 func (l *Log) Append(t Transition) error {
 	if err := l.validate(t); err != nil {
 		return err
 	}
-	c := clone(t)
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.stateDim == 0 {
-		l.stateDim = len(c.State)
-		l.actionDim = len(c.Action)
+		l.stateDim = len(t.State)
+		l.actionDim = len(t.Action)
 	}
-	if len(c.State) != l.stateDim || len(c.Action) != l.actionDim {
+	if len(t.State) != l.stateDim || len(t.Action) != l.actionDim {
 		return fmt.Errorf("transition: lengths of state %d and action %d differ from the log's %d and %d",
-			len(c.State), len(c.Action), l.stateDim, l.actionDim)
+			len(t.State), len(t.Action), l.stateDim, l.actionDim)
 	}
 	if len(l.buf) < l.capacity {
-		l.buf = append(l.buf, c)
+		l.buf = append(l.buf, clone(t))
 		return nil
+	}
+	// Every way out of the log copies, so the oldest transition's slices are the
+	// log's own and can take the new values.
+	old := l.buf[l.next]
+	c := t
+	c.State = append(old.State[:0], t.State...)
+	c.Action = append(old.Action[:0], t.Action...)
+	c.NextState = append(old.NextState[:0], t.NextState...)
+	if t.Costs != nil {
+		c.Costs = append(old.Costs[:0], t.Costs...)
 	}
 	l.buf[l.next] = c
 	l.next = (l.next + 1) % l.capacity

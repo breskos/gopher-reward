@@ -10,8 +10,8 @@ import (
 	"github.com/breskos/gopher-reward/rollout"
 )
 
-// Constraint asks PPO to keep the mean cost per episode at or below Limit while
-// it maximizes the reward (Lagrangian PPO). The cost is a second signal the
+// Constraint asks the policy to keep the mean cost per episode at or below Limit
+// while it maximizes the reward (Lagrangian PPO, A2C or TRPO). The cost is a second signal the
 // environment reports per step (see [env.WithCost]). A penalty in the reward
 // trades the two off with a fixed weight; the constraint learns the weight, a
 // Lagrange multiplier that grows while the cost is above the limit and shrinks
@@ -109,23 +109,6 @@ func (l *lagrange) reset() {
 	l.buf.Reset()
 }
 
-// combine replaces the advantages of the reward by the constrained advantages,
-// (A_reward − λ·A_cost) / (1 + λ), and keeps the cost returns for the critic.
-func (l *lagrange) combine(gamma, lambda float64, adv []float64) error {
-	c, err := l.buf.GAE(gamma, lambda)
-	if err != nil {
-		return err
-	}
-	if len(c.Advantage) != len(adv) {
-		return errors.New("pg: the cost and reward rollouts differ in length")
-	}
-	for i := range adv {
-		adv[i] = (adv[i] - l.lambda*c.Advantage[i]) / (1 + l.lambda)
-	}
-	l.targets = c.Return
-	return nil
-}
-
 // fit trains the cost critic on the rollout's observations and cost returns for
 // epochs passes over minibatches in random order.
 func (l *lagrange) fit(epochs, miniBatch int, rng *rand.Rand) error {
@@ -171,4 +154,113 @@ func (l *lagrange) dual() float64 {
 	}
 	l.finished = l.finished[:0]
 	return m
+}
+
+// costSet holds the constraints of a run, one per cost: Config.Constraint is a
+// set of one, Config.Constraints a set of several. The policy is trained on
+// (A_reward − Σ λ_k·A_cost,k) / (1 + Σ λ_k), each multiplier set by its own
+// controller from its own cost.
+type costSet struct {
+	terms []*lagrange
+	last  func() []float64 // the costs of the last step
+}
+
+func (s *costSet) reset() {
+	for _, l := range s.terms {
+		l.reset()
+	}
+}
+
+// values returns every cost critic's prediction for obs.
+func (s *costSet) values(pred *infer.Cache, obs []float64) ([]float64, error) {
+	out := make([]float64, len(s.terms))
+	for k, l := range s.terms {
+		v, err := l.value(pred, obs)
+		if err != nil {
+			return nil, err
+		}
+		out[k] = v
+	}
+	return out, nil
+}
+
+// add records one step of the rollout for every cost. nexts is nil after a
+// terminal step, whose next costs are zero.
+func (s *costSet) add(st rollout.Step, costs, values, nexts []float64, done bool) error {
+	for k, l := range s.terms {
+		next := 0.0
+		if nexts != nil {
+			next = nexts[k]
+		}
+		if err := l.add(st, costs[k], values[k], next, done); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// combine replaces the advantages of the reward by the constrained advantages
+// and keeps the cost returns for the critics. With one cost it is
+// (A_reward − λ·A_cost) / (1 + λ).
+func (s *costSet) combine(gamma, lambda float64, adv []float64) error {
+	costAdv := make([][]float64, len(s.terms))
+	total := 0.0
+	for k, l := range s.terms {
+		c, err := l.buf.GAE(gamma, lambda)
+		if err != nil {
+			return err
+		}
+		if len(c.Advantage) != len(adv) {
+			return errors.New("pg: the cost and reward rollouts differ in length")
+		}
+		costAdv[k] = c.Advantage
+		l.targets = c.Return
+		total += l.lambda
+	}
+	for i := range adv {
+		a := adv[i]
+		for k, l := range s.terms {
+			a -= l.lambda * costAdv[k][i]
+		}
+		adv[i] = a / (1 + total)
+	}
+	return nil
+}
+
+// fit trains every cost critic, in the order of the costs.
+func (s *costSet) fit(epochs, miniBatch int, rng *rand.Rand) error {
+	for _, l := range s.terms {
+		if err := l.fit(epochs, miniBatch, rng); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// dual moves every multiplier and returns the mean episode cost of each (NaN
+// when no episode finished).
+func (s *costSet) dual() []float64 {
+	out := make([]float64, len(s.terms))
+	for k, l := range s.terms {
+		out[k] = l.dual()
+	}
+	return out
+}
+
+// lambdas returns the multipliers.
+func (s *costSet) lambdas() []float64 {
+	out := make([]float64, len(s.terms))
+	for k, l := range s.terms {
+		out[k] = l.lambda
+	}
+	return out
+}
+
+// constraints returns the constraints of the configuration: Constraint as one,
+// or Constraints; nil without either.
+func (c Config) constraints() []Constraint {
+	if c.Constraint != nil {
+		return []Constraint{*c.Constraint}
+	}
+	return c.Constraints
 }

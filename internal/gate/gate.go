@@ -32,6 +32,10 @@ var ConfirmSeeds = []uint64{101, 102, 103, 104, 105, 106, 107, 108, 109, 110}
 // ConfirmSeeds: a new version never runs again on seeds whose results are known.
 var NextSeeds = []uint64{111, 112, 113, 114, 115, 116, 117, 118, 119, 120}
 
+// ThirdSeeds are the seeds of a gate's version after the one on NextSeeds, once
+// a gate has spent both ConfirmSeeds and NextSeeds.
+var ThirdSeeds = []uint64{121, 122, 123, 124, 125, 126, 127, 128, 129, 130}
+
 // DefaultMinShare is the share of seeds that must meet the threshold on their own.
 const DefaultMinShare = 0.7
 

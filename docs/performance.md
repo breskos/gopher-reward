@@ -7,7 +7,7 @@ Comparisons with other frameworks are not part of the repository; they are kept 
 ## What is measured
 
 - **Benchmarks** (`bench_test.go` in each package): environment steps, the replay log (`Append`, `Sample`, `SampleInto`), the sum tree behind prioritized replay, and training runs of every algorithm (`steps/s` and allocations per run).
-- **Allocation budgets** (`budget_test.go`): a test fails when a training run allocates more per environment step than its budget. The count is taken on one processor (`internal/budget`): the networks of gopher-learn split large layers over `GOMAXPROCS` goroutines, and each goroutine allocates, so the count would otherwise depend on the core count of the machine.
+- **Allocation budgets** (`budget_test.go`): a test fails when a training run allocates more per environment step than its budget. The count is taken on one processor (`internal/budget`). Up to gopher-learn v0.15 the networks split large layers over goroutines that each allocated, so the count depended on the core count of the machine; since v0.21 it does not (see v0.41 below).
 - **Exactness**: every change in this version left the training results unchanged. For each algorithm (SAC, discrete SAC, TD3, DQN, PPO, GRU and LSTM recurrent PPO) the returns of a seeded run were compared bit for bit with the previous commit.
 
 Run them with:
@@ -71,7 +71,7 @@ Replay micro-benchmarks (`go test -bench . ./transition/ ./envs/ ./internal/sumt
 
 ## Profile findings
 
-A CPU profile of TD3 on the pendulum (`go test -bench TrainPendulum -cpuprofile`) puts most samples into `runtime.pthread_cond_wait` and `pthread_cond_signal`. These are goroutine hand-offs in `gopher-learn/nn` (`parallel`), which splits every layer of a batch above a work threshold over `GOMAXPROCS` goroutines. The hand-off costs time, but it also buys time: on DQN the median is about 4,585 steps/s with all 12 processors and about 4,013 with one. So the default stays. The remaining allocations of the batch arithmetic are these goroutines (about 58 per step for DQN); removing them needs a persistent worker pool in gopher-learn, which is outside this repository.
+A CPU profile of TD3 on the pendulum (`go test -bench TrainPendulum -cpuprofile`) puts most samples into `runtime.pthread_cond_wait` and `pthread_cond_signal`. These are goroutine hand-offs in `gopher-learn/nn` (`parallel`), which splits every layer of a batch above a work threshold over `GOMAXPROCS` goroutines. The hand-off costs time, but it also buys time: on DQN the median is about 4,585 steps/s with all 12 processors and about 4,013 with one. So the default stays. The remaining allocations of the batch arithmetic were these goroutines (about 65 per step for DQN on twelve processors); gopher-learn v0.21 removed them with a persistent worker pool (see v0.41 below).
 
 Where the time goes in the training loops, in order: the batch forward and backward passes of `nn` (`dot`, `axpy`, `forwardRows`, `gradientRows`); the single-observation predictions of the loops, which are now allocation-free but still computed one sample at a time; and the environment step, which is a few dozen nanoseconds and negligible.
 
@@ -82,9 +82,22 @@ Where the time goes in the training loops, in order: the batch forward and backw
 
 The throughput did not change measurably. Three interleaved runs of `BenchmarkTrainCartPoleRainbow` (5,000 steps) gave 285, 269 and 271 steps a second before and 270, 264 and 262 after; the plain learner, whose code did not change, ran at 4,100 to 5,230 in the same runs. As for the plain learner, the batch arithmetic of `nn` is where the time goes, not the allocations.
 
+## v0.41: the worker pool of gopher-learn v0.21
+
+gopher-learn v0.21 keeps a persistent pool of workers for the batch arithmetic, in place of goroutines started per batch. The results are the same bit for bit: a DQN, Rainbow, PPO, SAC, CrossQ, TD3 and recurrent run gave the same values with v0.15 and v0.21. Allocations per environment step, the budget settings above (warm-up 500), with one and with twelve processors:
+
+| Run | v0.15, one processor | v0.15, twelve | v0.21, one | v0.21, twelve |
+| --- | --- | --- | --- | --- |
+| DQN, cart-pole, 5,000 steps | 12.6 | 77.6 | 12.6 | 12.6 |
+| SAC, pendulum, 3,000 steps | 235.5 | 660.7 | 235.5 | 235.5 |
+| TD3, pendulum, 3,000 steps | 224.6 | 498.9 | 224.6 | 224.6 |
+| PPO, cart-pole, 20,000 steps | 12.2 | 32.8 | 12.2 | 12.2 |
+
+A run now allocates as much on twelve processors as on one. The budgets stay on one processor; `TestSeveralProcessorsAllocateNoMore` (`dqn`) checks that four processors add less than half an allocation per step, so the pool cannot regress unseen.
+
 ## Not yet done
 
-- Batch training in `nn` allocates per goroutine (see above).
+Nothing from the earlier lists: the per-goroutine allocations of the batch arithmetic are gone with gopher-learn v0.21 (above).
 
 ## Budgets of v0.17 to v0.19
 

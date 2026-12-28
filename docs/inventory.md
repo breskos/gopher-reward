@@ -12,7 +12,7 @@ Numbers are from one run on darwin/arm64, Go 1.24. Tests counts are the `Test`, 
 | `agent` | Online agent: decisions with probabilities, delayed rewards, drift, guarded policy swap, persistence, counts and metrics export | 43 | 99.3 % | [agents](agents.md), [metrics](metrics.md) |
 | `ars` | Augmented random search; checkpoints | 23 | 99.3 % | [ars](ars.md) |
 | `async` | Asynchronous actors and a learner with V-trace, discrete and box actions; policy lag and throughput | 14 | 99.0 % | [async](async.md) |
-| `bandit` | Epsilon-greedy, LinUCB, Thompson sampling; shared LinUCB and a neural-linear model over action features; a bandit over an interval with an adaptive partition; saving every learner | 48 | 97.5 % | [bandits](bandits.md) |
+| `bandit` | Epsilon-greedy, LinUCB, Thompson sampling; shared LinUCB, a neural-linear model and NeuralUCB over action features; a bandit over an interval with an adaptive partition; saving every learner | 48 | 97.5 % | [bandits](bandits.md) |
 | `cmd/gopher-reward` | Command line: `train`, `eval`, `serve` | 34 | 96.2 % | [tooling](tooling.md) |
 | `dqn` | DQN with double, dueling, n-step, noisy, prioritized, quantile and categorical (C51) variants; the Rainbow presets; branching DQN; checkpoints of both; action masks on branching DQN | 104 | 95.9 % | [dqn](dqn.md), [branching](branching.md), [checkpoints](checkpoints.md) |
 | `env` | Environment interface, wrappers (time limit, scaling, normalization, stacking, one or several costs of the state or the action), snapshots | 57 | 98.8 % | [environments](environments.md), [normalization](normalization.md), [constraints](constraints.md) |
@@ -76,6 +76,7 @@ A gate is a declared check with a threshold fixed before the run; the method and
 | v0.40 | Categorical Rainbow (C51) on cart-pole | met (IQM 500, every seed) |
 | v0.40 | Tuned grid-goal configuration against the default | met (IQM 0.993 against 0.43 to 0.74; every seed) |
 | v0.40 | Tuned cart-pole configuration against the default | met (0.90 [0.70, 1.00]; IQM 466 against 142; one seed below the default) |
+| v0.41 | NeuralUCB on the bump task | met (IQM 0.997, every seed) |
 | method 2 | PPO, A2C, TRPO (two tasks), observation offset, DQN, `KeepBest`, branching DQN, TD3, DDPG, SAC | met (DQN at the margin) |
 | method 2 | CrossQ faster than SAC | not met (0.74 [0.48, 0.95]) |
 | method 2 | HER, ARS | HER (four gates) and ARS on the pendulum met; ARS on cart-pole not met in version 2 (a bug, fixed), met in version 3 on the seeds 111 to 120 |

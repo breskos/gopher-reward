@@ -71,7 +71,7 @@ The export is checked for determinism (the same network gives the same bytes). T
 
 ### Reading ONNX back
 
-`export.ReadNetwork` and `export.LoadNetwork` read a network written by `export.WriteNetwork` back into a gopher-learn `nn.Network`, with a small protobuf decoder in the package (no dependency). They accept the dense networks the writer produces: Gemm layers, with optional layer normalization and an activation, the output named `output`, and the labels of a classifier. Any other operator is an error. The weights are float32 in the format, so a read network predicts the same outputs to about 1e-6.
+`export.ReadNetwork` and `export.LoadNetwork` read a network written by `export.WriteNetwork` back into a gopher-learn `nn.Network`, with a small protobuf decoder in the package (no dependency). They accept the dense networks the writer produces: Gemm layers, with optional layer normalization or batch normalization (of the inputs, as CrossQ's critics have it, or of the sums; since v0.41) and an activation, the output named `output`, and the labels of a classifier. Any other operator is an error. The weights are float32 in the format, so a read network predicts the same outputs to about 1e-6. A batch normalization is written in inference mode, with its running statistics; its training settings (momentum, renormalization limits, the count of its updates) are not in ONNX, so a read network predicts like the original but continues training from the defaults. Continue training from the gopher-learn format or a checkpoint instead.
 
 ```go
 n, err := export.LoadNetwork("net.onnx")

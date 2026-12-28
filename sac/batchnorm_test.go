@@ -217,3 +217,36 @@ func TestCrossQBatchNormChecks(t *testing.T) {
 		}
 	}
 }
+
+// A restored critic must normalize as the config builds it: the same layers,
+// layer normalization in the same places, batch normalization with the same
+// settings.
+func TestSameNormalizationTellsTheForms(t *testing.T) {
+	mk := func(ln bool, bn *nn.BatchNorm, hidden ...int) *nn.Network {
+		n, err := nn.New(nn.Config{Inputs: 3, Hidden: hidden, Outputs: 1, LayerNorm: ln, BatchNorm: bn, Rand: rand.New(rand.NewPCG(1, 1))})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	bn := paperBatchNorm
+	other := paperBatchNorm
+	other.RMax = 2
+	want := mk(false, &bn, 4, 4)
+	if err := sameNormalization(mk(false, &bn, 4, 4), want); err != nil {
+		t.Fatalf("the same form: %v", err)
+	}
+	for name, got := range map[string]*nn.Network{
+		"layers":   mk(false, &bn, 4),
+		"layer":    mk(true, nil, 4, 4),
+		"plain":    mk(false, nil, 4, 4),
+		"settings": mk(false, &other, 4, 4),
+	} {
+		if err := sameNormalization(got, want); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if err := sameNormalization(mk(false, nil, 4), mk(true, nil, 4)); err == nil {
+		t.Error("a network without layer normalization was accepted for one with it")
+	}
+}

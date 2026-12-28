@@ -29,9 +29,9 @@ import (
 // reward at the last training, which the network's targets are divided by.
 //
 // The network is trained every TrainEvery rewards on all rewards kept, as in
-// [NeuralLinear]; before its first training it is the random initialization,
-// and the bound alone guides the choice. The paper's width factor 1/m is part
-// of Alpha. The choice is deterministic; ties go to the first candidate.
+// [NeuralLinear]; before its first training the mean is the output of the
+// untrained network. The paper's width factor 1/m is part of Alpha. The
+// choice is deterministic; ties go to the first candidate.
 type NeuralUCB struct {
 	cfg     NeuralConfig
 	net     *nn.Network

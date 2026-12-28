@@ -12,13 +12,13 @@ Numbers are from one run on darwin/arm64, Go 1.24. Tests counts are the `Test`, 
 | `agent` | Online agent: decisions with probabilities, delayed rewards, drift, guarded policy swap, persistence, counts and metrics export | 43 | 99.3 % | [agents](agents.md), [metrics](metrics.md) |
 | `ars` | Augmented random search; checkpoints | 23 | 99.3 % | [ars](ars.md) |
 | `async` | Asynchronous actors and a learner with V-trace, discrete and box actions; policy lag and throughput | 14 | 99.0 % | [async](async.md) |
-| `bandit` | Epsilon-greedy, LinUCB, Thompson sampling; shared LinUCB, a neural-linear model and NeuralUCB over action features; a bandit over an interval with an adaptive partition; saving every learner | 48 | 97.5 % | [bandits](bandits.md) |
+| `bandit` | Epsilon-greedy, LinUCB, Thompson sampling; shared LinUCB, a neural-linear model and NeuralUCB over action features; a bandit over an interval with an adaptive partition; saving every learner | 56 | 97.2 % | [bandits](bandits.md) |
 | `cmd/gopher-reward` | Command line: `train`, `eval`, `serve` | 34 | 96.2 % | [tooling](tooling.md) |
-| `dqn` | DQN with double, dueling, n-step, noisy, prioritized, quantile and categorical (C51) variants; the Rainbow presets; branching DQN; checkpoints of both; action masks on branching DQN | 104 | 95.9 % | [dqn](dqn.md), [branching](branching.md), [checkpoints](checkpoints.md) |
+| `dqn` | DQN with double, dueling, n-step, noisy, prioritized, quantile and categorical (C51) variants; the Rainbow presets; branching DQN; checkpoints of both; action masks on branching DQN | 105 | 95.9 % | [dqn](dqn.md), [branching](branching.md), [checkpoints](checkpoints.md) |
 | `env` | Environment interface, wrappers (time limit, scaling, normalization, stacking, one or several costs of the state or the action), snapshots | 57 | 98.8 % | [environments](environments.md), [normalization](normalization.md), [constraints](constraints.md) |
 | `envs` | Example environments: cart-pole, pendulum, mountain car, grid goal, point goal, sparse grid, memory, bandit, chain, dials | 66 | 97.6 % | [environments](environments.md) |
 | `eval` | Evaluation of a policy over episodes | 14 | 98.0 % | [evaluation](evaluation.md) |
-| `export` | ONNX export and reading of dense, GRU and LSTM networks | 22 | 95.9 % | [tooling](tooling.md) |
+| `export` | ONNX export and reading of dense, GRU and LSTM networks | 23 | 95.9 % | [tooling](tooling.md) |
 | `her` | Hindsight experience replay for TD3, SAC and DQN | 15 | 100.0 % | [her](her.md) |
 | `metrics` | Counters, gauges, histograms, function-backed instruments; labelled counters and gauges; training gauges; registry; text exposition handler | 17 | 98.4 % | [metrics](metrics.md) |
 | `offline` | Behaviour cloning, MARWIL, CQL, IQL, BCQ, continuous IQL; checkpoints | 30 | 95.6 % | [offline](offline.md) |
@@ -27,7 +27,7 @@ Numbers are from one run on darwin/arm64, Go 1.24. Tests counts are the `Test`, 
 | `recurrent` | GRU and LSTM policies for PPO; recurrent DQN with sequence replay, from a zero or the stored state; checkpoints | 42 | 96.5 % | [temporal](temporal.md) |
 | `rnd` | Random network distillation: an exploration bonus for any learner; the bonus reported apart for an intrinsic value head | 9 | 98.5 % | [exploration](exploration.md) |
 | `rollout` | Rollout buffer, generalized advantage estimation | 11 | 95.2 % | [policy gradients](policy-gradients.md) |
-| `sac` | Soft actor-critic: two critics, TQC, CrossQ (layer or batch normalization), REDQ, learned temperature, discrete variant; Lagrangian constraints, one or several; checkpoints | 77 | 95.6 % | [sac](sac.md), [constraints](constraints.md), [checkpoints](checkpoints.md) |
+| `sac` | Soft actor-critic: two critics, TQC, CrossQ (layer or batch normalization), REDQ, learned temperature, discrete variant; Lagrangian constraints, one or several; checkpoints | 84 | 95.5 % | [sac](sac.md), [constraints](constraints.md), [checkpoints](checkpoints.md) |
 | `space` | Discrete, Box, MultiDiscrete, MultiBinary, Dict, Tuple | 22 | 100.0 % | [spaces](spaces.md) |
 | `stats` | Interquartile mean, bootstrap intervals, performance profiles, probability of improvement | 19 | 100.0 % | [stats](stats.md) |
 | `td3` | TD3, DDPG, offline TD3 and TD3+BC; relabelling; checkpoints | 31 | 97.0 % | [td3](td3.md), [checkpoints](checkpoints.md) |

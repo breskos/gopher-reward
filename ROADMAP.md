@@ -57,7 +57,7 @@ Every row with a gate reports the gate result, met or not, in its guide, in the 
 | v0.14.0 | Export complete: recurrent layers in ONNX | done (GRU and LSTM round trip, checked by ONNX Runtime 1.19) |
 | v0.15.0 | Performance: benchmarks, allocation budget, profiles | done (allocations per step down 62–74 % for SAC, TD3, DQN; the comparison with other frameworks is kept outside the repository) |
 | v0.16.0 | Sample-efficient SAC variants: TQC and CrossQ | partly met: CrossQ with Adam β₁ 0.5 and 256 units is faster than SAC on the pendulum (fresh seeds, 4,733 against 5,600 steps), not shown under method 2 with layer normalization; with batch normalization (v0.41) faster on every seed; on the mountain car it is equal, not faster; TQC is not faster; the default CrossQ is slower |
-| v0.17.0 | Trust region and gradient-free: TRPO and ARS | ARS gates met (cart-pole version 3 after the zero start, every seed 500); TRPO gate met with the reward scaled by 0.1; without the scaling three of five fresh seeds miss −200 |
+| v0.17.0 | Trust region and gradient-free: TRPO and ARS | ARS gates met (cart-pole version 3 after the zero start, every seed 500); TRPO gate met with the reward scaled by 0.1; without the scaling met in version 2 (v0.41: normalized values, 400,000 steps, every seed, IQM −154) |
 | v0.18.0 | Imitation with demonstrations: GAIL | removed in v0.39: gate version 3 was met at the margin after the optimizer fix (IQM −33 against −50, 70 % of seeds), but some seeds ended far from the expert, and the remedy needs second derivatives that gopher-learn will not provide |
 | v0.19.0 | Goal-conditioned learning: HER | done: online hook for td3, sac and dqn (gates met on fresh seeds), offline for td3 |
 | v0.20.0 | Documentation and guides, before the release | done: the decisions it listed are taken (see its section); what is open is in [docs/open-items.md](docs/open-items.md) |
@@ -274,7 +274,7 @@ This version is the release candidate of the documentation. The stable API comes
 
 **Decisions for the maintainer (the gates that are not met):**
 
-- **TRPO on the unscaled pendulum:** accept the scaled gate, or find a further change. Three of five fresh seeds miss −200 with normalized returns.
+- **TRPO on the unscaled pendulum:** solved in v0.41 with more budget: normalized values and 400,000 steps meet −200 on every fresh seed (version 2 of the gate).
 - **CrossQ on the mountain car:** accepted as "equal, not faster" (layer normalization); not run with batch normalization.
 - **GAIL on seed 15:** void; GAIL was removed in v0.39.
 - **CrossQ default:** kept at 0.9 and 64 units; the guide and the example name the paper's setting (β₁ 0.5, 256 units, `BatchNorm`), which the gate of v0.41 measures.

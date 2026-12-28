@@ -133,6 +133,8 @@ On the unscaled pendulum, the tuning seeds 11 to 16 (200,000 steps, rollout 2048
 
 The gate with the normalized critic was run once on the fresh seeds 71 to 75, with the reward unscaled: −220, −372 and −202 on seeds 71, 73 and 74, so three of five seeds miss the −200 threshold. The gate in `pg/trpo_gate_test.go` keeps the scaled setting, which passes on seeds 1 to 3. The unscaled gate is not met; see the roadmap.
 
+**Version 2 of the unscaled gate, met (v0.41).** More budget was the missing part. On the development seeds 41 to 48, with the normalized critic and the reward unscaled, every seed reached −200 at 200,000 steps (−151 to −186) and all were between −150 and −162 at 400,000 steps. Version 2 of the gate, declared before its run, trains for 400,000 steps on the fresh seeds 111 to 120: IQM −154 [−156, −152], every seed between −150 and −158 (`TestTRPOUnscaledPendulumGate` in `pg/learner_gate_test.go`). The scaled gate stays as it is.
+
 ## How it works
 
 The rollout buffer (package `rollout`) stores each step with the log-probability of the action, the value of the state and the value of the state after it. It computes the advantages with generalized advantage estimation (GAE). An episode that a time limit cuts short is bootstrapped from the value of its last state; only a real termination ends the value. The advantages are normalized per rollout.
@@ -155,6 +157,6 @@ PPO solves cart-pole with seeds 1, 2 and 3 in 100,000 steps (500 each). A2C is w
 ## Not yet
 
 - A2C does not learn continuous control here; PPO does. A2C with a Gaussian policy would need its own step size or normalization; not attempted.
-- TRPO on the unscaled pendulum does not reach −200 reliably: with normalized returns, three of five fresh seeds miss the threshold (see above). The scaled gate passes.
+- TRPO on the unscaled pendulum needs normalized values and 400,000 steps to reach −200 on every seed (version 2 of its gate, met); at 200,000 steps three of five seeds of version 1 missed it.
 
 See [the roadmap](../ROADMAP.md#v030--policy-gradients-actor-critic-and-ppo) and [the changelog](../CHANGELOG.md).

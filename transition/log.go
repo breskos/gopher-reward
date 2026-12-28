@@ -27,6 +27,9 @@ type Transition struct {
 	// Cost is the cost of the step, for constrained learning (see sac.Constraint).
 	// Zero when the environment reports no cost.
 	Cost float64 `json:"cost,omitempty"`
+	// Costs holds every cost of the step when the environment reports several
+	// (see sac.Config.Constraints); Cost is the first of them. Nil otherwise.
+	Costs []float64 `json:"costs,omitempty"`
 }
 
 // Log is a bounded log of transitions, the most recent ones are kept. Appending
@@ -153,6 +156,9 @@ func (l *Log) SampleInto(rng *rand.Rand, dst []Transition, n int) ([]Transition,
 		t.State = append(out[i].State[:0], src.State...)
 		t.Action = append(out[i].Action[:0], src.Action...)
 		t.NextState = append(out[i].NextState[:0], src.NextState...)
+		if src.Costs != nil {
+			t.Costs = append(out[i].Costs[:0], src.Costs...)
+		}
 		out[i] = t
 	}
 	return out, nil
@@ -179,6 +185,9 @@ func (l *Log) validate(t Transition) error {
 	if !finite(t.Reward) {
 		return fmt.Errorf("transition: reward %v is not finite; replace NaN and infinite rewards before logging", t.Reward)
 	}
+	if err := checkFinite("costs", t.Costs); err != nil {
+		return err
+	}
 	if !(t.Probability > 0 && t.Probability <= 1) {
 		return fmt.Errorf("transition: probability %v must be in (0, 1]; it is the probability with which the logging policy chose the action", t.Probability)
 	}
@@ -198,6 +207,7 @@ func clone(t Transition) Transition {
 	t.State = slices.Clone(t.State)
 	t.Action = slices.Clone(t.Action)
 	t.NextState = slices.Clone(t.NextState)
+	t.Costs = slices.Clone(t.Costs)
 	return t
 }
 

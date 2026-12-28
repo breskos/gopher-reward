@@ -162,3 +162,26 @@ func TestConstraintsChecks(t *testing.T) {
 		t.Errorf("an environment without costs: %v", err)
 	}
 }
+
+// The second multiplier reaches the policy: with a tight second limit the actor
+// differs from the run whose second limit never binds.
+func TestTheSecondConstraintMovesTheActor(t *testing.T) {
+	run := func(second float64) *Result {
+		cfg := smallConfig(PPO, 24)
+		cfg.Constraints = []Constraint{{Limit: 1e6, LearningRate: 0.5}, {Limit: second, LearningRate: 0.5}}
+		res, err := Train(context.Background(), cartPoleTwoCosts(t), cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	loose, tight := run(1e6), run(0)
+	if loose.Lambdas[1] != 0 || !(tight.Lambdas[1] > 0) {
+		t.Fatalf("second multipliers %v and %v", loose.Lambdas[1], tight.Lambdas[1])
+	}
+	a, _ := loose.Actor.Predict([]float64{0.1, 0, 0, 0})
+	b, _ := tight.Actor.Predict([]float64{0.1, 0, 0, 0})
+	if a[0] == b[0] {
+		t.Fatal("the tight second constraint left the actor as it was")
+	}
+}

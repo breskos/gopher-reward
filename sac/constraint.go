@@ -2,7 +2,11 @@ package sac
 
 import (
 	"errors"
+	"fmt"
+	"math/rand/v2"
+	"slices"
 
+	"github.com/breskos/gopher-learn/nn"
 	"github.com/breskos/gopher-reward/internal/lagrange"
 )
 
@@ -57,3 +61,65 @@ func (c Constraint) controller() lagrange.Controller {
 // errNoCostReport is returned when a constrained run gets an environment without
 // per-step costs.
 var errNoCostReport = errors.New("sac: a constrained run needs an environment that reports the cost of each step, such as env.WithCost")
+
+// extraCost is a constraint after the first of Config.Constraints: its cost
+// critic with a target, the optimizer, the multiplier and its controller, and
+// the cost of the episode in progress and of the finished ones.
+type extraCost struct {
+	cfg    Constraint
+	cq, tq *nn.Network
+	step   nn.Step
+	lambda float64
+	dual   lagrange.State
+	epCost float64
+	costs  []float64
+}
+
+func newExtraCost(c Constraint, inputs int, cfg Config, netRng *rand.Rand) (*extraCost, error) {
+	cq, err := nn.New(nn.Config{
+		Inputs: inputs, Hidden: cfg.Hidden, Outputs: 1,
+		HiddenActivation: nn.ReLU, OutputActivation: nn.Linear, Rand: netRng,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("sac: cost critic: %w", err)
+	}
+	return &extraCost{cfg: c, cq: cq, tq: cq.Clone(),
+		step: nn.Step{Optimizer: nn.Adam(cfg.Beta1, 0.999, 1e-8), LearningRate: cfg.LearningRate, ClipNorm: cfg.MaxGradNorm, Rand: netRng}}, nil
+}
+
+// finish ends an episode: its cost moves the multiplier.
+func (x *extraCost) finish() {
+	x.costs = append(x.costs, x.epCost)
+	x.dual = x.cfg.controller().Step(x.dual, x.epCost)
+	x.lambda = x.dual.Lambda
+	x.epCost = 0
+}
+
+// extraConstraints returns the constraints after the first of Constraints.
+func (c Config) extraConstraints() []Constraint {
+	if len(c.Constraints) < 2 {
+		return nil
+	}
+	return c.Constraints[1:]
+}
+
+// lambdasOf returns the multipliers of every constraint; nil without one.
+func lambdasOf(cfg Config, first float64, extra []*extraCost) []float64 {
+	if cfg.Constraint == nil {
+		return nil
+	}
+	out := []float64{first}
+	for _, x := range extra {
+		out = append(out, x.lambda)
+	}
+	return out
+}
+
+// allCostsOf returns the episode costs of every constraint.
+func allCostsOf(first []float64, extra []*extraCost) [][]float64 {
+	out := [][]float64{slices.Clone(first)}
+	for _, x := range extra {
+		out = append(out, slices.Clone(x.costs))
+	}
+	return out
+}

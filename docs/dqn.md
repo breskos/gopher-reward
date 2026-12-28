@@ -93,6 +93,8 @@ Seeds 61 to 84, never used before (24 runs, greedy mean over 20 episodes):
 
 Under method 2 ([gates](gates.md)), on the confirmation seeds 101 to 110 with 80,000 steps, double DQN with τ 0.01 meets its gate of 200 only at the margin (IQM 381, exactly seven of ten seeds; 101, 103 and 107 stay between 95 and 136), and `KeepBest` reaches 500 on every seed. Use `KeepBest` when the result must be reliable.
 
+More training does not cure the forgetting (v0.41, development seeds 41 to 48, same setting): 6 of 8 seeds reached 200 at 80,000 steps (IQM 442), 7 of 8 at 160,000 (IQM 500) and 4 of 8 at 320,000 (IQM 232). A longer run gives the network more chances to forget, so the gate was not given more budget; `KeepBest` is the remedy.
+
 The quality test checks seed 1 with the default setting and the threshold 200. The regression test `TestKeepBestAvoidsCollapse` checks seeds 61 and 62 with `KeepBest` and the threshold 200; it is skipped in short mode.
 
 ## Prioritized replay

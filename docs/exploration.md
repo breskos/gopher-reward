@@ -93,6 +93,8 @@ bonus 5), and the probability that the bonus finds it sooner is 0.80
 [0.52, 1.00]; with the bonus every run found it, between 1,800 and 28,700
 steps, without it six of ten.
 
+More budget does not help (v0.41, development seeds 41 to 56, 16 runs each): at 200,000 steps and `DecaySteps` 100,000 every greedy policy reached the goal (16 of 16); at 400,000 steps 12 of 16 did with `DecaySteps` 100,000 and 9 of 16 with 200,000. The margin of version 2 is a matter of its seeds, not of its budget, so the gate stays as it is.
+
 **The intrinsic head (v0.39, experimental).** The published form is
 available too: `rnd.WrapIntrinsic(e, b)` leaves the reward unchanged and
 reports the bonus of every step through `env.IntrinsicReporter`, and
